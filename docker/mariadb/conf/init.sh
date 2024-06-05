@@ -19,6 +19,6 @@ GRANT ALL PRIVILEGES ON *.* TO 'exporter'@'%' IDENTIFIED BY '$exporter_password'
 --GRANT PROCESS, REPLICATION CLIENT, SELECT ON *.* TO 'exporter'@'%' IDENTIFIED BY '$exporter_password' WITH GRANT OPTION;
 
 FLUSH PRIVILEGES;
-" | tee /docker-entrypoint-initdb.d/initialize_exporter.sql > /dev/null
+" | tee /docker-entrypoint-initdb.d/2-initialize_exporter.sql > /dev/null
 
 exit 0
