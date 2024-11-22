@@ -28,7 +28,7 @@ COPY --from=composer /usr/bin/composer /usr/local/bin/composer
 COPY --from=phpstan /composer/vendor/phpstan/phpstan/phpstan.phar /usr/local/bin/phpstan
 RUN chmod a+x /usr/local/bin/phpstan
 
-RUN apt-get install -y cron
+RUN #apt-get install -y cron
 
 RUN rm -rf /var/lib/apt/lists/*
 RUN docker-php-ext-configure gd --with-freetype-dir=/usr/include/ --with-png-dir=/usr/include/ --with-jpeg-dir=/usr/include/
@@ -69,7 +69,7 @@ RUN find /var/www/html/ -type f -exec chmod 644 {} +
 RUN usermod -u 0 -o www-data && groupmod -g 0 -o www-data
 WORKDIR /var/www/html
 
-CMD ["cron", "-f"]
+#CMD ["cron", "-f"]
 CMD ["php-fpm", "-R"]
 
 FROM base as env-local
