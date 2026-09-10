@@ -2,3 +2,5 @@
 index_counter
 .env.*
 .alpha-memory-session
+__pycache__/
+.test-work/
