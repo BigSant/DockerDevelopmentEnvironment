@@ -16,20 +16,7 @@ ARG PROFILE=''
 # profile here. Copy the whole profile tree, then apply only the files that exist for the
 # selected PROFILE / ENV. A missing file (or PROFILE="") is simply skipped — no build break.
 COPY /profile/ /tmp/profile/
-RUN if [ -n "${PROFILE}" ] && [ -s "/tmp/profile/${PROFILE}/php-fpm/conf/php.ini" ]; then \
-        cp "/tmp/profile/${PROFILE}/php-fpm/conf/php.ini" /usr/local/etc/php/conf.d/zz-profile.ini; \
-    fi; \
-    if [ -n "${PROFILE}" ] && [ -n "${ENV}" ] && [ -s "/tmp/profile/${PROFILE}/php-fpm/conf/php.${ENV}.ini" ]; then \
-        cp "/tmp/profile/${PROFILE}/php-fpm/conf/php.${ENV}.ini" /usr/local/etc/php/conf.d/zzz-profile-env.ini; \
-    fi; \
-    if [ -n "${PROFILE}" ] && [ -s "/tmp/profile/${PROFILE}/php-fpm/conf/pool.conf" ]; then \
-        cp "/tmp/profile/${PROFILE}/php-fpm/conf/pool.conf" /usr/local/etc/php-fpm.d/zz-profile.conf; \
-    fi; \
-    rm -rf /tmp/profile
-
-# Per-project PHP config override dirs (bind-mounted at runtime; loaded via PHP_INI_SCAN_DIR
-# after conf.d so project .ini files win). project.d = always, project.d.env = ENV-match.
-RUN mkdir -p /usr/local/etc/php/project.d /usr/local/etc/php/project.d.env
+RUN sh /tmp/profile/apply-php-profile.sh "${PROFILE}" "${ENV}" && rm -rf /tmp/profile
 
 FROM base AS env-local
 FROM base AS env-prod
