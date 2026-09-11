@@ -80,28 +80,29 @@ cd ~/Projects/setup
 raidėmis: sistema atskiria žodžius, išlaiko santrumpas viename žodyje ir techninius
 vardus paverčia mažosiomis raidėmis.
 
-| Įvedi | Katalogas, `PROJECT_NAME`, DB | PhpStorm pavadinimas | Adresas |
-| --- | --- | --- | --- |
-| `Nova` | `nova` | `Nova` | `http://nova.local` |
-| `NovaMCP` | `nova_mcp` | `NovaMCP` | `http://nova-mcp.local` |
-| `GardenAkeneo` | `garden_akeneo` | `GardenAkeneo` | `http://garden-akeneo.local` |
+| Įvedi | Katalogas, `PROJECT_NAME` | DB vardas ir vartotojas | PhpStorm pavadinimas | Adresas |
+| --- | --- | --- | --- | --- |
+| `Nova` | `nova` | `nova` | `Nova` | `http://nova.local` |
+| `NovaMCP` | `nova-mcp` | `nova_mcp` | `NovaMCP` | `http://nova-mcp.local` |
+| `GardenAkeneo` | `garden-akeneo` | `garden_akeneo` | `GardenAkeneo` | `http://garden-akeneo.local` |
 
 ```bash
 ./create-project NovaMCP
-# Sukuria ../nova_mcp/app; PhpStorm vardas – NovaMCP.
+# Sukuria ../nova-mcp/app; PhpStorm vardas – NovaMCP.
 ```
 
 Normalizuotas vardas turi prasidėti raide ir būti iki 32 simbolių. Leidžiami
-skaičiai ir pavieniai `_` arba `-`; aiškiai įvesti brūkšneliai išsaugomi senų
-pavadinimų suderinamumui. Domenams pabraukimai pakeičiami brūkšneliais. Jei toks
+skaičiai ir pavieniai `_` arba `-`; žodžiai katalogo, Docker ir domeno varduose
+atskiriami brūkšneliais. DB vardui ir vartotojui naudojami pabraukimai, kad būtų
+patogiau rašyti SQL. Esami projektų katalogai automatiškai nepervadinami. Jei toks
 adresas jau priklauso kitam projektui, kūrimas sustoja prieš failų rašymą.
 
-`env/common.env` saugomi du vardai: `PROJECT_NAME=nova_mcp` ir
+`env/common.env` saugomi du vardai: `PROJECT_NAME=nova-mcp` ir
 `PROJECT_DISPLAY_NAME=NovaMCP`. Antrasis naudojamas tik IDE projekto pavadinimui.
 Paleidžiant ar kartojant kūrimą su techniniu vardu originali rašyba išlieka:
 
 ```bash
-./create-project nova_mcp --start
+./create-project nova-mcp --start
 ```
 
 Komanda tik sukuria failus:
