@@ -410,7 +410,7 @@ class BackupPlanTest(unittest.TestCase):
         self.project.settings["DATABASE_EXTRA_SCHEMAS"] = "alpha_graph"
         structure = ["--no-data", "--skip-add-drop-table", "--skip-routines", "--skip-events"]
         self.assertEqual(self.dump_commands(registry=True, skipped={"alpha_log", "alpha_graph.edges"}),
-                         [["alpha", *structure, "alpha_log"], ["alpha_graph", *structure, "edges"],
+                         [["alpha", *structure, "alpha_log"], ["alpha", "--schema", "alpha_graph", *structure, "edges"],
                           ["alpha", "--ignore-table=alpha.alpha_log", "--ignore-table=alpha_graph.edges", "--databases", "alpha_graph"]])
         # The main structure restores into the target database; the extra schema's names its schema first.
         first, second = self.written.split(b"USE `alpha_graph`;", 1)
@@ -419,6 +419,21 @@ class BackupPlanTest(unittest.TestCase):
 
     def test_the_dump_client_still_checks_the_main_database_name(self):
         self.assertIn('if [ "$MYSQL_DATABASE" != "$1" ]', DUMP)
+
+    def test_the_dump_client_dumps_an_extra_schema_named_after_the_main_database(self):
+        # The extra schema's structure pass used to pass the schema as $1, which the check above refused
+        # ("Configured database differs from the running container"): every registry backup with an extra
+        # schema's skip table failed.
+        script = DUMP.replace('exec "$dump_client"', 'echo "$database" "$@"; exit 0; exec "$dump_client"')
+        environment = {**os.environ, "MYSQL_DATABASE": "alpha", "MYSQL_PASSWORD": "x", "MYSQL_USER": "u"}
+        run = lambda *arguments: subprocess.run(["sh", "-c", script, "database-backup", *arguments], env=environment,
+                                                capture_output=True, text=True)
+        self.assertEqual(run("alpha", "--schema", "alpha_graph", "--no-data", "edges").stdout.split()[-3:],
+                         ["alpha_graph", "--no-data", "edges"])
+        self.assertEqual(run("alpha", "--no-data", "alpha_log").stdout.split()[-3:], ["alpha", "--no-data", "alpha_log"])
+        refused = run("alpha_graph", "--no-data", "edges")
+        self.assertEqual(refused.returncode, 64)
+        self.assertIn("differs from the running container", refused.stderr)
 
 
 class MultiSchemaImportTest(unittest.TestCase):
