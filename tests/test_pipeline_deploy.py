@@ -338,7 +338,7 @@ class OneRepositoryTest(Fixture):
 
 
 class SeparateCodeRepositoryTest(Fixture):
-    """beta's layout: the shop is its own repository in app/public; the target is another host."""
+    """The beta shop's layout: the shop is its own repository in app/public; the target is another host."""
 
     def setUp(self):
         super().setUp()

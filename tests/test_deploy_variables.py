@@ -24,12 +24,12 @@ sys.path[:0] = [str(ROOT), str(ROOT / "docker")]
 from project_bitbucket import repository
 from project_ci import deploy_variables
 
-BASE = "/2.0/repositories/example-team/alpha_tracker"
+BASE = "/2.0/repositories/example-team/alpha_shop"
 # alpha.local's list: setup's own (metrics on prod, the cron UI password), its required and optional names, its APP_ENVIRONMENT.
 COMMON = """\
 PROJECT_NAME=alpha
 SERVICES=cron
-DEPLOY_BITBUCKET_REPOSITORY=example-team/alpha_tracker
+DEPLOY_BITBUCKET_REPOSITORY=example-team/alpha_shop
 DEPLOY_REQUIRED_VARIABLES="MEILISEARCH_MASTER_KEY HTPASSWD_WEB HTPASSWD_API"
 DEPLOY_OPTIONAL_VARIABLES=HTPASSWD_BUILDER
 DEPLOY_PLAIN_VARIABLES="GRAFANA_BASE_URL CLOUDFLARE_ACCOUNT_ID ERP_EMPLOYEE_ID"
@@ -40,7 +40,7 @@ APP_ENVIRONMENT="
   BITBUCKET_CLIENT_ID BITBUCKET_CLIENT_SECRET GRAFANA_BASE_URL GRAFANA_TOKEN
   CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID ERP_API_KEY ERP_EMPLOYEE_ID
 "
-ALPHA_WORKSPACE=14409416458195
+ALPHA_WORKSPACE=10000000000001
 LLM_MODEL=claude-haiku
 """
 PROD = 'SERVICES="cron metrics"\nALPHA_WRITE_ENABLED=0\n'
@@ -197,7 +197,7 @@ class DeployVariablesTest(unittest.TestCase):
 
     def test_check_reads_every_page(self):
         self.run_tool(0)
-        self.assertIn("Bitbucket example-team/alpha_tracker, environment production: 29 listed variables", self.output)
+        self.assertIn("Bitbucket example-team/alpha_shop, environment production: 29 listed variables", self.output)
         self.assertIn("29 present, 0 missing, 0 secured/plain mismatches", self.output)
         self.assertIn("  present   ERP_EMPLOYEE_ID", self.output)
         gets = [f'{r["path"]}?{r["query"]}' for r in self.requests("GET")]

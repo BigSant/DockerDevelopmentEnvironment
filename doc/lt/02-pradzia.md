@@ -63,7 +63,7 @@ Tikslios diegimo, būsenos ir išjungimo komandos yra setup-server README skyriu
 
 ## B. Esamas projektas iš švaraus clone'o
 
-Situacija: kolega jau turi projektą, tu nori jį paleisti savo kompiuteryje. Pavyzdys su beta, kur aplinka ir parduotuvė yra atskiros repozitorijos:
+Situacija: kolega jau turi projektą, tu nori jį paleisti savo kompiuteryje. Pavyzdys su projektu `beta`, kur aplinka ir parduotuvė yra atskiros repozitorijos:
 
 ```bash
 git clone git@bitbucket.org:KOMANDA/beta_docker.git ~/Projects/beta/app

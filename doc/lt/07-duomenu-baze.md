@@ -41,7 +41,7 @@ Tada schemos komandos (`schema-export`, `schema-check`, `db-dataset`…) sustoja
 make db-load set=dev
 ```
 
-Įkeliama schema iš snapshot'o, rinkinys `database/data/dev/`, after-import SQL, fixtures, laukiančios migracijos. Prisijungimas prie BO: `employee<id>@example.test` / `dev12345` (klientai – `customer<id>@example.test`). beta projekte tai konfigūracija ir apie 2000 prekių.
+Įkeliama schema iš snapshot'o, rinkinys `database/data/dev/`, after-import SQL, fixtures, laukiančios migracijos. Prisijungimas prie BO: `employee<id>@example.test` / `dev12345` (klientai – `customer<id>@example.test`). Projekte `beta` tai konfigūracija ir apie 2000 prekių.
 
 **LIVE dump'as** (realūs duomenys, rankinis failas):
 
@@ -85,7 +85,7 @@ git add -A database
 git commit -m "Add supplier code"
 ```
 
-Hook'as veikia toje repozitorijoje, kuriai priklauso schemos katalogas (beta projekte – aplinkos `app/`, ne parduotuvės `app/public`). Jei repozitorija naudoja `core.hooksPath` arba jau turi kieno nors kito `pre-commit` (ne setup'o), installeris jo neperrašo ir praneša. Savo patikras projektas deda į `bin/pre-commit`, ne į hook'ą.
+Hook'as veikia toje repozitorijoje, kuriai priklauso schemos katalogas (projekte `beta` – aplinkos `app/`, ne parduotuvės `app/public`). Jei repozitorija naudoja `core.hooksPath` arba jau turi kieno nors kito `pre-commit` (ne setup'o), installeris jo neperrašo ir praneša. Savo patikras projektas deda į `bin/pre-commit`, ne į hook'ą.
 
 **Commit'as `git worktree` kopijoje.** Hook'as bendras visoms tos repozitorijos darbo kopijoms (`git worktree add`). Kai commit'ini susietoje kopijoje, nustatymai ir DB lieka pagrindinės kopijos (ten yra `env/local.env` ir veikianti vietinė DB), bet schema eksportuojama į **commit'inamos kopijos** schemos katalogą (tas pats santykinis kelias) ir lyginama su **jos** indeksu; ten pat atsiranda migracijos juodraštis, o pranešimai rodo tos kopijos kelią. Pagrindinė kopija nekeičiama. Hook'as tai praneša eilute `Committing in the worktree …; DB and settings from …`. Jei kopijos šaka turi kitą (pvz. senesnį) snapshot'ą nei DB, commit'as sustabdomas kaip įprasta, o eksportas lieka toje kopijoje peržiūrai.
 
@@ -172,7 +172,7 @@ make db-import file=/kelias/beta.sql.gz skip=1
 INTEGRATIONS_ENABLED="tecdoc"
 ```
 
-Tada užkelk DB iš naujo. Nežinomas vardas yra klaida. beta projekte integracijos yra `couriers`, `gtm`, `omnisend`, `suppliers`, `tecdoc`.
+Tada užkelk DB iš naujo. Nežinomas vardas yra klaida. Projekte `beta` integracijos yra `couriers`, `gtm`, `omnisend`, `suppliers`, `tecdoc`.
 
 **After-import SQL.** Savo SQL dėk į `database/after-import/common/` arba `database/after-import/<ENV>/`, failus numeruok vienodo ilgio numeriais (`010-…`, `020-…`). Juose galima naudoti `${DOMAIN}` (pagrindinį hostname) ir `DOMAIN` išvardytus `${DOMAIN_<VARDAS>}` ([keli domenai](03-nustatymai.md#keli-domenai)), o `PROFILE=prestashop` projekte – ir `${DB_PREFIX}` bei `${PS_SSL}` (generic projekte jie atmetami, nes PS prefikso ir SSL vėliavos ten nėra):
 
@@ -329,7 +329,7 @@ make db-pull from=demo              # papildoma aplinka (STAGE_ENVIRONMENTS)
 Kiekvienas žingsnis rodomas atskirai, terminale – su juosta (dalis, kiekis, likęs laikas):
 
 ```text
-==> [1/3] A new prod backup of alpha_tracker on the server
+==> [1/3] A new prod backup of alpha_shop on the server
 Backup on the server     [##############..............]  51%  1.12 GB / 2.20 GB  3:10 left
 ==> [2/3] Download fresh-prod-20261013T150000Z.sql.gz (2.20 GB)
 Download                 [############################] 100%  2.20 GB / 2.20 GB  1:42
