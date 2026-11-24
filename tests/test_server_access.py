@@ -117,15 +117,15 @@ class ServerAccessTest(unittest.TestCase):
     def test_the_project_is_the_first_name_the_key_may_reach(self):
         # The git name comes first, but the key reaches only PROJECT_NAME's; stage picks the name granted for stage.
         os.environ["GRANTS"] = "alpha prod phpfpm\\nshop stage phpfpm-readonly\\n"
-        with patch("database_pull.git_name", return_value="alpha_tracker"):
+        with patch("database_pull.git_name", return_value="alpha_shop"):
             self.project.settings["PROJECT_NAME"] = "shop"
             self.connect("stage")
             self.assertEqual(self.calls()[-1][1], "shell shop stage")
-            os.environ["GRANTS"] = "shop prod phpfpm\\nalpha_tracker prod full\\n"
+            os.environ["GRANTS"] = "shop prod phpfpm\\nalpha_shop prod full\\n"
             self.connect()
-            self.assertEqual(self.calls()[-1][1], "shell alpha_tracker prod")
+            self.assertEqual(self.calls()[-1][1], "shell alpha_shop prod")
             os.environ["GRANTS"] = "other prod full\\n"
-            with self.assertRaisesRegex(ValueError, "no project named alpha_tracker or shop.*BACKUP_SERVER_PROJECT"):
+            with self.assertRaisesRegex(ValueError, "no project named alpha_shop or shop.*BACKUP_SERVER_PROJECT"):
                 self.connect()
 
     def test_access_lists_what_the_key_may_reach(self):

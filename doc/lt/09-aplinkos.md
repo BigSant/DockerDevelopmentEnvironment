@@ -35,7 +35,7 @@ Pridėti (pvz. `demo`):
    `target.env`).
 
 Toliau viskas kaip stage: `make release ENV=demo`, `make deploy ENV=demo ref=…`, `make deploy-variables ENV=demo`,
-`make db-pull from=demo`, `make ssh from=demo`; kopijos `worker-demo-…`, konteineriai `demo-demo-…`.
+`make db-pull from=demo`, `make ssh from=demo`; kopijos `worker-demo-…`, konteineriai `<PROJECT_NAME>-demo-…`.
 
 Panaikinti: serveryje `make down ENV=demo`, ištrink `data/demo/` ir `app/demo/` (jei kodas buvo ten), išbrauk vardą iš
 `STAGE_ENVIRONMENTS`, ištrink `env/demo.env.example`, pipeline'ą ir deploy aplinką. Kopijos `.generated/backups/*-demo-*`
@@ -341,7 +341,7 @@ Paleidimo kintamieji (pipeline'o `variables`):
 Du išdėstymai. Setup juos atskiria pagal tai, ar `app/public` turi savo `.git`:
 
 - **Viena repozitorija** (pvz. alpha.local: kodas yra aplinkos repozitorijos `public/` kataloge). Build root checkout'as visada yra deploy'inamas commit'as: `REF` arba pipeline commit'as. `ROLLBACK=yes` checkout'ina commit'ą, į kurį grąžina `make deploy rollback=1` (deploy istorija `.generated/release/<env>/deployments.json`). Po deploy'aus checkout'as seka tai, ką setup įrašė į istoriją. Tai svarbu, kai build root yra ir `DEPLOY_PATH`: veikiantys konteineriai naudoja jo `config/`.
-- **Atskira kodo repozitorija** `app/public` (pvz. beta: parduotuvės repozitorija). Aplinkos checkout'as seka pipeline commit'ą, `REF` – kodo repozitorijos tag'as arba commit'as. Kodo repozitorijai daromas tik `git fetch --tags`, jos checkout'as nekeičiamas (`make deploy` kodą ima per `git archive`).
+- **Atskira kodo repozitorija** `app/public` (pvz. `beta`: parduotuvės repozitorija). Aplinkos checkout'as seka pipeline commit'ą, `REF` – kodo repozitorijos tag'as arba commit'as. Kodo repozitorijai daromas tik `git fetch --tags`, jos checkout'as nekeičiamas (`make deploy` kodą ima per `git archive`).
 
 Eiga:
 

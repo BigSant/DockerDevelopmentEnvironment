@@ -13,6 +13,10 @@ change (say how). An empty section still releases a patch.
 
 ## Unreleased
 
+- **Neutral example names.** Documentation, comments, templates and tests name example projects, shops, workspaces
+  and environments with neutral names (`alpha`, `beta`, `gamma`, `example-team`, the extra environment `demo`)
+  instead of real ones; the history below is rewritten the same way. Nothing to change in projects.
+
 ## 5.5.1
 
 Internal changes only (tests, tooling, documentation); nothing to change in projects.
@@ -163,7 +167,7 @@ Internal changes only (tests, tooling, documentation); nothing to change in proj
 
 - **Language packs are server content.** `translations/<locale>/` (e.g. `translations/lt-LT/`) is written on the server:
   installing or updating a pack in the back office replaces its `*.xlf`, and translation modules add to them
-  (`ets_translate` wrote 143 files in each of gamma's `et-EE` and `lv-LV` on LIVE). A deploy that ships them as code
+  (`ets_translate` wrote 143 files in each of delta's `et-EE` and `lv-LV` on LIVE). A deploy that ships them as code
   replaced those with the repository's copy. They are now a protected path of the PrestaShop profile, as the module
   translations are; `mails/` stays code. **Projects that track language packs in the shop repository must change:**
   `git rm -r --cached translations/*-*/` and ignore `/translations/*-*/` (the files stay on every server, a deploy never
@@ -248,7 +252,7 @@ Internal changes only (tests, tooling, documentation); nothing to change in proj
 
 ## 3.4.1
 
-- **`make shop-audit` is gone again.** It stays a standalone script outside setup (beta's environment repository,
+- **`make shop-audit` is gone again.** It stays a standalone script outside setup (the `beta` shop's environment repository,
   `bin/shop-audit`), which needs no setup and runs in any PrestaShop project. Nothing used the command.
 
 ## 3.4.0
@@ -961,7 +965,7 @@ maintenance.
 ### Database as code is on by default
 
 - **No setting needed:** the schema lives in `app/database/schema` (the registry, migrations and data
-  sets beside it), as `SCHEMA_DIRECTORY` was set in beta. `make setup` installs the schema commit
+  sets beside it), as `SCHEMA_DIRECTORY` was set in the `beta` shop. `make setup` installs the schema commit
   hook, `db-import` stops on an unclassified table and loads apply pending migrations in every project.
 - **`DATABASE_AS_CODE=off`** in `env/common.env` turns all of it off (schema commands then stop with an
   error, `make setup` installs no hook, an already installed hook lets commits through with a note).
@@ -1115,7 +1119,7 @@ No project has to change; those with a `deploy/pipeline.sh` can switch (below).
 - **`make pipeline-deploy [ENV=stage|prod]`** runs a Bitbucket deployment step in the build root
   (`make -C "$BUILD_ROOT/app" pipeline-deploy`): refuses outside a Staging/Production step, checks the
   required Deployment variables before any change, checks out the deployed commit (one repository) or
-  the pipeline commit beside the code repository in `app/public` (beta's layout), writes
+  the pipeline commit beside the code repository in `app/public` (the `beta` shop's layout), writes
   `env/<env>.env` from its example (plus the runner's `APP_UID`/`APP_GID` for `DEPLOY_CONTEXT=default`),
   runs `IMAGES=yes` → `make release` + `make deploy-images`, then `make deploy` or `ROLLBACK=yes` →
   `make deploy rollback=1`, `BACKUP=no` → `backup=0`, and returns the checkout to the live commit on a
@@ -1265,7 +1269,7 @@ the last v1-compatible commit is `f9c4da9`.
 7. Servers: fill `APP_UID`, `APP_GID`, `DEPLOY_CONTEXT`, `DEPLOY_SSH`, `DEPLOY_PATH` and the limits in the
    stage/prod env (example files without secrets), then `make release` / `make deploy-images` / `make deploy`.
 
-beta is the reference migration (`beta_docker`, branch `feature/setup-v2-docker-aplinka`,
+The `beta` shop is the reference migration (`beta_docker`, branch `feature/setup-v2-docker-aplinka`,
 `doc/v2-acceptance.md`).
 
 ## Release procedure

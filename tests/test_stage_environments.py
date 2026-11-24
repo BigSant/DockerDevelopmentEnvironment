@@ -28,7 +28,7 @@ class NamesTest(unittest.TestCase):
     def test_the_list_takes_short_lowercase_names_that_setup_does_not_have(self):
         self.assertEqual(parse('demo, feature1  demo'), ('demo', 'feature1'))
         self.assertEqual(parse(''), ())
-        for value, message in (('DEMO', 'lowercase'), ('m', 'lowercase'), ('1demo', 'lowercase'), ('m-dv', 'lowercase'),
+        for value, message in (('DEMO', 'lowercase'), ('m', 'lowercase'), ('1demo', 'lowercase'), ('de-mo', 'lowercase'),
                                ('a' * 17, 'lowercase'), ('demo prod', 'prod already exist'), ('test', 'test already exist')):
             with self.subTest(value=value), self.assertRaisesRegex(ValueError, message):
                 parse(value)
@@ -56,7 +56,7 @@ class ProjectTest(unittest.TestCase):
         temporary = tempfile.TemporaryDirectory(dir=scratch)
         self.addCleanup(temporary.cleanup)
         with contextlib.redirect_stdout(io.StringIO()):
-            self.app = scaffold("extra-demo", temporary.name)
+            self.app = scaffold("extra-env", temporary.name)
 
     def list(self, value):
         with (self.app / "env/common.env").open("a") as env:
@@ -87,7 +87,7 @@ class ProjectTest(unittest.TestCase):
         (self.app / "env/demo.env").write_text(REMOTE)
         with mock.patch.dict(os.environ, SECRETS):
             project = Project(self.app, "demo")
-        self.assertEqual(project.name, "extra-demo-demo")
+        self.assertEqual(project.name, "extra-env-demo")
         self.assertEqual(project.data_directory, self.app.parent / "data/demo")
         self.assertNotEqual(project.settings["MAIL_MODE"], "preserve", "only prod sends mail")
         self.assertIn("secrets", project.model()["services"], "the secret store of a server environment")
