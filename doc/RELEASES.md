@@ -11,7 +11,9 @@ Every merge to `master` is released by itself once its CI passed (`.github/workf
 `## Unreleased (minor)` something new with nothing to change in projects, `## Unreleased (major)` projects must
 change (say how). An empty section still releases a patch.
 
-## Unreleased (minor)
+## Unreleased
+
+## 5.15.0
 
 - **Playwright reads the shop's code (`e2e-shop-source-v1`).** In ENV=test the Playwright container gets the shop's
   code read-only at `/e2e/shop` and `AUTOTEST_SHOP_SOURCE=/e2e/shop`, for specs that read it (a module's version, a
