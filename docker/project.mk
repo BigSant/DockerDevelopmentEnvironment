@@ -5,14 +5,14 @@ PROJECT_DIRECTORY ?= $(if $(filter app,$(notdir $(patsubst %/,%,$(dir $(PROJECT_
 PYTHON ?= python3
 PROJECT_RUNNER := $(SETUP_DIRECTORY)/docker/project.py
 .DEFAULT_GOAL := help
-.PHONY: init doctor pull shell ide-init ide-refresh db-backup files-backup db-pull files-pull translations-migration translations-migrate translations-base ssh db-prepare bootstrap test-init setup-info db-after-load
+.PHONY: init doctor pull shell ide-init ide-refresh db-backup files-backup media-set db-pull files-pull translations-migration translations-migrate translations-base ssh db-prepare bootstrap test-init setup-info db-after-load
 .PHONY: db-fixtures-plan db-fixtures-load setup-capabilities
 # What this setup can do, for a project's workflow to probe before it trusts a deploy to it, running only setup:
 #   make -s -f <setup>/docker/project.mk setup-capabilities                       what any project gets
 #   make -s -f <setup>/docker/project.mk setup-capabilities PROJECT_DOCKER_DIRECTORY=<root>/app ENV=stage
 # The second also says release-hardened-v1 when that environment isolates its deploys (RELEASE_ISOLATION=container,
 # a target on this machine, Docker here); it reads the project's env files as data and runs none of its code.
-SETUP_CAPABILITIES := deploy-attempt-v1 deploy-health-v1 deploy-status-v1 release-build-network-v1 test-session-v1 test-session-v2 test-session-v3 test-session-v4 test-session-v5 test-session-v6 test-session-v7
+SETUP_CAPABILITIES := deploy-attempt-v1 deploy-health-v1 deploy-status-v1 release-build-network-v1 test-session-v1 test-session-v2 test-session-v3 test-session-v4 test-session-v5 test-session-v6 test-session-v7 media-set-v1
 setup-capabilities:
 	@$(if $(PROJECT_DOCKER_DIRECTORY),$(RUN_PROJECT) $@,echo '$(SETUP_CAPABILITIES)')
 
@@ -38,6 +38,7 @@ help:
 	@echo 'bootstrap: prepare/check host, TLS and IDE; test-init: isolated test checkout and env'
 	@echo 'db-backup [file=backup.sql.gz] [full=1]: export without the data of registry skip tables (full=1: all); setup-info: shared version'
 	@echo 'files-backup ENV=stage|prod|<extra> [file=files.tar.gz]: BACKUP_FILE_PATHS of the server code tree into a tar.gz'
+	@echo 'media-set ENV=prod|stage|<extra> [set=dev] [file=media.tar.gz]: the data set'"'"'s images, language packs and module uploads from the server'
 	@echo 'db-pull [from=prod|stage|<extra>] [full=1] [fresh=1] [import=1] [backup=1] [configure=1]: server backup over SSH'
 	@echo 'files-pull [from=prod|stage|<extra>] [fresh=1] [extract=1] [configure=1]: a files backup of the server (BACKUP_FILE_PATHS)'
 	@echo 'translations-migration name=NAME: a migration of the module translations changed locally since the base'
@@ -79,7 +80,7 @@ help:
 	@echo 'db-monitor-user: create/update the DB monitor account (performance_schema, sys, PROCESS only)'
 	@echo 'db-dataset [set=dev]: rebuild the anonymised base data set from the local LIVE copy'
 	@echo 'db-load [set=dev] [replace=1] [backup=1]: load schema + data set + fixtures, then the after-import sequence'
-	@echo 'test-prepare [set=dev|dump=FILE]: refresh the isolated ENV=test copy, load the mock data set (or import the dump) into its DB and start it'
+	@echo 'test-prepare [set=dev|dump=FILE] [media=FILE.tar.gz]: refresh the isolated ENV=test copy, load the mock data set (or import the dump) into its DB and start it'
 	@echo 'test-sync: refresh the ENV=test application copy from the working tree (PhpStorm runs it before tests)'
 	@echo 'phpunit [module=NAME] [filter=PATTERN] [sync=0]: run PHPUnit suites in ENV=test only (e2e also runs there)'
 	@echo 'release ENV=stage|prod|<extra>: build images here from committed setup, write the image lock and release compose'
@@ -171,7 +172,7 @@ tool-access:
 
 test-prepare:
 	$(if $(and $(set),$(call given,dump)),$(error Use set=NAME or dump=FILE, not both))
-	@$(RUN_PROJECT) $@ $(if $(set),--set $(call quote,$(set)),) $(if $(filter command line,$(origin dump)),--dump=$(call quote,$(dump)),)
+	@$(RUN_PROJECT) $@ $(if $(set),--set $(call quote,$(set)),) $(if $(filter command line,$(origin dump)),--dump=$(call quote,$(dump)),) $(if $(media),--media=$(call quote,$(media)),)
 
 phpunit:
 	@$(RUN_PROJECT) $@ $(if $(module),--module $(call quote,$(module)),) $(if $(filter),--filter $(call quote,$(filter)),) $(if $(filter 0,$(sync)),--no-sync,)
@@ -187,6 +188,9 @@ db-backup:
 
 files-backup:
 	@$(RUN_PROJECT) $@ $(if $(file),--output $(call quote,$(file)),)
+
+media-set:
+	@$(RUN_PROJECT) $@ $(if $(set),--set $(call quote,$(set)),) $(if $(file),--output $(call quote,$(file)),)
 
 db-pull:
 	@$(RUN_PROJECT) $@ $(if $(from),--from $(call quote,$(from)),) $(if $(filter 1,$(import)),--import,) $(if $(filter 1,$(backup)),--backup,) $(if $(filter 1,$(configure)),--configure,) $(if $(filter 1,$(full)),--full,) $(if $(filter 1,$(fresh)),--fresh,)
