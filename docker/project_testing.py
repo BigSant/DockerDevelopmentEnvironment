@@ -30,9 +30,9 @@ def test_project(project, overrides=None):
     return test
 
 
-def prepare_tests(project, dataset='dev', dump=None):
+def prepare_tests(project, dataset='dev', dump=None, media=None):
     """Copy or refresh the application, load the mock data set (or, with dump, that .sql/.sql.gz dump instead)
-    into the test DB and start ENV=test."""
+    into the test DB and start ENV=test. media: a media set (make media-set) extracted into the copy."""
     from database_load import plan_load, run_load
     from project_bootstrap import initialize_test
     from project_health import start_project
@@ -45,6 +45,10 @@ def prepare_tests(project, dataset='dev', dump=None):
     # A session's shop code comes from Git alone: the release layer (PS_RELEASE_PATHS) is added here, after each copy.
     from project_application import release_into_test
     release_into_test(project, test)
+    if media:
+        from project_media import extract_media_set
+        print(f'==> media set {media} into the test copy', flush=True)
+        extract_media_set(test.web_directory, media)
     print('==> starting the test database', flush=True)
     test.run(['up', '-d', '--wait', 'database'])
     if dump:

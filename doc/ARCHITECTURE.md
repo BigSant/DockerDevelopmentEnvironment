@@ -528,7 +528,7 @@ ignores: for PrestaShop always the module, theme-module and language pack transl
 `BACKUP_FILE_PATHS` (only its entries warn when they match nothing),
 validated as `DEPLOY_PROTECTED_PATHS` by `code_tree_patterns`) from the target, read only: rsync with an anchored
 include chain into a mirror `.generated/backups/.files-<env>/`, then an atomic `files-<env>-<UTC>Z.tar.gz` (members named
-from the code root). The setup-server worker runs it nightly and rotates the series. `project_translations` brings the module translations developers make as migrations in the environment repository
+from the code root). The setup-server worker runs it nightly and rotates the series. `media-set` (`project_media`) copies the same way a data set's media: the image ids, categories, manufacturers and locales read from the set's own files, plus `DEPLOY_PROTECTED_PATHS` and `MEDIA_SET_PATHS`, code and configuration always excluded, bounded by `MEDIA_SET_MB`; `test-prepare media=` extracts it into ENV=test's copy. `project_translations` brings the module translations developers make as migrations in the environment repository
 (`translations/migrations/<14 digits>-<name>.json`: `legacy` $_MODULE files and $_LANGMAIL mail subject files by code-tree path, `database` translation
 table rows by locale and domain[@theme]). A PrestaShop deploy, after the module upgrades, applies each pending one once,
 in name order, writing its translations over the target's and recording it in `setup_migrations` as
