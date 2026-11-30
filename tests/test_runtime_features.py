@@ -210,6 +210,16 @@ define('_DB_PREFIX_', 'custom_');
         self.assertEqual((str(plain['mem_limit']), str(given['mem_limit'])), ('1073741824', '3221225472'))
         self.assertEqual(str(given['memswap_limit']), str(given['mem_limit']), 'the overlay follows: no swap')
 
+    def test_playwright_reads_the_sessions_shop_code_read_only(self):
+        app, content = self.session_project('playwright')
+        test = Project(app, 'test')
+        playwright = test.model()['services']['playwright']
+        shop = [volume for volume in playwright['volumes'] if volume['target'] == '/e2e/shop']
+        self.assertEqual([(volume['source'].rstrip('/'), volume.get('read_only')) for volume in shop], [(str(content / 'public'), True)],
+                         'the code the session was given (Git files only), never ENV=test\'s copy with its secrets')
+        self.assertEqual(playwright['environment']['AUTOTEST_SHOP_SOURCE'], '/e2e/shop')
+        test.validate_test_isolation('playwright')
+
     def test_a_test_session_is_confined_on_every_service_and_network(self):
         app, content = self.session_project()
         test=Project(app,'test')

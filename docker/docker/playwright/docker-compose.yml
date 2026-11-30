@@ -38,10 +38,13 @@ services:
       npm_config_update_notifier: "false"
       PLAYWRIGHT_TEST_DIR: /e2e/tests
       PLAYWRIGHT_DATA_DIR: /e2e/data
+      # The shop's code for specs that read it (a module's version, a template): Git's files, read-only.
+      AUTOTEST_SHOP_SOURCE: /e2e/shop
     # e2e runs only in ENV=test: config, specs and their dependencies (make e2e-install, outside the specs) are shared
     # read-only, results go to the data directory.
     volumes:
       - ${PROJECT_E2E_CONFIG_DIRECTORY}/:/e2e/config/:ro
       - ${PROJECT_E2E_TESTS_DIRECTORY}/:/e2e/tests/:ro
       - ${PROJECT_E2E_MODULES_DIRECTORY}/:/e2e/tests/node_modules/:ro
+      - ${PROJECT_E2E_SHOP_DIRECTORY}/:/e2e/shop/:ro
       - ${PROJECT_DATA_DIRECTORY}/playwright/:/e2e/data/
