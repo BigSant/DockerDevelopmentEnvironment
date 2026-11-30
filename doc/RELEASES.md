@@ -11,7 +11,14 @@ Every merge to `master` is released by itself once its CI passed (`.github/workf
 `## Unreleased (minor)` something new with nothing to change in projects, `## Unreleased (major)` projects must
 change (say how). An empty section still releases a patch.
 
-## Unreleased
+## Unreleased (minor)
+
+- **After-load PHP scripts (`test-session-v7`).** A data set leaves derived tables empty (search index, layered
+  navigation, …) and after-import is SQL only. A project may now commit PHP scripts in `config/after-load/common/*.php`
+  and `config/after-load/<ENV>/*.php`: setup runs them in its php-fpm container (cwd `/var/www/html`, so a script can
+  include `config/config.inc.php` for the shop context; mounted read-only at `/opt/setup/project/after-load/`), in name
+  order, common first: at the end of `make test-prepare` (ENV=test started), after a load when php-fpm runs, and with
+  `make db-after-load`. Their output is the command's; a failing script stops it with its name. Symlinks are refused.
 
 ## 5.12.0
 

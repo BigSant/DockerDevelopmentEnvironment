@@ -206,6 +206,50 @@ def load_files(project, parts, size, meter=None):
         bar.finish("")
 
 
+AFTER_LOAD = 'config/after-load'  # the project's PHP after a load: <group>/*.php, run in php-fpm (/opt/setup/project)
+
+
+def after_load_scripts(project):
+    """(group, name) of the project's after-load PHP scripts: config/after-load/common/*.php, then
+    config/after-load/<ENV>/*.php, each a regular file (no symlink) inside the project's config/."""
+    base = project.directory / AFTER_LOAD
+    found = []
+    for group in ('common', project.environment):
+        folder = base / group
+        if folder.is_symlink():
+            raise ValueError(f'{AFTER_LOAD}/{group} must not be a symlink')
+        if not folder.is_dir():
+            continue
+        for path in sorted(folder.glob('*.php')):
+            if path.is_symlink() or not path.is_file():
+                raise ValueError(f'{AFTER_LOAD}/{group}/{path.name} must be a regular file')
+            found.append((group, path.name))
+    return found
+
+
+def run_after_load(project, required=False):
+    """The project's after-load PHP scripts in its php-fpm container (cwd /var/www/html, the shop's own code: it may
+    include config/config.inc.php for the shop context), in order; their output goes to this command's. A failing one
+    stops with its name. Without a running php-fpm they wait (required: an error) – make db-after-load runs them then."""
+    import subprocess
+    scripts = after_load_scripts(project)
+    if not scripts:
+        return []
+    if 'php-fpm' not in project.capture(['ps', '--status', 'running', '--services']).split():
+        if required:
+            raise ValueError('php-fpm is not running: start the environment (make up) before make db-after-load')
+        print(f'After-load scripts ({len(scripts)}) wait: php-fpm is not running (make db-after-load runs them).', flush=True)
+        return []
+    for group, name in scripts:
+        print(f'==> after-load: {AFTER_LOAD}/{group}/{name}', flush=True)
+        try:
+            project.run(['exec', '-T', '-w', '/var/www/html', 'php-fpm', 'php', f'/opt/setup/project/after-load/{group}/{name}'])
+        except subprocess.CalledProcessError as error:
+            raise ValueError(f'after-load script {AFTER_LOAD}/{group}/{name} failed (exit {error.returncode}); its output is '
+                             'above') from None
+    return scripts
+
+
 def after_load(project):
     """Everything that follows loading data: pending migrations, shop policy and a schema report."""
     from database_migrations_guarded import migrate, migrations_directory, migrations_enabled
@@ -225,3 +269,5 @@ def after_load(project):
     if project.settings.get("SCHEMA_DIRECTORY"):
         from database_schema import schema_report
         schema_report(project)
+    if project.environment != 'test':  # make test-prepare runs them once ENV=test has started
+        run_after_load(project)

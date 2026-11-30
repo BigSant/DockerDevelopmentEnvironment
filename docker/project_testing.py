@@ -57,6 +57,9 @@ def prepare_tests(project, dataset='dev', dump=None):
         run_load(test, plan_load(test, dataset=dataset, replace=True))
     print('==> starting ENV=test', flush=True)
     start_project(test, 180)
+    # The project's own maintenance after a load (search index, layered navigation, …), in the started shop.
+    from database_load import after_load_scripts, run_after_load
+    run_after_load(test, required=bool(after_load_scripts(test)))
     print(f'ENV=test is ready on https://{test.settings["DOMAIN"]}:{test.settings.get("LOCALHOST_PORT_SSL", "")}/ '
           '— run make phpunit [module=NAME] [filter=PATTERN].')
     return test

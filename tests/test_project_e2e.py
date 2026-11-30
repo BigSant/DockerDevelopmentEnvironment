@@ -246,7 +246,7 @@ class TestPrepareDumpTest(unittest.TestCase):
     def test_a_dump_replaces_the_data_set(self):
         local = SimpleNamespace(environment="local", directory=Path("/nonexistent"))
         test = SimpleNamespace(settings={"DATABASE_NAME": "alpha_test", "DOMAIN": "alpha.test.local", "LOCALHOST_PORT_SSL": "3"},
-                               run=lambda args: None)
+                               run=lambda args: None, directory=Path("/nonexistent"), environment="test")
         planned = []
         with patch("project_bootstrap.initialize_test", lambda *a, **k: None), \
                 patch("project_testing.test_project", lambda project: test), \
