@@ -203,6 +203,13 @@ define('_DB_PREFIX_', 'custom_');
             initialize_test(Project(app))
         return app, content
 
+    def test_a_runs_memory_renders_into_the_sessions_model_and_its_confinement(self):
+        app, _ = self.session_project()
+        plain = Project(app, 'test').model()['services']['playwright']
+        given = Project(app, 'test', run_overrides={'PLAYWRIGHT_MEMORY': '3072m'}).model()['services']['playwright']
+        self.assertEqual((str(plain['mem_limit']), str(given['mem_limit'])), ('1073741824', '3221225472'))
+        self.assertEqual(str(given['memswap_limit']), str(given['mem_limit']), 'the overlay follows: no swap')
+
     def test_a_test_session_is_confined_on_every_service_and_network(self):
         app, content = self.session_project()
         test=Project(app,'test')

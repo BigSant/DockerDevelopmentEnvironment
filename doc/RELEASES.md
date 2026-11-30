@@ -11,7 +11,15 @@ Every merge to `master` is released by itself once its CI passed (`.github/workf
 `## Unreleased (minor)` something new with nothing to change in projects, `## Unreleased (major)` projects must
 change (say how). An empty section still releases a patch.
 
-## Unreleased
+## Unreleased (minor)
+
+- **A run's own limits and settings (`test-session-v6`).** `make e2e memory=3072m` gives this run's Playwright
+  container that memory limit instead of `PLAYWRIGHT_MEMORY` (in ENV=test it renders into the model, so a test
+  session's confinement follows it; with `url=` it is the container's `--memory`). `make e2e run_env="AUTOTEST_WORKERS=4
+  AUTOTEST_EGRESS_PROXY=http://egress:3128 AUTOTEST_EGRESS_ALLOW=fonts.googleapis.com:443"` passes those variables to
+  the container: `AUTOTEST_` names only, plain values (letters, digits, `. _ : / , * @ + -`); nothing else of its
+  environment can be set. Server OPS uses them for a run's workers and a session's egress proxy. Nothing changes
+  without them.
 
 ## 5.11.0
 

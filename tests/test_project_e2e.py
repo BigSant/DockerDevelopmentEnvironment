@@ -71,6 +71,24 @@ class E2eTest(unittest.TestCase):
         self.assertTrue((self.root / "app/tests/playwright/node_modules").is_dir(), "the mount point, made as this account")
         self.assertTrue((self.root / "app/.generated/e2e/node_modules").is_dir())
 
+    def test_a_runs_memory_and_its_autotest_settings_reach_its_container(self):
+        local, _ = self.project()
+        test, calls = self.project("test")
+        given = []
+        with patch("project_testing.test_project", lambda project, overrides=None: given.append(overrides) or test):
+            project_e2e.run(local, memory="3072m", run_env="AUTOTEST_WORKERS=4 AUTOTEST_EGRESS_PROXY=http://egress:3128 "
+                                                          "AUTOTEST_EGRESS_ALLOW=fonts.googleapis.com:443,*.gstatic.com:443")
+        self.assertEqual(given, [{"PLAYWRIGHT_MEMORY": "3072m"}], "the memory renders into the model, as PLAYWRIGHT_MEMORY")
+        arguments = calls[0][0]
+        for pair in ("AUTOTEST_WORKERS=4", "AUTOTEST_EGRESS_PROXY=http://egress:3128",
+                     "AUTOTEST_EGRESS_ALLOW=fonts.googleapis.com:443,*.gstatic.com:443"):
+            self.assertEqual(arguments[arguments.index(pair) - 1], "--env")
+        for memory, environment, message in (("3g", None, "memory"), ("0m", None, "memory"), (None, "PATH=/x", "AUTOTEST_NAME"),
+                                             (None, "AUTOTEST_X=$(id)", "AUTOTEST_NAME"), (None, "AUTOTEST_X=a;b", "AUTOTEST_NAME"),
+                                             (None, "NODE_OPTIONS=--require=/x", "AUTOTEST_NAME")):
+            with self.subTest(memory=memory, environment=environment), self.assertRaisesRegex(ValueError, message):
+                project_e2e.run(local, memory=memory, run_env=environment)
+
     def test_bad_selections_are_refused_before_anything_runs(self):
         local, calls = self.project()
         for keywords in ({"files": "../secret.spec.ts"}, {"files": "-x"}, {"files": "/etc/passwd"}, {"grep": "a\nb"},
@@ -104,6 +122,11 @@ class E2eTest(unittest.TestCase):
             self.assertIn(option, [docker[index:index + 2] for index in range(len(docker))], option)
         self.assertNotIn("0", docker[docker.index("--user") + 1].split(":"), "never root")
         self.assertIn(f"{self.root / 'app/.generated/e2e/node_modules'}:/e2e/tests/node_modules:ro", docker)
+        with patch("subprocess.run", fake):
+            project_e2e.run(local, url="https://stage.example.com/", memory="3072m", run_env="AUTOTEST_WORKERS=3")
+        docker = commands[-1]
+        self.assertIn(["--memory", "3072m"], [docker[index:index + 2] for index in range(len(docker))], "the run's own limit")
+        self.assertIn(["--env", "AUTOTEST_WORKERS=3"], [docker[index:index + 2] for index in range(len(docker))])
         test, _ = self.project("test")
         for url in ("ftp://x", "https://x/ y", "https://user@x/"):
             with self.subTest(url=url), self.assertRaisesRegex(ValueError, "url"):
