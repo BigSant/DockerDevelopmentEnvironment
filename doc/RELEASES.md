@@ -11,7 +11,12 @@ Every merge to `master` is released by itself once its CI passed (`.github/workf
 `## Unreleased (minor)` something new with nothing to change in projects, `## Unreleased (major)` projects must
 change (say how). An empty section still releases a patch.
 
-## Unreleased
+## Unreleased (minor)
+
+- **Playwright reads the shop's code (`e2e-shop-source-v1`).** In ENV=test the Playwright container gets the shop's
+  code read-only at `/e2e/shop` and `AUTOTEST_SHOP_SOURCE=/e2e/shop`, for specs that read it (a module's version, a
+  template, a translation file). A test session mounts the code it was given (its Git files only, not ENV=test's copy
+  with its generated secrets); a developer's ENV=test mounts `app/public`. `make e2e url=` (stage/live) mounts none.
 
 ## 5.14.0
 
@@ -27,6 +32,11 @@ change (say how). An empty section still releases a patch.
   (`img/p/<product>-<image>*`) are not covered.
 
 ## 5.13.0
+
+- **Playwright reads the shop's code (`e2e-shop-source-v1`).** In ENV=test the Playwright container gets the shop's
+  code read-only at `/e2e/shop` and `AUTOTEST_SHOP_SOURCE=/e2e/shop`, for specs that read it (a module's version, a
+  template, a translation file). A test session mounts the code it was given (its Git files only, not ENV=test's copy
+  with its generated secrets); a developer's ENV=test mounts `app/public`. `make e2e url=` (stage/live) mounts none.
 
 - **After-load PHP scripts (`test-session-v7`).** A data set leaves derived tables empty (search index, layered
   navigation, …) and after-import is SQL only. A project may now commit PHP scripts in `config/after-load/common/*.php`
