@@ -5,14 +5,14 @@ PROJECT_DIRECTORY ?= $(if $(filter app,$(notdir $(patsubst %/,%,$(dir $(PROJECT_
 PYTHON ?= python3
 PROJECT_RUNNER := $(SETUP_DIRECTORY)/docker/project.py
 .DEFAULT_GOAL := help
-.PHONY: init doctor pull shell ide-init ide-refresh db-backup files-backup db-pull files-pull translations-migration translations-migrate translations-base ssh db-prepare bootstrap test-init setup-info
+.PHONY: init doctor pull shell ide-init ide-refresh db-backup files-backup db-pull files-pull translations-migration translations-migrate translations-base ssh db-prepare bootstrap test-init setup-info db-after-load
 .PHONY: db-fixtures-plan db-fixtures-load setup-capabilities
 # What this setup can do, for a project's workflow to probe before it trusts a deploy to it, running only setup:
 #   make -s -f <setup>/docker/project.mk setup-capabilities                       what any project gets
 #   make -s -f <setup>/docker/project.mk setup-capabilities PROJECT_DOCKER_DIRECTORY=<root>/app ENV=stage
 # The second also says release-hardened-v1 when that environment isolates its deploys (RELEASE_ISOLATION=container,
 # a target on this machine, Docker here); it reads the project's env files as data and runs none of its code.
-SETUP_CAPABILITIES := deploy-attempt-v1 deploy-health-v1 deploy-status-v1 release-build-network-v1 test-session-v1 test-session-v2 test-session-v3 test-session-v4 test-session-v5 test-session-v6
+SETUP_CAPABILITIES := deploy-attempt-v1 deploy-health-v1 deploy-status-v1 release-build-network-v1 test-session-v1 test-session-v2 test-session-v3 test-session-v4 test-session-v5 test-session-v6 test-session-v7
 setup-capabilities:
 	@$(if $(PROJECT_DOCKER_DIRECTORY),$(RUN_PROJECT) $@,echo '$(SETUP_CAPABILITIES)')
 
@@ -65,6 +65,7 @@ help:
 	@echo 'db-fixtures-plan / db-fixtures-load set=local|test: preview / load common + selected SQL fixtures'
 	@echo 'db-import file=dump.sql db-fixtures=local: append fixtures after the import hooks'
 	@echo 'db-prepare ENV=test: start only the isolated database before importing test data'
+	@echo 'db-after-load [ENV=…]: run config/after-load/common/*.php and config/after-load/<ENV>/*.php in php-fpm (after a load they run by themselves)'
 	@echo 'db-restrict-grants: one-time: own database (+ DATABASE_EXTRA_SCHEMAS) privileges only, separate root password (pre-v2 databases)'
 	@echo 'db-import file=dump.sql.gz backup=1: save a backup before importing a compressed dump'
 	@echo 'db-import file=dump.sql skip=1: leave out the data of tables the registry marks skip (default: everything)'
@@ -92,7 +93,7 @@ help:
 	@echo 'pipeline-deploy [ENV=stage|prod|<extra>]: the Bitbucket / GitHub Actions deploy step in the build root (REF, IMAGES, CRON, ROLLBACK, BACKUP, HEALTH, DEPLOY_ATTEMPT, DEPLOY_EXPECTED_LIVE)'
 	@echo 'deploy-variables [ENV=stage|prod|<extra>] [from=FILE [replace=1]] [token=PATH] [names=1]: check / fill Bitbucket Deployment variables or GitHub environment secrets'
 
-setup app-prepare init doctor pull shell ide-refresh check config up build down ps phpstan-baseline schema-export schema-check schema-hook-install git-hooks schema-resolve test-sync db-monitor-user bootstrap setup-info db-prepare db-restrict-grants cache-clear runtime-info doctrine-build:
+setup app-prepare init doctor pull shell ide-refresh check config up build down ps phpstan-baseline schema-export schema-check schema-hook-install git-hooks schema-resolve test-sync db-monitor-user bootstrap setup-info db-prepare db-restrict-grants cache-clear runtime-info doctrine-build db-after-load:
 	@$(RUN_PROJECT) $@
 
 restart:
