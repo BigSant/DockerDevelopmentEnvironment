@@ -11,7 +11,9 @@ Every merge to `master` is released by itself once its CI passed (`.github/workf
 `## Unreleased (minor)` something new with nothing to change in projects, `## Unreleased (major)` projects must
 change (say how). An empty section still releases a patch.
 
-## Unreleased (minor)
+## Unreleased
+
+## 5.12.0
 
 - **A run's own limits and settings (`test-session-v6`).** `make e2e memory=3072m` gives this run's Playwright
   container that memory limit instead of `PLAYWRIGHT_MEMORY` (in ENV=test it renders into the model, so a test
