@@ -70,7 +70,7 @@ def limit_suggestion(error):
 
 
 class Project:
-    def __init__(self, directory, environment="local", root=None, profiles=None):
+    def __init__(self, directory, environment="local", root=None, profiles=None, run_overrides=None):
         self.directory = Path(directory).resolve()
         self.root = Path(root).resolve() if root else project_root(self.directory)
         # stage, prod and the extra environments env/common.env lists (STAGE_ENVIRONMENTS) run on a server.
@@ -112,6 +112,8 @@ class Project:
             self.process_env.pop(key, None)
         for key in (*DEFAULTS, *LEGACY_RESOURCE_KEYS):
             self.process_env.pop(key, None)
+        # A run's own limits (make e2e memory=): the only values a caller sets over the env files, checked by the caller.
+        self.process_env.update(run_overrides or {})
         self.process_env.update({
             "ROOT_DIRECTORY": str(DOCKER_ROOT),
             "PROJECT_DIRECTORY": str(self.root),
@@ -461,6 +463,8 @@ def main():
     parser.add_argument('--storage-states', help='e2e: ROLE=/path/state.json ..., each mounted read-only as /e2e/auth/ROLE.json')
     parser.add_argument('--data', help='e2e with url=: the results directory (default the environment\'s data/playwright)')
     parser.add_argument('--container', help='e2e: the Playwright container\'s name (so a caller can stop it)')
+    parser.add_argument('--memory', help='e2e: this run\'s Playwright memory limit (e.g. 3072m) instead of PLAYWRIGHT_MEMORY')
+    parser.add_argument('--run-env', help='e2e: AUTOTEST_NAME=VALUE ..., given to the Playwright container')
     parser.add_argument('--module', help='phpunit: run only this module suite (or shop)')
     parser.add_argument('--filter', dest='test_filter', help='phpunit: --filter pattern')
     parser.add_argument('--no-sync', action='store_true', help='phpunit: do not refresh the test application copy first')
@@ -727,7 +731,8 @@ def main():
         elif args.action == "e2e":
             from project_e2e import run as run_e2e
             run_e2e(project, args.command, grep=args.grep, grep_invert=args.grep_invert, files=args.files,
-                    json_report=args.json, url=args.url, states=args.storage_states, data=args.data, name=args.container)
+                    json_report=args.json, url=args.url, states=args.storage_states, data=args.data, name=args.container,
+                    memory=args.memory, run_env=args.run_env)
         elif args.action == "e2e-install":
             from project_e2e import install as install_e2e
             install_e2e(project, container=args.container)
