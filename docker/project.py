@@ -127,6 +127,8 @@ class Project:
             # The specs and their configuration Playwright mounts (a test session's own data directories instead).
             "PROJECT_E2E_TESTS_DIRECTORY": str(self.root / "app/tests/playwright"),
             "PROJECT_E2E_CONFIG_DIRECTORY": str(self.root / "app/config/playwright"),
+            # The shop's code, read-only at /e2e/shop (AUTOTEST_SHOP_SOURCE): the checkout's (a session's own, below).
+            "PROJECT_E2E_SHOP_DIRECTORY": str(self.root / "app/public"),
             "DOCKERFILE_DIRECTORY": str(self.directory if (self.directory / "Dockerfile").is_file()
                                         else DOCKER_ROOT / "docker/php-fpm/project"),
             "BUILD_ENV": build_environment, "IMAGE_ENV": build_environment,
@@ -148,7 +150,8 @@ class Project:
         self.session = session_directories(self, settings, environment)
         if self.session:
             self.process_env.update(PROJECT_E2E_TESTS_DIRECTORY=str(self.session['tests']),
-                                    PROJECT_E2E_CONFIG_DIRECTORY=str(self.session['config']))
+                                    PROJECT_E2E_CONFIG_DIRECTORY=str(self.session['config']),
+                                    PROJECT_E2E_SHOP_DIRECTORY=str(self.session['app']))
         stage_environments(settings)  # a bad name stops here, whatever ENV this command is for
         profile = settings['PROFILE']
         if profile == 'ps': profile = 'prestashop'
