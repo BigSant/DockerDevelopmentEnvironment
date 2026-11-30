@@ -420,7 +420,7 @@ def main():
                                            "phpstan", "phpstan-baseline", "phpcs", "e2e", "e2e-install", "doctrine", "doctrine-diff", "doctrine-build",
                                            "restart", "composer", "npm", "cache-clear", "db-backup-prune", "image-prune", "runtime-info",
                                            "db-import", "db-import-plan", "db-restrict-grants", "db-monitor-user", "db-fixtures-load", "db-fixtures-plan", "schema-export", "schema-check",
-                                           "schema-hook-install", "git-hooks", "schema-commit", "schema-resolve", "db-migrate", "db-rollback", "migration-draft", "db-dataset", "db-load", "test-prepare", "test-sync", "phpunit", "release", "deploy-images", "deploy", "deploy-health", "deploy-status", "setup-capabilities", "cron-reload", "tool-access", "pipeline-deploy", "deploy-variables", "module-pull", "init", "doctor", "pull", "shell", "app-prepare", "setup", "ide-init", "ide-refresh", "db-backup", "files-backup", "db-pull", "files-pull", "translations-migration", "translations-migrate", "translations-base", "ssh", "db-prepare", "bootstrap", "test-init", "setup-info", "db-after-load"])
+                                           "schema-hook-install", "git-hooks", "schema-commit", "schema-resolve", "db-migrate", "db-rollback", "migration-draft", "db-dataset", "db-load", "test-prepare", "test-sync", "phpunit", "release", "deploy-images", "deploy", "deploy-health", "deploy-status", "setup-capabilities", "cron-reload", "tool-access", "pipeline-deploy", "deploy-variables", "module-pull", "init", "doctor", "pull", "shell", "app-prepare", "setup", "ide-init", "ide-refresh", "db-backup", "files-backup", "media-set", "db-pull", "files-pull", "translations-migration", "translations-migrate", "translations-base", "ssh", "db-prepare", "bootstrap", "test-init", "setup-info", "db-after-load"])
     parser.add_argument("--docker-server", help="Existing PhpStorm Docker connection name for ide-init")
     parser.add_argument("--ide-config-directory", type=Path, help="PhpStorm configuration directory for Docker connection discovery")
     parser.add_argument("--command", help="QA command override, parsed as arguments (no shell); ssh: the command to run")
@@ -440,6 +440,7 @@ def main():
                         'download it')
     parser.add_argument('--extract', action='store_true', help='files-pull: write the files into the local code tree')
     parser.add_argument('--skip', action='store_true', help='db-import: leave out the data of the tables the registry marks skip')
+    parser.add_argument('--media', help='test-prepare: a media set (make media-set) to extract into the ENV=test copy')
     parser.add_argument('--set', default='dev', help='db-dataset/db-load: data set name (default dev)')
     parser.add_argument('--replace', action='store_true', help='db-load: drop every table of a non-empty database first; '
                         'deploy-variables: also replace the Bitbucket / GitHub variables that exist')
@@ -578,6 +579,9 @@ def main():
             # Server backups follow the table registry: structure of every table, data of imported ones.
             # An export follows the table registry (skip tables: structure only); full=1 dumps everything.
             backup_database(project, args.output, registry=not args.full)
+        elif args.action == 'media-set':
+            from project_media import build_media_set
+            build_media_set(project, args.set, args.output)
         elif args.action == 'files-backup':
             from project_files import backup_files
             backup_files(project, args.output)
@@ -634,7 +638,7 @@ def main():
             run_load(project, plan_load(project, dataset=args.set, replace=args.replace), backup=args.backup)
         elif args.action == "test-prepare":
             from project_testing import prepare_tests
-            prepare_tests(project, args.set, dump=args.dump)
+            prepare_tests(project, args.set, dump=args.dump, media=args.media)
         elif args.action == "test-sync":
             from project_bootstrap import initialize_test
             initialize_test(project, refresh=(project.directory / '.generated/test/initialized').is_file())
