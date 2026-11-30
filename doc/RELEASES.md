@@ -11,7 +11,9 @@ Every merge to `master` is released by itself once its CI passed (`.github/workf
 `## Unreleased (minor)` something new with nothing to change in projects, `## Unreleased (major)` projects must
 change (say how). An empty section still releases a patch.
 
-## Unreleased (minor)
+## Unreleased
+
+## 5.14.0
 
 - **A data set's media (`media-set-v1`).** `make media-set ENV=prod [set=dev] [file=media.tar.gz]` copies from the
   Deploy target, read only (rsync, as `files-backup`), the files a data set's pages show and Git does not hold: for
