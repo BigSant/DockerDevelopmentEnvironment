@@ -243,6 +243,32 @@ def state_options(states):
     return options
 
 
+RUN_MEMORY = re.compile(r'[1-9][0-9]{1,5}m')  # 10m–999999m
+RUN_ENV_KEY = re.compile(r'AUTOTEST_[A-Z0-9_]{1,40}')
+RUN_ENV_VALUE = re.compile(r'[A-Za-z0-9._:/,*@+-]{0,2000}')
+
+
+def run_memory(memory):
+    """A run's own Playwright memory limit (make e2e memory=): NNNm."""
+    if memory is None:
+        return None
+    if not RUN_MEMORY.fullmatch(memory):
+        raise ValueError('memory: a limit in MB such as 3072m')
+    return memory
+
+
+def run_env_options(text):
+    """--env options of env="AUTOTEST_NAME=VALUE ...": the run's own settings for the specs (workers, an egress proxy),
+    AUTOTEST_ names only, plain values; nothing else of the container's environment can be set."""
+    options = []
+    for item in (text or '').split():
+        key, _, value = item.partition('=')
+        if not RUN_ENV_KEY.fullmatch(key) or not RUN_ENV_VALUE.fullmatch(value):
+            raise ValueError(f'env: {item[:80]!r} is not AUTOTEST_NAME=VALUE (letters, digits, . _ : / , * @ + -)')
+        options += ['--env', f'{key}={value}']
+    return options
+
+
 def report_options(json_report):
     """With json_report: Playwright's JSON report as data/playwright/report.json, next to the HTML report
     (data/playwright/report/), and the list on the console. Without it the project's own reporters."""
@@ -260,21 +286,24 @@ def command_arguments(project, command):
 
 
 def run(project, command=None, grep=None, grep_invert=None, files=None, json_report=False, url=None, states=None,
-        data=None, name=None):
+        data=None, name=None, memory=None, run_env=None):
     """make e2e [cmd=] [grep=] [grep_invert=] [files=] [json=1] [storage_states=] [name=] in ENV=test, or with url=
     against that address. Nothing given: exactly the old make e2e."""
     extra = selection(grep, grep_invert, files)
     env_options, reporter = report_options(json_report)
+    memory = run_memory(memory)
+    env_options += run_env_options(run_env)
     mounts = state_options(storage_states(states) if isinstance(states, str) else (states or {}))
     if name and not CONTAINER_NAME.fullmatch(name):
         raise ValueError('name: a container name (lower-case letters, digits, . _ -)')
     if url:
-        return run_external(project, url, command, extra + reporter, env_options + mounts, data, name)
+        return run_external(project, url, command, extra + reporter, env_options + mounts, data, name, memory)
     if data:
         raise ValueError('data= goes with url=: ENV=test keeps its results in its own data directory')
     from project_testing import test_project
     arguments = command_arguments(project, command)  # The setting of the environment make was run in.
-    test = test_project(project)
+    # The run's memory limit renders into its model (and a session's confinement) like PLAYWRIGHT_MEMORY.
+    test = test_project(project, {'PLAYWRIGHT_MEMORY': memory}) if memory else test_project(project)
     mount_points(test)
     options = ['--entrypoint', arguments.pop(0), *(['--name', name] if name else []), *env_options, *mounts]
     # The shared Playwright service otherwise starts `tail -f /dev/null`.
@@ -291,7 +320,7 @@ def playwright_image(project):
     return image
 
 
-def run_external(project, url, command, extra, options, data, name):
+def run_external(project, url, command, extra, options, data, name, memory=None):
     """Playwright against a real address (a STAGE or LIVE site): the same image, mounts and command as make e2e, with
     BASE_URL set to url, on Docker's default bridge network (nothing of a project's network), as this account."""
     if project.environment == 'test':
@@ -306,7 +335,7 @@ def run_external(project, url, command, extra, options, data, name):
     image = playwright_image(project)
     modules = mount_points(project)
     docker = ['docker', 'run', '--rm', '--network', 'bridge', '--user', f'{os.getuid()}:{os.getgid()}',
-              *confinement(limit(project, 'PLAYWRIGHT_MEMORY', '2g'), limit(project, 'PLAYWRIGHT_CPUS', '2')),
+              *confinement(memory or limit(project, 'PLAYWRIGHT_MEMORY', '2g'), limit(project, 'PLAYWRIGHT_CPUS', '2')),
               '--label', 'setup.managed=1', '--label', 'setup.service=playwright-external',
               '--label', f'setup.project={project.settings["PROJECT_NAME"]}',
               *(['--name', name, '--label', f'setup.owner={name}'] if name else []),

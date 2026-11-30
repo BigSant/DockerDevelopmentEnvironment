@@ -16,15 +16,15 @@ SUITE_NAMES = ('phpunit.xml', 'phpunit.xml.dist')
 PHPUNIT_FOR_PHP = (((8, 1), '10.5'), ((7, 3), '9.6'), ((7, 2), '8.5'), ((7, 1), '7.5'), ((7, 0), '6.5'), ((5, 6), '5.7'))
 
 
-def test_project(project):
+def test_project(project, overrides=None):
     from project import Project
     if project.environment == 'test':
-        return project
+        return Project(project.directory, 'test', project.root, run_overrides=overrides) if overrides else project
     if project.environment != 'local':
         raise ValueError('Tests run only in the isolated ENV=test, prepared from ENV=local')
     if not (project.directory / 'env/test.env').is_file():
         raise ValueError('ENV=test is not prepared; run make test-prepare first')
-    test = Project(project.directory, 'test', project.root)
+    test = Project(project.directory, 'test', project.root, **({'run_overrides': overrides} if overrides else {}))
     if test.settings['DATABASE_NAME'] == project.settings['DATABASE_NAME']:
         raise ValueError('ENV=test must use its own database; refusing to run tests against the local one')
     return test

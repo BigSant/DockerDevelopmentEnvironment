@@ -12,7 +12,7 @@ PROJECT_RUNNER := $(SETUP_DIRECTORY)/docker/project.py
 #   make -s -f <setup>/docker/project.mk setup-capabilities PROJECT_DOCKER_DIRECTORY=<root>/app ENV=stage
 # The second also says release-hardened-v1 when that environment isolates its deploys (RELEASE_ISOLATION=container,
 # a target on this machine, Docker here); it reads the project's env files as data and runs none of its code.
-SETUP_CAPABILITIES := deploy-attempt-v1 deploy-health-v1 deploy-status-v1 release-build-network-v1 test-session-v1 test-session-v2 test-session-v3 test-session-v4 test-session-v5
+SETUP_CAPABILITIES := deploy-attempt-v1 deploy-health-v1 deploy-status-v1 release-build-network-v1 test-session-v1 test-session-v2 test-session-v3 test-session-v4 test-session-v5 test-session-v6
 setup-capabilities:
 	@$(if $(PROJECT_DOCKER_DIRECTORY),$(RUN_PROJECT) $@,echo '$(SETUP_CAPABILITIES)')
 
@@ -55,7 +55,7 @@ help:
 	@echo 'db-backup-prune [apply=1]: preview / prune old backups'
 	@echo 'image-prune [apply=1] [cache=1]: preview / remove unused outdated setup images (and build cache)'
 	@echo 'phpstan / phpcs / e2e: run QA tools; ENV=local|test|stage|prod|<extra>; PROFILES= selects core only'
-	@echo 'e2e [grep=RE] [grep_invert=RE] [files="a.spec.ts b.spec.ts:12"] [json=1] [storage_states="ROLE=/file.json ..."] [container=NAME]: Playwright in ENV=test; json=1 adds data/playwright/report.json'
+	@echo 'e2e [grep=RE] [grep_invert=RE] [files="a.spec.ts b.spec.ts:12"] [json=1] [storage_states="ROLE=/file.json ..."] [container=NAME] [memory=3072m] [run_env="AUTOTEST_WORKERS=2 ..."]: Playwright in ENV=test; json=1 adds data/playwright/report.json'
 	@echo 'e2e url=https://… [data=DIR] [...]: the same Playwright against a real address (STAGE/LIVE), on its own network'
 	@echo 'e2e-install: npm ci of tests/playwright from its package-lock.json (cached by the lock file; the runs stay read-only)'
 	@echo 'phpstan-baseline / doctrine cmd=status: baseline and schema tools'
@@ -123,7 +123,7 @@ phpstan phpcs doctrine:
 	@$(RUN_PROJECT) $@ $(if $(cmd),--command $(call quote,$(cmd)),)
 
 e2e:
-	@$(RUN_PROJECT) $@ $(call option,--command,cmd) $(call option,--grep,grep) $(call option,--grep-invert,grep_invert) $(call option,--files,files) $(if $(filter 1,$(call given,json)),--json,) $(call option,--url,url) $(call option,--storage-states,storage_states) $(call option,--data,data) $(call option,--container,container)
+	@$(RUN_PROJECT) $@ $(call option,--command,cmd) $(call option,--grep,grep) $(call option,--grep-invert,grep_invert) $(call option,--files,files) $(if $(filter 1,$(call given,json)),--json,) $(call option,--url,url) $(call option,--storage-states,storage_states) $(call option,--data,data) $(call option,--container,container) $(call option,--memory,memory) $(call option,--run-env,run_env)
 
 e2e-install:
 	@$(RUN_PROJECT) $@ $(call option,--container,container)
