@@ -79,6 +79,72 @@ fi
 
 Release'o kopija į serverį nusiunčiama tokia, kokia yra, todėl `node_modules` po build'o ištrink.
 
+## Asset'ų build'as local ir test aplinkose
+
+Tas pats `config/deploy/build.sh` veikia ir `ENV=local`, ir `ENV=test`, todėl parduotuvės repozitorija gali nebesekti
+build'o rezultato (`themes/*/assets/js|css`, `modules/*/views/js|css/front`, žr.
+[parduotuvės .gitignore](06-aplikacija.md#parduotuvės-gitignore), 2 grupė). Projektui be `build.sh` niekas nesikeičia.
+
+| Kada | Kur | Podėlis (`SETUP_BUILD_CACHE`) |
+| --- | --- | --- |
+| `make setup`, `make app-prepare` (paskutinis žingsnis) | `app/public` | `.generated/build-cache/` – tas pats, kurį naudoja deploy'us |
+| `make test-prepare` (po kopijos atnaujinimo, prieš paleidžiant `ENV=test`) | `.generated/test/app` | `.generated/test/build-cache/` – savas; į jį nukopijuojami deploy'aus podėlio archyvai |
+| `make app-build` | `app/public` | kaip `make setup` |
+| `make app-build ENV=test` | `.generated/test/app` | kaip `make test-prepare` |
+
+Skriptas veikia taip pat, kaip deploy'uje: vienkartiniame aplinkos PHP image'o konteineryje, tavo vartotojo vardu,
+kataloge `/var/www/html` (kodas), `HOME=/tmp`, npm podėlis `SETUP_BUILD_CACHE` viduje. Nepasikeitusių šaltinių
+rezultatas išpakuojamas iš podėlio (jei skriptas tai daro, kaip pavyzdys aukščiau), todėl pakartotinis `make setup` ar
+`make test-prepare` trunka sekundes. `node_modules` lieka ar dingsta taip, kaip nusprendžia skriptas (pavyzdys jį
+ištrina, kaip deploy'uje).
+
+PHP image'as turi būti sukurtas (`make build`, testui – `make build ENV=test`).
+
+**Automatiškai ar ne: `APP_BUILD`.** Numatyta `auto`: `make setup`, `make app-prepare` ir `make test-prepare` paleidžia
+`build.sh`, kai jis yra. Taip švarus clone'as su `make setup` iškart turi CSS/JS, o projektas, kuris `build.sh`
+neturi, nepaliečiamas. `APP_BUILD=off` (pvz. `env/local.env`) – šios komandos `build.sh` nevykdo; `make app-build`
+vykdo visada.
+
+Jei build'as pakeitė failą, kurį parduotuvės repozitorija dar seka, `make setup` tai parašo (`changed N file(s) the
+shop repository tracks`). Išimk build'o rezultatą iš git (`git rm --cached`, 2 grupė) arba nustatyk `APP_BUILD=off`.
+
+**Kai keiti `_dev` šaltinius:**
+
+```bash
+make npm dir=themes/mytheme/_dev cmd=ci          # priklausomybės
+make npm dir=themes/mytheme/_dev cmd='run watch' # stebi pakeitimus
+make app-build                                   # surenka viską taip, kaip deploy'us (podėlis atnaujinamas)
+```
+
+`make app-build` (ir `make setup`) paleidžia `build.sh`, kuris pavyzdyje po build'o ištrina `node_modules`: po jo
+`watch` reikia vėl `cmd=ci`. Deploy'us iš to paties kompiuterio naudoja tą patį podėlį, todėl tų pačių šaltinių
+rezultato iš naujo nesurenka.
+
+`make test-sync` ir `make phpunit` kopijuoja `app/public` build'o rezultatą tokį, koks yra (be build'o); `make
+test-prepare` kopijoje surenka iš naujo.
+
+### Testų sesijoje (TEST_SESSION=on)
+
+Setup-server testų sesijos kodas ateina iš šakos, kuria nepasitikima: jis vykdomas tik izoliuotuose konteineriuose be
+tinklo. Todėl `make test-prepare` build'ą daro dviem žingsniais:
+
+1. **Paketai.** Kiekvienam katalogui, kurį `build.sh` įvardina tekstu (pvz. `themes/mytheme/_dev`) ir kuriame yra
+   `package.json` su `package-lock.json`, setup nukopijuoja tik šiuos du failus (be `.npmrc`) ir paleidžia
+   `npm ci --ignore-scripts` su registru `https://registry.npmjs.org/`. Joks paketo ar parduotuvės kodas čia nevykdomas.
+   `package-lock.json`, kuriame yra paketas ne iš šio registro (git, failų keliai, kitas serveris, workspace),
+   atmetamas su klaida. Paketai patenka į `.generated/test/build-npm/`; tie patys failai antrą kartą nesisiunčiami.
+2. **Build'as.** `build.sh` konteineryje be tinklo (`--network none`), apribotame kaip sesijos php-fpm (be capabilities,
+   `no-new-privileges`, tik skaitomas root, php-fpm atmintis ir CPU, procesų riba, sesijos žymė ir cgroup), npm –
+   `offline` iš to podėlio, kuris prijungtas tik skaitymui.
+
+Ribos:
+
+- Katalogus su `package-lock.json` setup randa tik pagal `build.sh` tekstą: ciklas per `modules/*/_dev` jų neįvardina.
+  Tada rašyk kelius skripte aiškiai.
+- Priklausomybė, kurios diegimo skriptas siunčiasi failus iš interneto (pvz. senas `node-sass`), be tinklo nepavyks.
+- Build'as turi tik php-fpm atmintį (`PHP_MEMORY`); dideliam Webpack build'ui jos gali prireikti daugiau.
+- Sesijos `ENV=local` (`make setup`, `make app-prepare`) nieko nesurenka, `make app-build` ten atsisako.
+
 Prieš keisdamas PHP versiją seno projekto `composer.lock` patikrink naujame PHP image'e:
 
 ```bash

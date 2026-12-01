@@ -11,7 +11,23 @@ Every merge to `master` is released by itself once its CI passed (`.github/workf
 `## Unreleased (minor)` something new with nothing to change in projects, `## Unreleased (major)` projects must
 change (say how). An empty section still releases a patch.
 
-## Unreleased
+## Unreleased (minor)
+
+- **The build step in ENV=local and ENV=test (`app-build-v1`).** A project's `config/deploy/build.sh` (front-end
+  assets: `npm ci && npm run build` in `_dev` folders, with `SETUP_BUILD_CACHE`) ran only in a deploy's release copy, so
+  a shop could not stop tracking its build output: ENV=local and ENV=test would have had no CSS/JS. Now the same script
+  runs, in the same container contract as the release build (the environment's PHP image, this machine's account,
+  `HOME=/tmp`, `SETUP_BUILD_CACHE`, npm's cache in it), at the end of `make setup` / `make app-prepare` on `app/public`
+  (with the deploy's cache `.generated/build-cache/`) and in `make test-prepare` on ENV=test's copy before it starts
+  (with its own `.generated/test/build-cache/`, which gets copies of the deploy cache's archives, never the other way).
+  Unchanged sources unpack from the cache as in a deploy. `make app-build [ENV=test]` runs it alone. `APP_BUILD=off`
+  (new setting, default `auto`) keeps setup, app-prepare and test-prepare from running it; `make app-build` always
+  does. ENV=local names the tracked files of the shop repository a build changed. In a test session
+  (`TEST_SESSION=on`) the caller's code never runs with a network: setup first runs `npm ci --ignore-scripts` on copies
+  of the `package.json` and `package-lock.json` of the folders `build.sh` names (no `.npmrc`; a lock file with any
+  package not from `https://registry.npmjs.org/` is refused), then `build.sh` in a container with `--network none`, the
+  session's confinement and npm offline on that cache, read-only. A session's ENV=local builds nothing. Nothing changes
+  for a project without `config/deploy/build.sh`.
 
 ## 5.16.0
 

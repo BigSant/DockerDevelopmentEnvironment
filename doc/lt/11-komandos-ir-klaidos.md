@@ -40,6 +40,8 @@ Setup repozitorijoje yra dvi komandos be `make`:
 | --- | --- |
 | `make composer [dir=…] [cmd="install"]` | Composer PHP konteineryje. `dir` – kelias nuo `public/`. Be `cmd` parodo versiją. |
 | `make npm [dir=themes/example/_dev] [cmd="run build"]` | npm PHP konteineryje. |
+| `make app-prepare` | `make setup` aplikacijos žingsnis: `PS_RELEASE_PATHS`, `config/composer`, tada `config/deploy/build.sh` (nebent `APP_BUILD=off`). |
+| `make app-build [ENV=test]` | Paleidžia `config/deploy/build.sh` (JS/CSS, su podėliu) `app/public` arba `ENV=test` kopijoje, nepaisant `APP_BUILD`. Žr. [asset'ų build'as](13-php-ir-build-irankiai.md#assetų-buildas-local-ir-test-aplinkose). |
 | `make cache-clear` | Išvalo aplikacijos cache ir perkrauna PHP (OPcache/APCu). Ne PS projektams reikia `CACHE_CLEAR_COMMAND`. |
 
 ## Duomenų bazė
@@ -72,7 +74,7 @@ Setup repozitorijoje yra dvi komandos be `make`:
 
 | Komanda | Ką daro |
 | --- | --- |
-| `make test-prepare [set=dev\|dump=FAILAS]` | Atnaujina `ENV=test` kodo kopiją, užkelia rinkinį (arba importuoja dump'ą) į testinę DB ir paleidžia `ENV=test`. |
+| `make test-prepare [set=dev\|dump=FAILAS]` | Atnaujina `ENV=test` kodo kopiją (ir surenka joje `config/deploy/build.sh`), užkelia rinkinį (arba importuoja dump'ą) į testinę DB ir paleidžia `ENV=test`. |
 | `make test-sync` | Atnaujina tik testinę kodo kopiją. |
 | `make test-init [refresh=1]` | Paruošia (arba su `refresh=1` atnaujina) testinę kodo kopiją ir `env/test.env`. Paprastai užtenka `test-prepare`. |
 | `make phpunit [module=VARDAS] [filter=ŠABLONAS] [sync=0]` | PHPUnit tik `ENV=test`. |
