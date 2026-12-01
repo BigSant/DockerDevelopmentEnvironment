@@ -11,7 +11,14 @@ Every merge to `master` is released by itself once its CI passed (`.github/workf
 `## Unreleased (minor)` something new with nothing to change in projects, `## Unreleased (major)` projects must
 change (say how). An empty section still releases a patch.
 
-## Unreleased
+## Unreleased (minor)
+
+- **PrestaShop 9.2.** `create-project` and the compatibility check know the 9.2 line (9.2.0 of 2026-09-30, 9.2.1 of
+  2026-11-09): PHP 8.1–8.5 (PrestaShop's system requirements, which list "9.1~9.2" together, and the installer's
+  `install_version.php` of 9.2.0 and 9.2.1), so a new 9.2 project gets PHP 8.5, the version PrestaShop recommends.
+  MySQL 5.7, 8.0, 8.4 and MariaDB 10.4–11.4 as for 9.1: PrestaShop states only "MySQL 5.7 minimum or MariaDB 10.2
+  minimum" for 9.x, nothing new for 9.2. `PS_RELEASE=on` takes the release from the official
+  `prestashop/prestashop:9.2.x` image, as for every version since 1.7. Nothing changes for existing projects.
 
 ## 5.15.0
 
