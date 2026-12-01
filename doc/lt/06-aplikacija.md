@@ -157,7 +157,7 @@ išvardinta aiškiu keliu nuo parduotuvės šaknies. Viskas kita sekama. Sprendi
 `Module::_generateConfigXml()`), laiškų temos `mails/<iso>/lang.php` (rašo BO vertimai; programuotojo temos keliauja
 [vertimų migracija](09-aplinkos.md#vertimai-translations)), kalbų paketai `translations/<locale>/` (rašo paketų diegimas BO ir vertimo moduliai,
 pvz. `ets_translate`), build'o rezultatas (`assets/`, `views/js/front/` – jį kuria
-[`config/deploy/build.sh`](13-php-ir-build-irankiai.md) kiekviename release'e), modulio paslaptys
+[`config/deploy/build.sh`](13-php-ir-build-irankiai.md) kiekviename release'e, `make setup` ir `make test-prepare` metu), modulio paslaptys
 (`config/credentials.json`).
 
 **Kai keiti `.gitignore`**

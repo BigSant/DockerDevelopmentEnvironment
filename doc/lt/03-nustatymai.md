@@ -232,6 +232,7 @@ Stage/prod dar privalomi keturių pagrindinių servisų limitai, žr. [resursai]
 | --- | --- | --- |
 | `APP_SOURCE_DIRECTORY` | `app/public`; test – `app/.generated/test/app`; stage/prod – `app/<aplinka>/public` | Aplikacijos kodo vieta nuo projekto šaknies. Turi likti projekte; testui – `.generated/test` viduje. |
 | `DATA_DIRECTORY` | `data`; test – `app/.generated/test/data`; stage/prod – `data/<aplinka>` | Duomenų katalogas nuo projekto šaknies. Kitas kelias reiškia kitus DB failus. |
+| `APP_BUILD` | `auto` | `auto` – `make setup`, `make app-prepare` ir `make test-prepare` paleidžia `config/deploy/build.sh` (JS/CSS) `app/public` ir `ENV=test` kopijoje, kai jis yra. `off` – nepaleidžia (`make app-build` paleidžia visada). Žr. [asset'ų build'as](13-php-ir-build-irankiai.md#assetų-buildas-local-ir-test-aplinkose). |
 
 ## Cache, resursai ir log'ai
 

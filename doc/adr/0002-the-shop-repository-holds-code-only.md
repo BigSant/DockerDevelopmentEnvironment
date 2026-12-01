@@ -27,7 +27,7 @@ tracked what the server owns: module translations the back office edits, and a G
   - content the server writes: module translations, mail subjects `mails/<iso>/lang.php`, language packs `translations/<locale>/` (pack installs in the
     back office, translation modules such as `ets_translate`), `img/` content, uploads, invoices, module data;
   - generated files: `config*.xml` of modules, `var/`, sitemaps, build output (`config/deploy/build.sh` builds it in
-    every release);
+    every release, and in ENV=local and ENV=test's copy);
   - secrets (`parameters.php`, a module's `credentials.json`).
 - A translation developers make travels as a setup translation migration (database rows, legacy module files, mail
   subject files), not as
