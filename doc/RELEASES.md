@@ -11,7 +11,9 @@ Every merge to `master` is released by itself once its CI passed (`.github/workf
 `## Unreleased (minor)` something new with nothing to change in projects, `## Unreleased (major)` projects must
 change (say how). An empty section still releases a patch.
 
-## Unreleased (minor)
+## Unreleased
+
+## 5.16.0
 
 - **PrestaShop 9.2.** `create-project` and the compatibility check know the 9.2 line (9.2.0 of 2026-09-30, 9.2.1 of
   2026-11-09): PHP 8.1–8.5 (PrestaShop's system requirements, which list "9.1~9.2" together, and the installer's
