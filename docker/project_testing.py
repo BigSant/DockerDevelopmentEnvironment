@@ -45,6 +45,9 @@ def prepare_tests(project, dataset='dev', dump=None, media=None):
     # A session's shop code comes from Git alone: the release layer (PS_RELEASE_PATHS) is added here, after each copy.
     from project_application import release_into_test
     release_into_test(project, test)
+    # The project's build step (config/deploy/build.sh) on the copy: confined and offline in a session (project_build).
+    from project_build import build_test_copy
+    build_test_copy(test, session=getattr(project, 'session', None))
     if media:
         from project_media import extract_media_set
         print(f'==> media set {media} into the test copy', flush=True)

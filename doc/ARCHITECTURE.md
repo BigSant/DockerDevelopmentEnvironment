@@ -398,6 +398,42 @@ name provisionally and refuses the step when the deployed commit's `env/common.e
 their names with the environment's (`worker-<env>-…`, `<PROJECT_NAME>-<env>-<time>`), which `db-pull` matches for
 the environment it asked for.
 
+**The build step outside a deploy** (`project_build`): the project's `config/deploy/build.sh` (front-end assets) runs in
+ENV=local's shop tree and in ENV=test's copy too, so a shop repository can stop tracking its build output. Same script,
+same container contract as the release build (`in_release_image`): a one-off `docker run` of the environment's php-fpm
+image (no Compose project), this machine's uid:gid, cwd `/var/www/html` = the code, `HOME=/tmp`,
+`SETUP_BUILD_CACHE=/setup-build-cache`, npm's cache under it, the script mounted read-only. `node_modules` is the script's
+business, as in a deploy. When: `make setup`/`make app-prepare` (ENV=local, after the profile step) and `make
+test-prepare` (after the copy and the session's release layer, before ENV=test starts) when `APP_BUILD` is `auto` (the
+default) and the script exists; `make app-build [ENV=test]` always. Automatic because the script's presence is already
+the project's opt-in (the deploy runs it) and a clean clone must serve CSS/JS after `make setup`; `APP_BUILD=off` is for a
+developer who builds by hand (`make npm cmd='run watch'`). A project without the script sees no output and no change.
+ENV=local reports the tracked files of the shop repository the build changed (`git status` before and after).
+Caches: ENV=local uses the deploy's `.generated/build-cache/` (one developer's builds serve both). ENV=test uses its own
+`.generated/test/build-cache/`, into which `seed_builds` copies the deploy cache's `builds/*.tar` it lacks (regular files,
+created `O_EXCL|O_NOFOLLOW`, never through a link left there): trust flows down only, so code that ENV=test runs can never
+plant an archive a deploy unpacks under the key of trusted sources.
+**In a test session** (`TEST_SESSION=on`) the copy is a caller's branch, which may run only in confined containers
+without a network, and `npm ci` needs one. Two steps instead (`build_test_copy`):
+1. fetch (`fetch_packages`): the folders the script names literally (words of `build.sh`, resolved without following a
+   link) that hold a `package-lock.json`; their `package.json` and lock file only (no `.npmrc`) are copied into
+   `.generated/test/build-fetch/`; a lock file with an entry that is not a registry package (`resolved` outside
+   `https://registry.npmjs.org/`, `link`, a workspace folder, a non-semver version without `resolved`) stops the command
+   before any container; then `npm ci --ignore-scripts` with the registry pinned (CLI and environment over any config) on
+   the bridge network, with the session's confinement (below), into `.generated/test/build-npm/`. No code of the caller
+   or of a package runs there: only the image's npm, on data checked as above (as `make e2e-install` does for the specs,
+   with a narrower input). A lock file fetched before with the same image is recorded in `build-npm/.setup-fetched/` and
+   skipped.
+2. build: `build.sh` with `--network none`, `--cap-drop ALL`, `no-new-privileges`, a read-only root with a 512 MB `/tmp`
+   tmpfs, php-fpm's memory (= memory and swap) and CPUs from the session model, the session's pids limit, label
+   `setup.session` and `TEST_CGROUP_PARENT`; npm `offline` on `build-npm` mounted read-only, so nothing the caller's code
+   writes reaches the next fetch's network container.
+Limits (documented in `doc/lt/13`): folders the script reaches by a glob are not fetched (their offline `npm ci` fails);
+packages whose install scripts download (old `node-sass`) fail offline; the build has php-fpm's memory only. The fetch
+container is the one network container a session's test-prepare starts; it is named in no session model, so
+setup-server's budget does not count it (as `make e2e-install`'s). A session's ENV=local builds nothing (`make app-build`
+refuses there). `setup-capabilities` adds `app-build-v1`.
+
 ## 7. Release and deploy (D model)
 
 `make release ENV=stage|prod|<extra>` builds the images here from committed setup and writes
@@ -501,7 +537,8 @@ adds `release-hardened-v1` when setup isolates that deploy on request: a target 
 the build and Docker here. The capability means: within the threat model above, which make deploy checks and refuses
 to leave, a deploy with `DEPLOY_REQUIRE_ISOLATION=1` changes no file of this machine outside the release copy and the
 code tree; the build hook gets
-`SETUP_BUILD_CACHE`, `.generated/build-cache/` kept between releases, with npm's cache in it), backs up the target DB by registry,
+`SETUP_BUILD_CACHE`, `.generated/build-cache/` kept between releases, with npm's cache in it; ENV=local's builds share it,
+ENV=test only copies archives out of it, §6), backs up the target DB by registry,
 rsyncs without `--delete`, then sends the release's own files the protected paths leave out (a protected
 directory gets only those the target lacks, a `PS_RELEASE_PATHS` entry inside one, e.g. `img/admin`, all of
 them; `make setup` fills the same directories locally with `tar --skip-old-files`), removes only files the
@@ -707,7 +744,9 @@ checkout keeps its scoped credentials for publication; test checkouts use `persi
 
 ## 9. Rules — do not break these
 
-1. Never write to a project's `public/` (the shop repository) except the documented `app-prepare` paths.
+1. Never write to a project's `public/` (the shop repository) except the documented `app-prepare` paths
+   (`PS_RELEASE_PATHS`, the `config/composer` files and `vendor/`, and what the project's own `config/deploy/build.sh`
+   builds, §6).
 2. Never touch a project database implicitly: `setup`, `up`, `bootstrap` and tests leave it alone; data
    changes only through explicit db-* commands, and destructive ones need `replace=1` / a backup.
 3. Secrets stay in private env files, the process environment, or private (0600) generated files that local

@@ -71,11 +71,18 @@ def tracked_files(web_directory, relative):
 
 
 def prepare_application(project):
+    """make app-prepare (and make setup's step): the profile's files into the code, then the project's build step
+    (config/deploy/build.sh, project_build) when it has one."""
     plan = plan_application(project)
     if plan is None:
         print('No application preparation for this profile.')
-        return
-    commands, composer = plan
+    else:
+        prepare_release(project, *plan)
+    from project_build import prepare_build
+    prepare_build(project)
+
+
+def prepare_release(project, commands, composer):
     if composer:
         for name in ('composer.json', 'composer.lock'):
             source = project.directory / 'config/composer' / name
