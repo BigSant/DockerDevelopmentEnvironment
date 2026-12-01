@@ -519,6 +519,7 @@ function sp_setup_data()
             '8.2' => array('php' => array('7.2', '7.3', '7.4', '8.0', '8.1'), 'mysql' => array('5.6', '5.7', '8.0', '8.4'), 'mariadb' => array('10.2', '10.3', '10.4', '10.5', '10.6', '10.11')),
             '9.0' => array('php' => array('8.1', '8.2', '8.3', '8.4'), 'mysql' => array('5.7', '8.0', '8.4'), 'mariadb' => array('10.4', '10.5', '10.6', '10.11', '11.4')),
             '9.1' => array('php' => array('8.1', '8.2', '8.3', '8.4', '8.5'), 'mysql' => array('5.7', '8.0', '8.4'), 'mariadb' => array('10.4', '10.5', '10.6', '10.11', '11.4')),
+            '9.2' => array('php' => array('8.1', '8.2', '8.3', '8.4', '8.5'), 'mysql' => array('5.7', '8.0', '8.4'), 'mariadb' => array('10.4', '10.5', '10.6', '10.11', '11.4')),
         ),
         // docker/docker/php-fpm/<branch>/conf/php.ini (values a project may need to change with a drop-in)
         'core_ini' => sp_core_ini(),
