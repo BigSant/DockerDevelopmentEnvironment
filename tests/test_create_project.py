@@ -380,6 +380,28 @@ class WizardTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'DATABASE_ENGINE must be mysql or mariadb'):
             Project(app)
 
+    def test_a_prestashop_9_2_project_is_created_with_its_requirements(self):
+        """PrestaShop 9.2.x (9.2.0 2026-09-30, 9.2.1 2026-11-09): PHP 8.1–8.5 (devdocs "9.1~9.2", the installer's
+        install_version.php); the newest PHP image setup has, 8.5, is the default, as PrestaShop recommends."""
+        from create_project import complete_options
+        import compatibility
+        self.assertEqual(compatibility.release_line('9.2.1'), '9.2')
+        self.assertEqual(compatibility.check('9.2.1', '8.5', 'mysql', '8.4'), ([], []))
+        self.assertTrue(compatibility.check('9.2.0', '8.0', 'mysql', '8.4')[0], 'PHP 8.0 is refused')
+        options = complete_options({'profile': 'prestashop', 'ps_version': '9.2.1'})
+        self.assertEqual((options['php_version'], options['database'], options['database_version']), ('8.5', 'mysql', '8.4'))
+        code, created, _, output = self.run_main(['Gameroom', '--ps-version', '9.2.1', '--database', 'mariadb', '--yes'],
+                                                 interactive=False)
+        self.assertEqual(code, 0, output)
+        self.assertEqual((created[0][1]['php_version'], created[0][1]['database_version']), ('8.5', '11.4'))
+        self.assertNotIn('not in the setup compatibility table', output)
+        with contextlib.redirect_stdout(io.StringIO()):
+            app = scaffold('gameroom-new', self.parent, options)
+        common = (app / 'env/common.env').read_text()
+        for line in ('PS_VERSION=9.2.1', 'PHP_VERSION=8.5', 'MYSQL_VERSION=8.4'):
+            self.assertIn(line, common)
+        Project(app)  # the runner reads the new project's settings
+
     def test_answers_reach_the_project_files(self):
         from create_project import complete_options
         options = complete_options({'profile': 'prestashop', 'ps_version': '9.0.2', 'database': 'mariadb', 'services': 'pma'})

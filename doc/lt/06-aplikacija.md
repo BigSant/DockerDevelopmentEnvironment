@@ -90,6 +90,7 @@ Setup turi suderinamumo lentelę [compatibility.json](../../docker/compatibility
 | 8.0–8.2 | 7.2–8.1 |
 | 9.0 | 8.1–8.4 |
 | 9.1 | 8.1–8.5 |
+| 9.2 | 8.1–8.5 |
 
 ```bash
 make check
