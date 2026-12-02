@@ -25,6 +25,19 @@ A project that copied the framework autotest runner (BETA's files) deletes its c
 `compose/test.yaml` when it only isolates the stack, the tests of those scripts in `tests/autotest/` and
 `PLAYWRIGHT_COMMAND`; it sets `E2E_SHOP` when the framework's shop key is not `PROJECT_NAME`. A `config/playwright/`
 that keeps any file still replaces setup's runner as a whole.
+Projects also delete `tests/autotest/` (its checks are `make autotest-check`) and the generic ENV=test SQL they copied
+(`database/after-import/test/025-e2e-session-accounts.sql`, `030-e2e-session.sql`): setup runs it now from the
+PrestaShop profile's `after-import/test/`.
+
+- **`make autotest-check`.** Offline (no Docker, database or network) proof of what a project owns for setup's e2e
+  runner: its settings (`shop.ts` exports `E2E_SHOP`, `boPath` = `PS_ADMIN_DIR/`, no runner copies, no
+  `PLAYWRIGHT_COMMAND`, no committed `AUTOTEST_*` run values), `config/autotest/egress-allow.txt`, the module review
+  against the data set, and the after-import SQL by its result on SQLite tables pre-filled from the sentinels.
+  `make test-prepare` runs it first and stops on a problem. A project with its own `config/playwright/` runner or
+  without `tests/playwright/shop.ts` is left alone.
+- **ENV=test session SQL from setup.** The PrestaShop profile's `after-import/test/` runs in ENV=test only: the shop
+  open, geolocation off, the FO test customer's tie marker and mandatory `gdpr` approvals, the BO test employee's
+  `gauthenticator` token cleared (each guarded by the table or column existing), the read-only `autotest_gate` user.
 
 - **The outside-service simulator in ENV=test (`mock-v1`).** Code that talks to the outside (a payment gateway, a
   courier's label or tracking API) can now be tested unchanged, by PHP, cron, after-load and tests alike. Every

@@ -20,7 +20,7 @@ image-prune:
 	@$(RUN_PROJECT) $@ $(if $(filter 1,$(apply)),--apply,) $(if $(filter 1,$(cache)),--cache,)
 
 .PHONY: app-prepare app-build image-prune db-restrict-grants db-monitor-user setup schema-resolve db-migrate db-rollback migration-draft db-dataset db-load test-prepare test-sync phpunit release deploy-images deploy deploy-health deploy-status cron-reload tool-access pipeline-deploy pipeline-rollback deploy-variables module-pull
-.PHONY: help check config up build down ps logs phpstan phpstan-baseline phpcs e2e e2e-install autotest-prepare autotest-e2e autotest-egress-probe mock-status mock-reset doctrine doctrine-diff doctrine-build db-import db-import-plan schema-export schema-check schema-hook-install git-hooks restart composer npm cache-clear db-backup-prune runtime-info
+.PHONY: help check config up build down ps logs phpstan phpstan-baseline phpcs e2e e2e-install autotest-prepare autotest-e2e autotest-egress-probe autotest-check mock-status mock-reset doctrine doctrine-diff doctrine-build db-import db-import-plan schema-export schema-check schema-hook-install git-hooks restart composer npm cache-clear db-backup-prune runtime-info
 
 # Quote each value as one shell argument, including paths with whitespace.
 quote = '$(subst ','"'"',$(1))'
@@ -62,6 +62,7 @@ help:
 	@echo 'e2e-install: npm ci of tests/playwright from its package-lock.json (cached by the lock file; the runs stay read-only)'
 	@echo 'autotest-prepare: after make test-prepare, prove the ENV=test stack has no way out and give the framework fresh BO/FO accounts (setup e2e runner)'
 	@echo 'autotest-e2e [args="tests/sanity --read-only"]: the framework suite in ENV=test, the stack checked before and after the run'
+	@echo 'autotest-check: offline check of what the project owns for e2e (shop.ts, after-import SQL by its result, egress allowlist, module review); test-prepare runs it first'
 	@echo 'autotest-egress-probe: read-only live proof that the running ENV=test stack has no way out'
 	@echo 'mock-status ENV=test / mock-reset ENV=test: the outside-service simulator (always in ENV=test unless MOCKS=off): stub sets, hosts, unmatched requests; reset stubs, scenarios, journal'
 	@echo 'phpstan-baseline / doctrine cmd=status: baseline and schema tools'
@@ -141,6 +142,11 @@ e2e-install:
 
 # ENV=test's outside-service simulator (unless MOCKS=off): what it serves and what it was asked; a clean slate.
 mock-status mock-reset:
+	@$(RUN_PROJECT) $@
+
+# Offline (no Docker, database or network): the project's e2e settings, egress allowlist, module review and
+# after-import SQL by its result; make test-prepare runs it first.
+autotest-check:
 	@$(RUN_PROJECT) $@
 
 # setup's e2e runner on a developer machine (docker/autotest): after make test-prepare, prove the ENV=test stack has no

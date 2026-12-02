@@ -25,7 +25,7 @@ A one-time shell script of the environment repository (`scripts/migrations/<YYYY
 _Avoid_: deploy script (runs every deploy), hook
 
 **E2e runner**:
-setup's way to run the shared Playwright framework of a project (`tests/playwright/framework`) in ENV=test: `make autotest-prepare` / `make autotest-e2e` on a developer machine, `run-e2e.sh --server-ops-session` in a Server OPS test session, `make e2e url=` against STAGE/LIVE. A project gets it by having no `config/playwright/` of its own; it keeps only its shop overlay (`tests/playwright/shop.ts`), its own specs (`tests/playwright/specs/`), test data SQL and its own checks.
+setup's way to run the shared Playwright framework of a project (`tests/playwright/framework`) in ENV=test: `make autotest-prepare` / `make autotest-e2e` on a developer machine, `run-e2e.sh --server-ops-session` in a Server OPS test session, `make e2e url=` against STAGE/LIVE. A project gets it by having no `config/playwright/` of its own; it keeps only its shop overlay (`tests/playwright/shop.ts`), its own specs (`tests/playwright/specs/`) and its test data SQL; `make autotest-check` checks them offline, and the generic ENV=test SQL (shop open, test accounts, the `autotest_gate` user) is setup's profile `after-import/test/`.
 _Avoid_: autotest scripts (the copies projects used to carry), bin/autotest-*
 
 **Outside-service simulator**:
