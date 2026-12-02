@@ -1,0 +1,196 @@
+"""make autotest-check (project_autotest_check): a fixture project's e2e settings, egress allowlist, module review and
+after-import SQL by its result; each mutation of a correct project must be caught (the old per-project test-scripts.sh
+mutants, now setup's)."""
+from pathlib import Path
+import sys
+import tempfile
+from types import SimpleNamespace
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(ROOT), str(ROOT / 'docker')]
+import project_autotest_check as check
+
+SHOP_TS = """import type { ShopConfig } from './framework/data/shops/types';
+const cleared = (why: string, ...names: string[]) => names.map((config) => ({ config, expect: [''], missingIsSafe: true, why }));
+const isolatedSentinels = [
+  ...cleared('courier login cleared', 'COURIER_WEB_SERVICE_USERNAME', 'COURIER_WEB_SERVICE_PASSWORD'),
+  { config: 'COURIER_SHIPMENT_TEST_MODE', expect: ['1'], missingIsSafe: true, why: 'test mode' },
+  { emptyTable: 'newsletter_key', why: 'no key' },
+  { emptyValues: 'sync_provider_field', keyColumn: 'name', valueColumn: 'value', keys: ['api_password', 'token'], why: 'no login' },
+];
+const isolatedModules: Record<string, string> = {
+  ps_banner: 'no outside call',
+};
+export const fixture: ShopConfig = { data: { boPath: 'admintestas/', isolatedSentinels, isolatedModules } } as never;
+"""
+
+INTEGRATION = """UPDATE `${DB_PREFIX}configuration` SET `value` = '1' WHERE `name` = 'COURIER_SHIPMENT_TEST_MODE';
+UPDATE `${DB_PREFIX}configuration` SET `value` = '' WHERE `name` = 'COURIER_WEB_SERVICE_USERNAME';
+UPDATE `${DB_PREFIX}configuration` SET `value` = '' WHERE `name` = 'COURIER_WEB_SERVICE_PASSWORD';
+
+DELETE FROM `${DB_PREFIX}newsletter_key`;
+
+UPDATE `${DB_PREFIX}sync_provider_field` SET `value` = '' WHERE `name` = 'api_password';
+UPDATE `${DB_PREFIX}sync_provider_field` SET `value` = '' WHERE `name` = 'token';
+"""
+
+SWITCH_OFF = """UPDATE `${DB_PREFIX}module` SET `active` = 0 WHERE `name` = 'paysera';
+
+DELETE FROM `${DB_PREFIX}module_shop` WHERE `id_module` IN (SELECT `id_module` FROM `${DB_PREFIX}module` WHERE `name` = 'paysera');
+"""
+
+DATA_SET = """INSERT INTO `ps_module` (`id_module`, `name`, `active`, `version`) VALUES
+('1','ps_banner','1','2.1.2'),
+('2','paysera','1','1.0.0');
+INSERT INTO `ps_module_shop` (`id_module`, `id_shop`, `enable_device`) VALUES
+('1','1','7'),
+('2','1','7');
+INSERT INTO `ps_shop_url` (`id_shop_url`, `id_shop`, `domain`, `domain_ssl`, `physical_uri`, `virtual_uri`, `main`, `active`) VALUES
+('1','1','shop.example','shop.example','/','','1','1');
+INSERT INTO `ps_employee` (`id_employee`, `id_profile`, `active`) VALUES
+('1','1','1');
+INSERT INTO `ps_customer` (`id_customer`, `active`) VALUES
+('1','1');
+"""
+
+
+class AutotestCheckTest(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        files = {
+            'env/common.env': 'PROJECT_NAME=fixture\nPROFILE=prestashop\nPS_ADMIN_DIR=admintestas\nSERVICES="pma playwright"\n',
+            'env/local.env.example': 'SERVICES="pma mailpit playwright"\n',
+            'tests/playwright/shop.ts': SHOP_TS,
+            'tests/playwright/specs/checkout.spec.ts': "import { test, expect } from '../framework/fixtures';\n",
+            'database/after-import/integrations/suppliers.sql': INTEGRATION,
+            'database/after-import/test/020-outbound-modules-off.sql': SWITCH_OFF,
+            'config/autotest/egress-allow.txt': '# fonts\nfonts.googleapis.com:443\n',
+        }
+        for name, text in files.items():
+            (self.root / name).parent.mkdir(parents=True, exist_ok=True)
+            (self.root / name).write_text(text)
+
+    def project(self, **settings):
+        values = {'PROJECT_NAME': 'fixture', 'PROFILE': 'prestashop', 'PS_ADMIN_DIR': 'admintestas', 'DOMAIN': 'fixture.test.local',
+                  'SERVICES': 'pma playwright', 'PS_DATABASE_PREFIX': 'ps_', **settings}
+        return SimpleNamespace(environment='local', settings=values, directory=self.root, root=self.root)
+
+    def problems(self, **settings):
+        return check.run_checks(self.project(**settings)).problems
+
+    def mutate(self, name, old, new):
+        path = self.root / name
+        text = path.read_text()
+        self.assertIn(old, text, f'mutation anchor missing in {name}')
+        path.write_text(text.replace(old, new, 1))
+
+    def test_correct_project_holds(self):
+        self.assertEqual(self.problems(), [])
+
+    def test_every_sql_mutation_is_caught(self):
+        mutations = [
+            ('a cleared key keeps its value', 'integrations/suppliers.sql',
+             "SET `value` = '' WHERE `name` = 'COURIER_WEB_SERVICE_USERNAME';", "SET `value` = `value` WHERE `name` = 'COURIER_WEB_SERVICE_USERNAME';"),
+            ('a cleared key dropped', 'integrations/suppliers.sql',
+             "UPDATE `${DB_PREFIX}configuration` SET `value` = '' WHERE `name` = 'COURIER_WEB_SERVICE_PASSWORD';\n", ''),
+            ('test mode left off', 'integrations/suppliers.sql', "SET `value` = '1' WHERE `name` = 'COURIER_SHIPMENT_TEST_MODE';",
+             "SET `value` = '0' WHERE `name` = 'COURIER_SHIPMENT_TEST_MODE';"),
+            ('key table kept', 'integrations/suppliers.sql', 'DELETE FROM `${DB_PREFIX}newsletter_key`;', 'SELECT 1;'),
+            ('provider clean-up not selective', 'integrations/suppliers.sql', " WHERE `name` = 'token';", " WHERE 1 = 1 OR `name` = 'token';"),
+            ('module_shop rows of a switched-off module kept', 'test/020-outbound-modules-off.sql',
+             ' WHERE `id_module` IN (SELECT', ' WHERE 0 AND `id_module` IN (SELECT'),
+        ]
+        original = {path: path.read_text() for path in (self.root / 'database/after-import').rglob('*.sql')}
+        for label, name, old, new in mutations:
+            with self.subTest(label):
+                for path, text in original.items():
+                    path.write_text(text)
+                self.mutate(f'database/after-import/{name}', old, new)
+                self.assertTrue(self.problems(), f'not caught: {label}')
+
+    def test_settings_mutations_are_caught(self):
+        cases = [
+            ('boPath differs from PS_ADMIN_DIR', 'tests/playwright/shop.ts', "boPath: 'admintestas/'", "boPath: 'admin/'"),
+            ('overlay exports another key', 'tests/playwright/shop.ts', 'export const fixture', 'export const other'),
+            ('spec imports a value from @playwright/test', 'tests/playwright/specs/checkout.spec.ts',
+             "from '../framework/fixtures'", "from '@playwright/test'"),
+            ('committed env file hides a run value', 'env/local.env.example', 'SERVICES=', 'AUTOTEST_WORKERS=4\nSERVICES='),
+            ('PLAYWRIGHT_COMMAND set', 'env/common.env', 'SERVICES=', 'PLAYWRIGHT_COMMAND=npx playwright test\nSERVICES='),
+            ('egress entry malformed', 'config/autotest/egress-allow.txt', 'fonts.googleapis.com:443', 'fonts.googleapis.com'),
+        ]
+        for label, name, old, new in cases:
+            with self.subTest(label):
+                path = self.root / name
+                text = path.read_text()
+                self.mutate(name, old, new)
+                self.assertTrue(self.problems(), f'not caught: {label}')
+                path.write_text(text)
+
+    def test_statement_on_an_unmodelled_table_is_left_to_the_data_set(self):
+        (self.root / 'database/after-import/test/026-home-products.sql').write_text(
+            "INSERT INTO `${DB_PREFIX}popular_product` (`id_product`) SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM `${DB_PREFIX}popular_product`);\n")
+        report = check.run_checks(self.project())
+        self.assertEqual(report.problems, [])
+        self.assertTrue(any('ps_popular_product' in note for note in report.notes))
+        (self.root / 'database/after-import/test/027-broken.sql').write_text('UPDATE `${DB_PREFIX}configuration` SET;\n')
+        self.assertTrue(self.problems())
+
+    def test_shop_named_folder_beside_shop_ts_is_refused(self):
+        (self.root / 'tests/playwright/fixture').mkdir()
+        self.assertTrue(any('shop-named folder' in problem for problem in self.problems()))
+
+    def test_egress_rules(self):
+        for bad in ('Fonts.googleapis.com:443', 'fonts.googleapis.com:8443', '142.250.74.3:443', 'mailpit.local:80',
+                    'svc.internal:443', 'https://fonts.googleapis.com:443'):
+            with self.subTest(bad):
+                path = self.root / 'egress.txt'
+                path.write_text(f'# ok\n\n{bad}\n')
+                self.assertTrue(check.egress_entries(path)[1])
+        path = self.root / 'egress.txt'
+        path.write_text('# c\n\n  *.gstatic.com:443  \nfonts.googleapis.com:80\n')
+        self.assertEqual(check.egress_entries(path), (['*.gstatic.com:443', 'fonts.googleapis.com:80'], []))
+
+    def test_module_review_with_a_data_set(self):
+        data = self.root / 'database/data/dev'
+        data.mkdir(parents=True)
+        (data / 'config.sql').write_text(DATA_SET)
+        self.assertEqual(self.problems(), [])
+        self.mutate('tests/playwright/shop.ts', "  ps_banner: 'no outside call',\n", '')
+        self.assertTrue(any('ps_banner' in problem for problem in self.problems()))
+
+    def test_shop_left_on_an_outside_domain_is_caught(self):
+        data = self.root / 'database/data/dev'
+        data.mkdir(parents=True)
+        (data / 'config.sql').write_text(DATA_SET.replace("('1','1','shop.example','shop.example','/','','1','1');",
+                                                          "('1','1','shop.example','shop.example','/','','1','1'),\n('2','2','lv.example','lv.example','/','lv/','1','1');"))
+        self.assertTrue(any('shop 2 answers on' in problem for problem in self.problems()))
+
+    def test_profile_session_sql_runs_in_env_test_only(self):
+        from database_import import DOCKER_ROOT, after_import_hooks
+        profile_test = DOCKER_ROOT / 'database-profile/prestashop/after-import/test'
+        for environment, expected in (('test', True), ('local', False), ('stage', False)):
+            with self.subTest(environment):
+                project = self.project()
+                project.environment = environment
+                hooks = after_import_hooks(project)
+                self.assertEqual(any(path.parent == profile_test for path in hooks), expected)
+        self.assertEqual(sorted(path.name for path in profile_test.glob('*.sql')),
+                         ['010-e2e-session-accounts.sql', '020-e2e-gate.sql'])
+        accounts = (profile_test / '010-e2e-session-accounts.sql').read_text()
+        self.assertIn("COLUMN_NAME = 'gatoken'", accounts)
+        self.assertIn("'${DB_PREFIX}gdpr_approval_customer'", accounts)
+
+    def test_own_runner_and_no_overlay_are_left_alone(self):
+        (self.root / 'tests/playwright/shop.ts').unlink()
+        self.assertEqual(self.problems(), [])
+        (self.root / 'tests/playwright/shop.ts').write_text(SHOP_TS.replace("boPath: 'admintestas/'", "boPath: 'x/'"))
+        (self.root / 'config/playwright').mkdir(parents=True)
+        (self.root / 'config/playwright/run-e2e.sh').write_text('#!/bin/sh\n')
+        self.assertEqual(self.problems(), [])
+
+
+if __name__ == '__main__':
+    unittest.main()

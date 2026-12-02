@@ -29,6 +29,7 @@ setup/
     runtime/                          scripts used inside containers (start, templates, PS adapters, cron, dbmonitor, metrics,
                                       e2e/: the framework e2e runner mounted as /e2e/config)
     autotest/                         host side of the e2e runner: make autotest-prepare / autotest-e2e / autotest-egress-probe
+    project_autotest_check.py         make autotest-check (offline: e2e settings, egress list, module review, after-import result)
     project_mock.py, docker/mock/     ENV=test's outside-service simulator (WireMock; MOCKS=off leaves it out)
     mocks/<service>/                  the simulator's shared stub sets (hosts.txt, mappings/, __files/), e.g. everypay
     compatibility.json                PrestaShop line -> supported PHP / MySQL / MariaDB
