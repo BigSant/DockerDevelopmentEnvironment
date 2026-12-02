@@ -30,9 +30,10 @@ def test_project(project, overrides=None):
     return test
 
 
-def prepare_tests(project, dataset='dev', dump=None, media=None):
-    """Copy or refresh the application, load the mock data set (or, with dump, that .sql/.sql.gz dump instead)
-    into the test DB and start ENV=test. media: a media set (make media-set) extracted into the copy."""
+def prepare_tests(project, dataset='dev', dump=None, media=None, backup=None):
+    """Copy or refresh the application, load the mock data set (or, with dump, that .sql/.sql.gz dump instead; with
+    backup, a server backup, anonymised by the registry when TEST_ANONYMIZE asks) into the test DB and start ENV=test.
+    media: a media set (make media-set) extracted into the copy."""
     from database_load import plan_load, run_load
     from project_bootstrap import initialize_test
     from project_health import start_project
@@ -40,6 +41,13 @@ def prepare_tests(project, dataset='dev', dump=None, media=None):
         raise ValueError('Run make test-prepare from ENV=local')
     if dump is not None and not dump:
         raise ValueError('dump= needs the path of a .sql or .sql.gz file')
+    if backup is not None and not backup:
+        raise ValueError('backup= needs the path of a server backup (.sql.gz)')
+    if dump and backup:
+        raise ValueError('Use dump=FILE or backup=FILE, not both')
+    if backup:
+        from database_anonymise import mode
+        mode(project)  # a bad TEST_ANONYMIZE stops here, before anything changes
     # What the project owns for the e2e runner (shop.ts, after-import SQL, egress allowlist, module review) is checked
     # offline first: a problem stops here, before the copy is refreshed or the database loaded.
     from project_autotest_check import autotest_check
@@ -61,16 +69,33 @@ def prepare_tests(project, dataset='dev', dump=None, media=None):
         extract_media_set(test.web_directory, media)
     print('==> starting the test database', flush=True)
     test.run(['up', '-d', '--wait', 'database'])
-    if dump:
+    if backup:
+        # A server backup: classified like a dump, the registry's skip tables' data left out, then anonymised in place
+        # (database_anonymise, TEST_ANONYMIZE) before the after-import SQL of common/, test/ and integrations/.
+        from database_anonymise import mode
+        scope = mode(project)
+        print(f'==> importing backup {backup} into {test.settings["DATABASE_NAME"]} (TEST_ANONYMIZE={scope})', flush=True)
+        plan = plan_load(test, dump=backup, skip=True, interactive=False)
+        plan.anonymise = scope != 'off'
+        run_load(test, plan)
+        record_source(project, 'backup', backup)
+    elif dump:
         # The dump replaces the data set: its tables are classified first (no question asked), then the
         # after-import SQL of common/ and test/ runs as after make db-import.
         print(f'==> importing {dump} into {test.settings["DATABASE_NAME"]}', flush=True)
         run_load(test, plan_load(test, dump=dump, interactive=False))
+        record_source(project, 'dump', dump)
     else:
         print(f'==> loading data set {dataset} into {test.settings["DATABASE_NAME"]}', flush=True)
         run_load(test, plan_load(test, dataset=dataset, replace=True))
+        record_source(project, 'dataset', dataset)
     print('==> starting ENV=test', flush=True)
     start_project(test, 180)
+    # The copy's .htaccess came with the shop tree (ENV=local's domains); the load's own regeneration runs only when
+    # ENV=test's php-fpm was already up. Rewrite it for the test domain now that the shop runs, or every friendly URL
+    # answers 404.
+    from project_prestashop import ensure_htaccess
+    ensure_htaccess(test, regenerate=True)
     # The one-time scripts the data set has not run (scripts/migrations/), in the started shop.
     from script_migrations import after_load as script_migrations
     script_migrations(test)
@@ -80,6 +105,29 @@ def prepare_tests(project, dataset='dev', dump=None, media=None):
     print(f'ENV=test is ready on https://{test.settings["DOMAIN"]}:{test.settings.get("LOCALHOST_PORT_SSL", "")}/ '
           '— run make phpunit [module=NAME] [filter=PATTERN].')
     return test
+
+
+SOURCE_FILE = '.generated/test/database-source.json'
+
+
+def record_source(project, kind, value):
+    """What ENV=test's database was loaded from (a report names it): kind, file name, its time, when, anonymisation."""
+    from datetime import datetime, timezone
+    import json
+    record = {'kind': kind, 'loaded': datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')}
+    if kind == 'dataset':
+        record['name'] = value
+    else:
+        path = Path(value)
+        record['file'] = path.name
+        record['modified'] = datetime.fromtimestamp(path.stat().st_mtime, timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+    if kind == 'backup':
+        from database_anonymise import mode
+        record['anonymised'] = mode(project)
+    target = project.directory / SOURCE_FILE
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(json.dumps(record, indent=2) + '\n')
+    return record
 
 
 # The environment repository's tests/ (outside the document root) arrive in the ENV=test copy here.

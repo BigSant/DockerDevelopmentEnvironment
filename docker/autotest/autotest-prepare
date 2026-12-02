@@ -109,12 +109,13 @@ sql() { printf '%s\n%s\n' "$DB_PASS" "$1" | dk exec -i "$DB_CT" sh -c 'IFS= read
 BO_ID="$(sql "SELECT id_employee FROM \`${PREFIX}employee\` WHERE active=1 AND id_profile=1 ORDER BY id_employee LIMIT 1")"
 FO_ID="$(sql "SELECT c.id_customer FROM \`${PREFIX}customer\` c WHERE c.active=1 AND c.is_guest=0 AND c.deleted=0 AND EXISTS (SELECT 1 FROM \`${PREFIX}address\` a WHERE a.id_customer=c.id_customer AND a.deleted=0) ORDER BY c.id_customer LIMIT 1")"
 [[ "$BO_ID" =~ ^[0-9]+$ && "$FO_ID" =~ ^[0-9]+$ ]] || die "no active SuperAdmin employee or customer with an address in $DB_NAME"
-BO_EMAIL="$(sql "SELECT email FROM \`${PREFIX}employee\` WHERE id_employee=$BO_ID")"
-FO_EMAIL="$(sql "SELECT email FROM \`${PREFIX}customer\` WHERE id_customer=$FO_ID")"
-# Two separate, anchored checks (x@example.test.other.lt is NOT a dev-set account). A real address
-# here would let shoputils POST the BO login to a CRM and the shop mail a real person.
-is_dev_email "$BO_EMAIL" || die "refusing: BO account is not a dev-set @example.test account"
-is_dev_email "$FO_EMAIL" || die "refusing: FO account is not a dev-set @example.test account"
+# The two accounts the framework signs in with get @example.test addresses in the write transaction below (a server
+# backup loaded as is keeps real ones): a real address would let shoputils POST the BO login to a CRM and
+# the shop mail a real person. Two separate, anchored checks of what is written (x@example.test.other.lt is NOT one).
+BO_EMAIL="employee${BO_ID}@example.test"
+FO_EMAIL="customer${FO_ID}@example.test"
+is_dev_email "$BO_EMAIL" || die "refusing: the BO account address '$BO_EMAIL' is not a dev-set @example.test one"
+is_dev_email "$FO_EMAIL" || die "refusing: the FO account address '$FO_EMAIL' is not a dev-set @example.test one"
 
 # PS geolocation blocks unknown countries; the Playwright container calls from the project's private
 # Docker network, which has no country => 403. Allow that network only, as PS_GEOLOCATION_WHITELIST
@@ -157,7 +158,7 @@ if [ "$(cat "$OUT/node_modules/.autotest-lock.sha256" 2>/dev/null || true)" != "
 fi
 
 # ── 6. Writes: ENV=test database only, one transaction ───────────────────────────────────────────
-#  - the two accounts get the fresh hashes, the FO customer the fresh marker as lastname;
+#  - the two accounts get their @example.test addresses and the fresh hashes, the FO customer the fresh marker as lastname;
 #  - the dev data set keeps the shop in maintenance (PS_SHOP_ENABLE empty => 503); e2e needs it open;
 #  - each test-network prefix joins PS_GEOLOCATION_WHITELIST unless present (COALESCE: NULL stays a list).
 WL=""
@@ -166,8 +167,8 @@ for p in "${PFX[@]}"; do
   WL+="UPDATE \`${PREFIX}configuration\` SET value=CONCAT(COALESCE(value, ''), ';${p}') WHERE name='PS_GEOLOCATION_WHITELIST' AND CONCAT(';', COALESCE(value, ''), ';') NOT LIKE '%;${p};%';"$'\n'
 done
 sql "START TRANSACTION;
-UPDATE \`${PREFIX}employee\` SET passwd='${BO_HASH}' WHERE id_employee=${BO_ID};
-UPDATE \`${PREFIX}customer\` SET passwd='${FO_HASH}', lastname='${MARKER}' WHERE id_customer=${FO_ID};
+UPDATE \`${PREFIX}employee\` SET email='${BO_EMAIL}', passwd='${BO_HASH}' WHERE id_employee=${BO_ID};
+UPDATE \`${PREFIX}customer\` SET email='${FO_EMAIL}', passwd='${FO_HASH}', lastname='${MARKER}' WHERE id_customer=${FO_ID};
 UPDATE \`${PREFIX}configuration\` SET value='1' WHERE name='PS_SHOP_ENABLE';
 ${WL}COMMIT;"
 

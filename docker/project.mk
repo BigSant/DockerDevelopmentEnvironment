@@ -12,7 +12,7 @@ PROJECT_RUNNER := $(SETUP_DIRECTORY)/docker/project.py
 #   make -s -f <setup>/docker/project.mk setup-capabilities PROJECT_DOCKER_DIRECTORY=<root>/app ENV=stage
 # The second also says release-hardened-v1 when that environment isolates its deploys (RELEASE_ISOLATION=container,
 # a target on this machine, Docker here); it reads the project's env files as data and runs none of its code.
-SETUP_CAPABILITIES := deploy-attempt-v1 deploy-health-v1 deploy-status-v1 release-build-network-v1 test-session-v1 test-session-v2 test-session-v3 test-session-v4 test-session-v5 test-session-v6 test-session-v7 media-set-v1 e2e-shop-source-v1 app-build-v1 deploy-scripts-v2 rollback-pipeline-v1 script-migrations-v1 autotest-v1 mock-v1
+SETUP_CAPABILITIES := deploy-attempt-v1 deploy-health-v1 deploy-status-v1 release-build-network-v1 test-session-v1 test-session-v2 test-session-v3 test-session-v4 test-session-v5 test-session-v6 test-session-v7 media-set-v1 e2e-shop-source-v1 app-build-v1 deploy-scripts-v2 rollback-pipeline-v1 script-migrations-v1 autotest-v1 mock-v1 test-from-backup-v1
 setup-capabilities:
 	@$(if $(PROJECT_DOCKER_DIRECTORY),$(RUN_PROJECT) $@,echo '$(SETUP_CAPABILITIES)')
 
@@ -89,7 +89,7 @@ help:
 	@echo 'db-monitor-user: create/update the DB monitor account (performance_schema, sys, PROCESS only)'
 	@echo 'db-dataset [set=dev]: rebuild the anonymised base data set from the local LIVE copy'
 	@echo 'db-load [set=dev] [replace=1] [backup=1]: load schema + data set + fixtures, then the after-import sequence'
-	@echo 'test-prepare [set=dev|dump=FILE] [media=FILE.tar.gz]: refresh the isolated ENV=test copy, load the mock data set (or import the dump) into its DB and start it'
+	@echo 'test-prepare [set=dev|dump=FILE|backup=FILE] [media=FILE.tar.gz]: refresh the isolated ENV=test copy, load the data set (or import the dump, or a server backup; TEST_ANONYMIZE=off|contacts|full) into its DB and start it'
 	@echo 'test-sync: refresh the ENV=test application copy from the working tree (PhpStorm runs it before tests)'
 	@echo 'phpunit [module=NAME] [filter=PATTERN] [sync=0]: run PHPUnit suites in ENV=test only (e2e also runs there)'
 	@echo 'release ENV=stage|prod|<extra>: build images here from committed setup, write the image lock and release compose'
@@ -203,7 +203,8 @@ tool-access:
 
 test-prepare:
 	$(if $(and $(set),$(call given,dump)),$(error Use set=NAME or dump=FILE, not both))
-	@$(RUN_PROJECT) $@ $(if $(set),--set $(call quote,$(set)),) $(if $(filter command line,$(origin dump)),--dump=$(call quote,$(dump)),) $(if $(media),--media=$(call quote,$(media)),)
+	$(if $(and $(set),$(call given,backup)),$(error Use set=NAME or backup=FILE, not both))
+	@$(RUN_PROJECT) $@ $(if $(set),--set $(call quote,$(set)),) $(if $(filter command line,$(origin dump)),--dump=$(call quote,$(dump)),) $(if $(filter command line,$(origin backup)),--from-backup=$(call quote,$(backup)),) $(if $(media),--media=$(call quote,$(media)),)
 
 phpunit:
 	@$(RUN_PROJECT) $@ $(if $(module),--module $(call quote,$(module)),) $(if $(filter),--filter $(call quote,$(filter)),) $(if $(filter 0,$(sync)),--no-sync,)
