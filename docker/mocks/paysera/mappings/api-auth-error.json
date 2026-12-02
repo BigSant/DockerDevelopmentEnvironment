@@ -1,0 +1,23 @@
+{
+  "name": "paysera: the access token is refused by every API call (401), so the module asks for a new one",
+  "priority": 1,
+  "scenarioName": "paysera",
+  "requiredScenarioState": "auth-error",
+  "request": {
+    "method": "ANY",
+    "host": {
+      "equalTo": "api.paysera.com"
+    },
+    "urlPathPattern": "/(checkout-project|merchant-order|checkout-payment-link)/integration/v1/.*"
+  },
+  "response": {
+    "status": 401,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "jsonBody": {
+      "error": "invalid_token",
+      "error_description": "autotest: access token refused"
+    }
+  }
+}

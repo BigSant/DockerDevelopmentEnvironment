@@ -1,0 +1,20 @@
+{
+  "name": "omniva: the parcel machine list is unavailable (503)",
+  "priority": 1,
+  "scenarioName": "omniva",
+  "requiredScenarioState": "locations-error",
+  "request": {
+    "method": "GET",
+    "host": {
+      "equalTo": "omniva.ee"
+    },
+    "urlPath": "/locationsfull.json"
+  },
+  "response": {
+    "status": 503,
+    "headers": {
+      "Content-Type": "text/html"
+    },
+    "body": "<html><body>503 Service Unavailable</body></html>"
+  }
+}

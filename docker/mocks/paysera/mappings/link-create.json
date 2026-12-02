@@ -1,0 +1,58 @@
+{
+  "name": "paysera: payment link created, the mock payform URL",
+  "priority": 5,
+  "request": {
+    "method": "POST",
+    "host": {
+      "equalTo": "api.paysera.com"
+    },
+    "urlPath": "/checkout-payment-link/integration/v1/payment-links",
+    "headers": {
+      "Authorization": {
+        "equalTo": "Bearer eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImF1dG90ZXN0LXBheXNlcmEifQ.eyJpc3MiOiJodHRwczovL2FwaS5wYXlzZXJhLmNvbS9hdXRoL3JlYWxtcy9QYXlzZXJhIiwic3ViIjoiYXV0b3Rlc3QtcGF5c2VyYSIsImlhdCI6MTc2NzIyNTYwMCwiZXhwIjo0MTAyNDQ0ODAwLCJ0eXAiOiJCZWFyZXIiLCJwcm9qZWN0X2lkIjoiMDAwMDAwMDAtYWFhYS00MDAwLTgwMDAtMDAwMDAwMDAwMDAxIiwiY2xpZW50X2lkIjoiYXV0b3Rlc3QtcGF5c2VyYSJ9.KVkYY2M4K-7NQ1vnjqrxju5H5V9jTR2cQT3NFzaNm3rAAAwjQmncwXTSFSc2fNcl2XES2jTu6W2LAon6JzrPawqamtTT2qY-sox2oBhhMrfngcP1z_sNe235VbemEcdPwLhyiNZpHpZjtYXf9_HwvD0xIyXiipJAywl8E0O5rOXZR5v5cmkg3nWst2KPoWNwuidNTnwMKyKDlAClypmYp29mvBD8ome2E6CDdk_X1X9M-5TEJ8sXdNNTowmL7mZuRyPVmE2Bewt8GFsCDQXVyUNmnLCk7XH9agXqqO1Ufkl7bPQ0EQeml1yZkZz-NFtoiEU4a-263eS0_oyKi8FmUQ"
+      },
+      "Content-Type": {
+        "contains": "application/json"
+      }
+    },
+    "bodyPatterns": [
+      {
+        "matchesJsonPath": {
+          "expression": "$.order_id",
+          "matches": "^0a170000-0000-4000-8000-[0-9]{12}$"
+        }
+      },
+      {
+        "matchesJsonPath": "$.name"
+      },
+      {
+        "matchesJsonPath": "$[?(@.purchase.amount > 0)]"
+      },
+      {
+        "matchesJsonPath": {
+          "expression": "$.experience.language",
+          "matches": "^[a-z]{2}$"
+        }
+      },
+      {
+        "matchesJsonPath": "$.payment_details.purpose"
+      },
+      {
+        "matchesJsonPath": {
+          "expression": "$.metadata.referer",
+          "matches": "^https://.*/$"
+        }
+      }
+    ]
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "transformers": [
+      "response-template"
+    ],
+    "body": "{{#assign 'cart12'}}{{regexExtract (jsonPath request.body '$.order_id') '-([0-9]{12})$' 'cart'}}{{cart.0}}{{/assign}}{{#assign 'lid'}}11aa0000-0000-4000-8000-{{cart12}}{{/assign}}{\"link_id\":\"{{lid}}\",\"order_id\":\"{{jsonPath request.body '$.order_id'}}\",\"payment_url\":\"https://api.paysera.com/autotest/payform/{{lid}}?order_id={{jsonPath request.body '$.order_id'}}&id_cart={{cart12}}&amount={{jsonPath request.body '$.purchase.amount'}}&method={{urlEncode (jsonPath request.body '$.payment_details.key' default='')}}&country={{urlEncode (jsonPath request.body '$.payment_details.country_code' default='')}}&lang={{jsonPath request.body '$.experience.language'}}&shop={{urlEncode (jsonPath request.body '$.metadata.referer')}}\",\"experience\":{\"language\":\"{{jsonPath request.body '$.experience.language'}}\"},\"purchase\":{\"amount\":{{jsonPath request.body '$.purchase.amount'}} },\"created_at\":{{now format='unix'}} }"
+  }
+}

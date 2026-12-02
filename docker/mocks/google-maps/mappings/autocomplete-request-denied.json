@@ -1,0 +1,22 @@
+{
+  "name": "google-maps: the key is refused (REQUEST_DENIED): Maps disables the fields and calls gm_authFailure",
+  "priority": 1,
+  "scenarioName": "google-maps",
+  "requiredScenarioState": "request-denied",
+  "request": {
+    "method": "GET",
+    "urlPath": "/maps/api/place/autocomplete/json"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json; charset=UTF-8",
+      "Access-Control-Allow-Origin": "*"
+    },
+    "jsonBody": {
+      "error_message": "This API key is not authorized to use this service or API.",
+      "predictions": [],
+      "status": "REQUEST_DENIED"
+    }
+  }
+}

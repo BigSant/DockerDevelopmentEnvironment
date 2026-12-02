@@ -1,0 +1,62 @@
+{
+  "name": "venipak: manifest with its shipments registered - the first pack number back as the label number",
+  "priority": 5,
+  "request": {
+    "method": "POST",
+    "host": {
+      "equalTo": "venipak.uat.megodata.com"
+    },
+    "urlPath": "/import/send.php",
+    "multipartPatterns": [
+      {
+        "matchingType": "ANY",
+        "headers": {
+          "Content-Disposition": {
+            "contains": "name=\"user\""
+          }
+        },
+        "bodyPatterns": [
+          {
+            "equalTo": "autotest-venipak"
+          }
+        ]
+      },
+      {
+        "matchingType": "ANY",
+        "headers": {
+          "Content-Disposition": {
+            "contains": "name=\"pass\""
+          }
+        },
+        "bodyPatterns": [
+          {
+            "equalTo": "autotest-venipak-secret"
+          }
+        ]
+      },
+      {
+        "matchingType": "ANY",
+        "headers": {
+          "Content-Disposition": {
+            "contains": "name=\"xml_text\""
+          }
+        },
+        "bodyPatterns": [
+          {
+            "matches": "(?s).*<manifest title=\"[0-9]+\".*<pack_no>V[0-9]+E[0-9]{7}</pack_no>.*"
+          }
+        ]
+      }
+    ]
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "text/xml; charset=UTF-8"
+    },
+    "body": "<?xml version=\"1.0\" encoding=\"UTF-8\"?><answer type=\"ok\"><text>{{regexExtract request.body 'V[0-9]+E[0-9]{7}'}}</text></answer>",
+    "transformers": [
+      "response-template"
+    ]
+  }
+}

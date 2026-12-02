@@ -1,0 +1,25 @@
+{
+  "name": "unisend: label PDF not available",
+  "priority": 1,
+  "scenarioName": "unisend",
+  "requiredScenarioState": "sticker-error",
+  "request": {
+    "method": "GET",
+    "host": {
+      "equalTo": "api-manosiuntostst.post.lt"
+    },
+    "urlPath": "/api/v2/sticker/pdf"
+  },
+  "response": {
+    "status": 404,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "jsonBody": [
+      {
+        "error": "not_found",
+        "error_description": "Sticker not found"
+      }
+    ]
+  }
+}

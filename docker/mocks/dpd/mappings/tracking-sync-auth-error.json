@@ -1,0 +1,22 @@
+{
+  "name": "dpd: prcarriersintegration tracking - API token refused (401)",
+  "priority": 1,
+  "scenarioName": "dpd",
+  "requiredScenarioState": "tracking-sync-auth-error",
+  "request": {
+    "method": "GET",
+    "host": {
+      "equalTo": "esiunta.dpd.lt"
+    },
+    "urlPath": "/api/v1/status/tracking"
+  },
+  "response": {
+    "status": 401,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "jsonBody": {
+      "message": "Unauthenticated."
+    }
+  }
+}

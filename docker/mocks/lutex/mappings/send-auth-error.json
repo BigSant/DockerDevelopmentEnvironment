@@ -1,0 +1,24 @@
+{
+  "name": "lutex: invalid login details",
+  "priority": 1,
+  "scenarioName": "lutex",
+  "requiredScenarioState": "auth-error",
+  "request": {
+    "method": "POST",
+    "urlPath": "/restapi/sms/1/text/single"
+  },
+  "response": {
+    "status": 401,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "jsonBody": {
+      "requestError": {
+        "serviceException": {
+          "messageId": "UNAUTHORIZED",
+          "text": "Invalid login details"
+        }
+      }
+    }
+  }
+}

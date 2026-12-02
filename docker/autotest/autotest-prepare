@@ -86,6 +86,14 @@ if awk '$1 == "mock"' <<<"$STACK" | grep -q .; then
   [[ "$MOCK_IP" =~ ^(10\.|172\.(1[6-9]|2[0-9]|3[01])\.|192\.168\.)[0-9.]+$ ]] || die "the mock container has no private address on $NET ('$MOCK_IP') - is it running?"
   MOCK_ENV=(AUTOTEST_MOCK_ADDRESSES "$MOCK_IP")
 fi
+# Mailpit's HTTP API (unless the project has no mailpit): its address on NET as the stack check attested it, so a test can
+# read the e-mails the shop sent (the framework pins AUTOTEST_MAIL_API to it; mail never leaves Mailpit).
+MAIL_ENV=()
+if awk '$1 == "mailpit"' <<<"$STACK" | grep -q .; then
+  MAIL_IP="$(awk '$1 == "mailpit" { print $4 }' <<<"$STACK")"
+  [[ "$MAIL_IP" =~ ^(10\.|172\.(1[6-9]|2[0-9]|3[01])\.|192\.168\.)[0-9.]+$ ]] || die "the mailpit container has no private address on $NET ('$MAIL_IP') - is it running?"
+  MAIL_ENV=(AUTOTEST_MAIL_API "mailpit:8025" AUTOTEST_MAIL_API_ADDRESSES "$MAIL_IP")
+fi
 # The schema the TEST shop really uses (round 4 item 5): php-fpm's own database settings, not only
 # env/test.env - a second *_test schema in the same DB container must not be the one changed below.
 # Round 5 P6: what the RUNNING shop connects to - its own app/config/parameters.php, read by the
@@ -176,7 +184,7 @@ ${WL}COMMIT;"
 write_env_atomic "$OUT/autotest.env" \
   BO_PATH "$ADMIN_DIR" BO_USER "$BO_EMAIL" BO_PASSWORD "$BO_PASS" FO_USER "$FO_EMAIL" FO_PASSWORD "$FO_PASS" \
   AUTOTEST_DB_HOST database AUTOTEST_DB_NAME "$DB_NAME" AUTOTEST_DB_USER "$DB_USER" AUTOTEST_DB_PASSWORD "$DB_PASS" \
-  AUTOTEST_DB_PREFIX "$PREFIX" AUTOTEST_WEB_ADDRESSES "$WEB_IP" AUTOTEST_TIE_MARKER "$MARKER" "${MOCK_ENV[@]}" \
+  AUTOTEST_DB_PREFIX "$PREFIX" AUTOTEST_WEB_ADDRESSES "$WEB_IP" AUTOTEST_TIE_MARKER "$MARKER" "${MOCK_ENV[@]}" "${MAIL_ENV[@]}" \
   || die "could not write $OUT/autotest.env"
 # The container state these checks proved; make autotest-e2e compares it right before every run.
 (umask 077; printf '%s\n' "$STACK" > "$OUT/stack.attest.tmp" && mv -f "$OUT/stack.attest.tmp" "$OUT/stack.attest") || die "could not write $OUT/stack.attest"

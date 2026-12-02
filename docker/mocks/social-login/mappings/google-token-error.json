@@ -1,0 +1,20 @@
+{
+  "name": "social-login: Google refuses the authorization code (400 invalid_grant): no sign-in, logged",
+  "priority": 1,
+  "scenarioName": "social-login",
+  "requiredScenarioState": "token-error",
+  "request": {
+    "method": "POST",
+    "urlPath": "/o/oauth2/token"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "Content-Type": "application/json; charset=UTF-8"
+    },
+    "jsonBody": {
+      "error": "invalid_grant",
+      "error_description": "Bad Request"
+    }
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "name": "social-login: Facebook answers the code exchange after the module's 30 s timeout: no sign-in, logged",
+  "priority": 1,
+  "scenarioName": "social-login",
+  "requiredScenarioState": "gateway-timeout",
+  "request": {
+    "method": "POST",
+    "urlPath": "/oauth/access_token"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json; charset=UTF-8"
+    },
+    "fixedDelayMilliseconds": 35000,
+    "jsonBody": {
+      "access_token": "autotest-facebook-too-late"
+    }
+  }
+}

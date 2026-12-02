@@ -1,0 +1,25 @@
+{
+  "name": "coingate: order status refunded",
+  "priority": 1,
+  "scenarioName": "coingate",
+  "requiredScenarioState": "refunded",
+  "request": {
+    "method": "GET",
+    "urlPathPattern": "/v2/orders/[0-9]{11,18}",
+    "headers": {
+      "Authorization": {
+        "equalTo": "Bearer autotest-coingate-token"
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "body": "{{regexExtract request.pathSegments.[2] '^([0-9]+)([0-9]{10})$' 'parts'}}{{#assign 'cart'}}{{math parts.1 '+' 0}}{{/assign}}{{#assign 'price'}}{{numberFormat (math parts.0 '*' '0.01') '0.00' 'en_US'}}{{/assign}}{\"id\":{{request.pathSegments.[2]}},\"status\":\"refunded\",\"title\":\"autotest order\",\"price_currency\":\"EUR\",\"price_amount\":\"{{price}}\",\"receive_currency\":\"EUR\",\"order_id\":\"{{cart}}\",\"created_at\":\"2026-01-01T00:00:00+00:00\",\"payment_url\":\"https://pay-sandbox.coingate.com/invoice/autotest-{{request.pathSegments.[2]}}\"}",
+    "transformers": [
+      "response-template"
+    ]
+  }
+}

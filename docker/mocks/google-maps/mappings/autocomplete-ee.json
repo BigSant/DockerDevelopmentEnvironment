@@ -1,0 +1,61 @@
+{
+  "name": "google-maps: address suggestions restricted to Estonia (whatever the customer typed)",
+  "priority": 5,
+  "request": {
+    "method": "GET",
+    "urlPath": "/maps/api/place/autocomplete/json",
+    "queryParameters": {
+      "key": {
+        "equalTo": "autotest-google-maps"
+      },
+      "input": {
+        "matches": ".+"
+      },
+      "types": {
+        "equalTo": "address"
+      },
+      "components": {
+        "equalTo": "country:ee"
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json; charset=UTF-8",
+      "Access-Control-Allow-Origin": "*"
+    },
+    "jsonBody": {
+      "predictions": [
+        {
+          "description": "Narva maantee 5, Tallinn, Eesti",
+          "place_id": "autotest-ee-street",
+          "reference": "autotest-ee-street",
+          "structured_formatting": {
+            "main_text": "Narva maantee 5",
+            "secondary_text": "Tallinn, Eesti"
+          },
+          "terms": [
+            {
+              "offset": 0,
+              "value": "Narva maantee 5"
+            },
+            {
+              "offset": 0,
+              "value": "Tallinn"
+            },
+            {
+              "offset": 0,
+              "value": "Eesti"
+            }
+          ],
+          "types": [
+            "street_address",
+            "geocode"
+          ]
+        }
+      ],
+      "status": "OK"
+    }
+  }
+}

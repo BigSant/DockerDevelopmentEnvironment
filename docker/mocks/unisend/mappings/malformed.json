@@ -1,0 +1,20 @@
+{
+  "name": "unisend: every call answers with something that is not JSON",
+  "priority": 1,
+  "scenarioName": "unisend",
+  "requiredScenarioState": "malformed",
+  "request": {
+    "method": "ANY",
+    "host": {
+      "equalTo": "api-manosiuntostst.post.lt"
+    },
+    "urlPathPattern": "/(api/v2|oauth)/.*"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "text/html"
+    },
+    "body": "<html><body>maintenance</body></html>"
+  }
+}

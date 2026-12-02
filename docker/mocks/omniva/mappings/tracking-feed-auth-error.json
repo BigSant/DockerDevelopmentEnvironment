@@ -1,0 +1,20 @@
+{
+  "name": "omniva: client tracking feed refused (401)",
+  "priority": 1,
+  "scenarioName": "omniva",
+  "requiredScenarioState": "tracking-auth-error",
+  "request": {
+    "method": "GET",
+    "host": {
+      "equalTo": "edixml.post.ee"
+    },
+    "urlPathPattern": "/epteavitus/events/from/.*"
+  },
+  "response": {
+    "status": 401,
+    "headers": {
+      "Content-Type": "text/html"
+    },
+    "body": "<html><body>HTTP Status 401 - This request requires HTTP authentication.</body></html>"
+  }
+}

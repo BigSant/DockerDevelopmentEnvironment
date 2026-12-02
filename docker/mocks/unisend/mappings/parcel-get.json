@@ -1,0 +1,26 @@
+{
+  "name": "unisend: saved parcel of the order (BO order page)",
+  "priority": 5,
+  "request": {
+    "method": "GET",
+    "host": {
+      "equalTo": "api-manosiuntostst.post.lt"
+    },
+    "urlPathPattern": "/api/v2/parcel/idref/[0-9]+",
+    "headers": {
+      "Authorization": {
+        "equalTo": "Bearer autotest-unisend-access-token"
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "body": "{\"parcelId\":\"99{{request.pathSegments.[4]}}\",\"idRef\":\"{{request.pathSegments.[4]}}\",\"plan\":{\"code\":\"TERMINAL\"},\"parcel\":{\"type\":\"H2T\",\"size\":\"M\",\"weight\":1000,\"partCount\":1},\"receiver\":{\"name\":\"Autotest Receiver\",\"address\":{\"countryCode\":\"LT\",\"terminalId\":\"990001\"},\"contacts\":{\"phone\":\"+37060000000\",\"email\":\"autotest@example.com\"}},\"services\":[],\"documents\":{}}",
+    "transformers": [
+      "response-template"
+    ]
+  }
+}

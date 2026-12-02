@@ -1,0 +1,44 @@
+{
+  "name": "dpd: courier pickup ordered",
+  "priority": 5,
+  "request": {
+    "method": "POST",
+    "host": {
+      "matches": "(lt|lv|ee)\\.integration\\.dpd\\.eo\\.pl"
+    },
+    "urlPath": "/ws-mapper-rest/pickupOrderSave_",
+    "queryParameters": {
+      "username": {
+        "equalTo": "autotest-dpd"
+      },
+      "password": {
+        "equalTo": "autotest-dpd-secret"
+      },
+      "senderAddress": {
+        "matches": ".+"
+      },
+      "senderCity": {
+        "matches": ".+"
+      },
+      "senderCountry": {
+        "matches": "[A-Z]{2}"
+      },
+      "senderPostalCode": {
+        "matches": ".+"
+      },
+      "pickupTime": {
+        "matches": ".+"
+      },
+      "parcelsCount": {
+        "matches": ".+"
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "text/html; charset=UTF-8"
+    },
+    "body": "<p>DONE"
+  }
+}

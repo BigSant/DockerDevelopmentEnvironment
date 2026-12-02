@@ -97,11 +97,19 @@ async function main(dirs) {
         if (got.join(',') !== mockAddrs.join(',')) throw new Error(`mocked host ${name} resolves to ${JSON.stringify(got)}, not the mock container ${JSON.stringify(mockAddrs)}`);
       }
     }
+    // Mailpit's HTTP API (a test reads the e-mails the shop sent): its address on the session network, private only.
+    let mailAddrs = [];
+    try {
+      mailAddrs = [...new Set((await dns.promises.lookup('mailpit', { all: true })).map((a) => a.address))].sort();
+    } catch { mailAddrs = []; }
+    const privateAddr = (a) => /^(10\.|172\.(1[6-9]|2[0-9]|3[01])\.|192\.168\.)/.test(a);
+    if (mailAddrs.length && !mailAddrs.every(privateAddr)) throw new Error(`mailpit resolves to ${JSON.stringify(mailAddrs)}, not a private address of the session network`);
     const out = {
       AUTOTEST_DB_HOST: 'database', AUTOTEST_DB_NAME: db, AUTOTEST_DB_USER: 'autotest_gate', AUTOTEST_DB_PASSWORD: '', AUTOTEST_DB_PREFIX: 'ps_',
       BO_USER: boEmail, BO_PASSWORD: DEV_PASSWORD, FO_USER: foEmail, FO_PASSWORD: DEV_PASSWORD,
       AUTOTEST_TIE_MARKER: marker, AUTOTEST_WEB_ADDRESSES: [...new Set(addrs)].join(','),
       ...(mockAddrs.length ? { AUTOTEST_MOCK_ADDRESSES: mockAddrs.join(',') } : {}),
+      ...(mailAddrs.length ? { AUTOTEST_MAIL_API: 'mailpit:8025', AUTOTEST_MAIL_API_ADDRESSES: mailAddrs.join(',') } : {}),
     };
     process.stdout.write(Object.entries(out).map(([k, v]) => `${k}=${v}`).join('\n') + '\n');
   } finally {

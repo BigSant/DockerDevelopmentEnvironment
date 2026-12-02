@@ -1,0 +1,5 @@
+{{~#assign 'ref'}}{{jsonPath request.body '$.reference'}}{{/assign~}}
+{{~#assign 'amount'}}{{jsonPath request.body '$.amount'}}{{/assign~}}
+{{~#assign 'id'}}autotest_{{ref}}_{{replace amount '.' 'p'}}{{/assign~}}
+{{~#assign 'url'}}https://{{request.host}}/autotest/purchase?id={{id}}&reference={{urlEncode ref}}&amount={{urlEncode amount}}&schedule_type={{urlEncode (jsonPath request.body '$.schedule_type')}}&return_url={{urlEncode (jsonPath request.body '$.return_url')}}&notification_url={{urlEncode (jsonPath request.body '$.notification_url')}}{{/assign~}}
+{"data":"{\"id\":\"{{{id}}}\",\"status\":\"CREATED\",\"merchant_reference\":\"{{{ref}}}\",\"amount\":{{{amount}}},\"purchase_url\":\"{{{url}}}\"}","mac":"AUTOTEST-NOT-CHECKED-BY-THE-SHOP"}

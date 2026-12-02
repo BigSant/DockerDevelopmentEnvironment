@@ -1,0 +1,44 @@
+{
+  "name": "omniva: courier ordered for the requested window",
+  "priority": 5,
+  "request": {
+    "method": "POST",
+    "host": {
+      "equalTo": "omx.omniva.eu"
+    },
+    "urlPath": "/api/v01/omx/courierorders/create-pickup-order",
+    "basicAuthCredentials": {
+      "username": "autotest-omniva",
+      "password": "autotest-omniva-secret"
+    },
+    "headers": {
+      "Content-Type": {
+        "contains": "application/json"
+      }
+    },
+    "bodyPatterns": [
+      {
+        "matchesJsonPath": "$[?(@.customerCode == 'autotest-omniva')]"
+      },
+      {
+        "matchesJsonPath": "$.startTime"
+      },
+      {
+        "matchesJsonPath": "$.endTime"
+      },
+      {
+        "matchesJsonPath": "$.pickupAddress"
+      }
+    ]
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "body": "{\"courierOrderNumber\":\"9900001\",\"startTime\":\"{{jsonPath request.body '$.startTime'}}\",\"endTime\":\"{{jsonPath request.body '$.endTime'}}\"}",
+    "transformers": [
+      "response-template"
+    ]
+  }
+}

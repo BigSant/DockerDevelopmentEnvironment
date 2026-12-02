@@ -1,0 +1,19 @@
+{
+  "name": "esto: purchase creation refuses the API key (401)",
+  "priority": 1,
+  "scenarioName": "esto",
+  "requiredScenarioState": "redirect-auth-error",
+  "request": {
+    "method": "POST",
+    "urlPath": "/v2/purchase/redirect"
+  },
+  "response": {
+    "status": 401,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "jsonBody": {
+      "message": "autotest: unauthenticated"
+    }
+  }
+}

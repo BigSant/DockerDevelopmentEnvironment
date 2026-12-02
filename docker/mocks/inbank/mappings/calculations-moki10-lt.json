@@ -1,0 +1,52 @@
+{
+  "name": "inbank: credit calculation of Moki 10, 10 interest-free payments of a 24 month contract (zero product)",
+  "priority": 5,
+  "request": {
+    "method": "POST",
+    "urlPath": "/partner/v2/shops/autotest-inbank-shop/calculations",
+    "headers": {
+      "Authorization": {
+        "equalTo": "Bearer autotest-inbank-api-key"
+      }
+    },
+    "bodyPatterns": [
+      {
+        "matchesJsonPath": {
+          "expression": "$.product_code",
+          "equalTo": "autotest-inbank-moki10-lt"
+        }
+      },
+      {
+        "matchesJsonPath": "$.amount"
+      },
+      {
+        "matchesJsonPath": {
+          "expression": "$.response_level",
+          "equalTo": "advanced"
+        }
+      },
+      {
+        "matchesJsonPath": {
+          "expression": "$.currency",
+          "equalTo": "EUR"
+        }
+      },
+      {
+        "matchesJsonPath": "$.period"
+      },
+      {
+        "matchesJsonPath": "$.payment_day"
+      }
+    ]
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "transformers": [
+      "response-template"
+    ],
+    "body": "{\"product_code\":\"autotest-inbank-moki10-lt\",\"currency\":\"EUR\",\"amount\":{{jsonPath request.body '$.amount'}},\"period\":24,\"payment_amount_monthly\":{{numberFormat (math (jsonPath request.body '$.amount') '*' 0.0416666667) '0.00' 'en_US'}},\"interest_rate_annual\":0,\"credit_cost_rate_annual\":0,\"down_payment_minimum_amount\":0,\"advanced\":{\"contract_fee_amount_total\":0,\"contract_fee_percentage\":0,\"admin_fee_amount_monthly\":0,\"admin_fee_prc\":0,\"repayments_amount_total\":{{numberFormat (math (jsonPath request.body '$.amount') '*' 1) '0.00' 'en_US'}},\"promo_campaign_payment_period\":10,\"promo_campaign_payment_amount\":{{numberFormat (math (jsonPath request.body '$.amount') '*' 0.1) '0.00' 'en_US'}},\"campaign_interest_period_start_date\":\"2026-01-01\",\"campaign_interest_period_end_date\":\"2099-12-31\"}}"
+  }
+}

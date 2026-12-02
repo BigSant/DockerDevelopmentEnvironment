@@ -1,0 +1,20 @@
+{
+  "name": "social-login: Facebook profile without an e-mail: the shop asks for it in its registration form",
+  "priority": 1,
+  "scenarioName": "social-login",
+  "requiredScenarioState": "no-email",
+  "request": {
+    "method": "GET",
+    "urlPath": "/v21.0/me"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json; charset=UTF-8"
+    },
+    "body": "{\"id\": \"autotest-facebook-no-email-{{regexExtract request.headers.Authorization '[A-Za-z0-9-]+$'}}\", \"name\": \"Autotest Facebook\", \"first_name\": \"Autotest\", \"last_name\": \"Facebook\", \"link\": \"https://www.facebook.com/autotest\", \"locale\": \"lt_LT\", \"verified\": true}",
+    "transformers": [
+      "response-template"
+    ]
+  }
+}

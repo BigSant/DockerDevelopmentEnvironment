@@ -1,0 +1,23 @@
+{
+  "name": "dpd: parcel shop list refused (status err, errlog)",
+  "priority": 1,
+  "scenarioName": "dpd",
+  "requiredScenarioState": "parcelshop-error",
+  "request": {
+    "method": "POST",
+    "host": {
+      "matches": "(lt|lv|ee)\\.integration\\.dpd\\.eo\\.pl"
+    },
+    "urlPath": "/ws-mapper-rest/parcelShopSearch_"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "jsonBody": {
+      "status": "err",
+      "errlog": "autotest: parcel shop service unavailable"
+    }
+  }
+}

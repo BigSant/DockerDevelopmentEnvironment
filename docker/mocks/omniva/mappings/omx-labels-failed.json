@@ -1,0 +1,23 @@
+{
+  "name": "omniva: no label for the barcode (shipment not found)",
+  "priority": 1,
+  "scenarioName": "omniva",
+  "requiredScenarioState": "labels-failed",
+  "request": {
+    "method": "POST",
+    "host": {
+      "equalTo": "omx.omniva.eu"
+    },
+    "urlPath": "/api/v01/omx/shipments/package-labels"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "body": "{\"successAddressCards\":[],\"failedAddressCards\":[{\"barcode\":\"{{jsonPath request.body '$.barcodes[0].barcode'}}\",\"messageCode\":\"SHIPMENT_NOT_FOUND\"}]}",
+    "transformers": [
+      "response-template"
+    ]
+  }
+}

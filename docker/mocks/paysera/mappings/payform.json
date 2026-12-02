@@ -1,0 +1,21 @@
+{
+  "name": "paysera: hosted payform, pay / fail / cancel links back to the shop",
+  "priority": 5,
+  "request": {
+    "method": "GET",
+    "host": {
+      "equalTo": "api.paysera.com"
+    },
+    "urlPathPattern": "/autotest/payform/[0-9a-f-]{36}"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "text/html; charset=utf-8"
+    },
+    "transformers": [
+      "response-template"
+    ],
+    "body": "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>Paysera payform (autotest mock)</title></head><body><main id=\"mock-paysera-payform\" data-link-id=\"{{request.pathSegments.[2]}}\" data-order-id=\"{{request.query.order_id}}\" data-id-cart=\"{{request.query.id_cart}}\" data-amount=\"{{request.query.amount}}\" data-method=\"{{request.query.method}}\" data-country=\"{{request.query.country}}\" data-lang=\"{{request.query.lang}}\" data-shop=\"{{request.query.shop}}\"><h1>Paysera payform (autotest mock)</h1><p>Method: <span id=\"mock-paysera-method\">{{request.query.method}}</span>, amount (cents): <span id=\"mock-paysera-amount\">{{request.query.amount}}</span></p><a id=\"mock-paysera-pay\" href=\"{{request.query.shop}}index.php?fc=module&amp;module=payserapayments&amp;controller=validation&amp;id_cart={{request.query.id_cart}}\">Pay</a> <a id=\"mock-paysera-fail\" href=\"{{request.query.shop}}index.php?fc=module&amp;module=payserapayments&amp;controller=failure&amp;id_cart={{request.query.id_cart}}\">Payment failed</a> <a id=\"mock-paysera-cancel\" href=\"{{request.query.shop}}index.php?fc=module&amp;module=payserapayments&amp;controller=failure&amp;id_cart={{request.query.id_cart}}&amp;cancelled=1\">Cancel</a></main></body></html>"
+  }
+}

@@ -1,0 +1,24 @@
+{
+  "name": "venipak: pickup point list of EE - two unlimited points (locker, pickup) and one small locker",
+  "priority": 5,
+  "request": {
+    "method": "GET",
+    "host": {
+      "equalTo": "venipak.uat.megodata.com"
+    },
+    "urlPath": "/ws/get_pickup_points",
+    "queryParameters": {
+      "country": {
+        "equalTo": "ee",
+        "caseInsensitive": true
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "bodyFileName": "venipak/pickup-points-ee.json"
+  }
+}

@@ -1,0 +1,23 @@
+{
+  "name": "omnisend: Omnisend fails: every call 500",
+  "priority": 1,
+  "scenarioName": "omnisend",
+  "requiredScenarioState": "gateway-error",
+  "request": {
+    "method": "ANY",
+    "host": {
+      "equalTo": "api.omnisend.com"
+    },
+    "urlPathPattern": "/v3/.*"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "jsonBody": {
+      "error": "Internal server error",
+      "statusCode": 500
+    }
+  }
+}

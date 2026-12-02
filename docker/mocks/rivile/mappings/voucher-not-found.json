@@ -1,0 +1,25 @@
+{
+  "name": "rivile: GET_N77_LIST, no such gift voucher",
+  "priority": 1,
+  "scenarioName": "rivile",
+  "requiredScenarioState": "not-found",
+  "request": {
+    "method": "POST",
+    "urlPath": "/client/v2",
+    "bodyPatterns": [
+      {
+        "matchesJsonPath": {
+          "expression": "$.method",
+          "equalTo": "GET_N77_LIST"
+        }
+      }
+    ]
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/xml; charset=utf-8"
+    },
+    "body": "<?xml version=\"1.0\" encoding=\"UTF-8\"?><GET_N77_LIST></GET_N77_LIST>"
+  }
+}

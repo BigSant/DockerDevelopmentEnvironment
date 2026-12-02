@@ -1,0 +1,19 @@
+{
+  "name": "esto: payment methods answer 500",
+  "priority": 1,
+  "scenarioName": "esto",
+  "requiredScenarioState": "methods-error",
+  "request": {
+    "method": "GET",
+    "urlPath": "/v2/purchase/payment-methods"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "jsonBody": {
+      "message": "autotest: gateway error"
+    }
+  }
+}

@@ -1,0 +1,65 @@
+{
+  "name": "google-maps: place details of autotest-lt-village",
+  "priority": 5,
+  "request": {
+    "method": "GET",
+    "urlPath": "/maps/api/place/details/json",
+    "queryParameters": {
+      "key": {
+        "equalTo": "autotest-google-maps"
+      },
+      "place_id": {
+        "equalTo": "autotest-lt-village"
+      },
+      "fields": {
+        "contains": "address_components"
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json; charset=UTF-8",
+      "Access-Control-Allow-Origin": "*"
+    },
+    "jsonBody": {
+      "html_attributions": [],
+      "result": {
+        "address_components": [
+          {
+            "long_name": "Didžioji Riešė",
+            "short_name": "Didžioji Riešė",
+            "types": [
+              "locality",
+              "political"
+            ]
+          },
+          {
+            "long_name": "Vilniaus rajono savivaldybė",
+            "short_name": "Vilniaus r. sav.",
+            "types": [
+              "administrative_area_level_2",
+              "political"
+            ]
+          },
+          {
+            "long_name": "Lietuva",
+            "short_name": "LT",
+            "types": [
+              "country",
+              "political"
+            ]
+          },
+          {
+            "long_name": "14262",
+            "short_name": "14262",
+            "types": [
+              "postal_code"
+            ]
+          }
+        ]
+      },
+      "status": "OK"
+    }
+  }
+}

@@ -512,8 +512,12 @@ JS
   GOOD='{"schemas":["information_schema","alpha_test"],"bo":"employee1@example.test","fo":"customer2@example.test","lastname":"Autotestabcdefghijklmnop"}'
   senv "$GOOD"
   eq "session-env: a 030-prepared test DB" "$rc" "0"
-  check "session-env: the gate account, the one *_test schema, dev accounts, the DB's marker, the measured address" test "$(sort <<<"$out" | tr '\n' ' ')" = \
-    "AUTOTEST_DB_HOST=database AUTOTEST_DB_NAME=alpha_test AUTOTEST_DB_PASSWORD= AUTOTEST_DB_PREFIX=ps_ AUTOTEST_DB_USER=autotest_gate AUTOTEST_TIE_MARKER=Autotestabcdefghijklmnop AUTOTEST_WEB_ADDRESSES=172.30.0.7 BO_PASSWORD=dev12345 BO_USER=employee1@example.test FO_PASSWORD=dev12345 FO_USER=customer2@example.test "
+  check "session-env: the gate account, the one *_test schema, dev accounts, the DB's marker, the measured address, Mailpit's API" test "$(LC_ALL=C sort <<<"$out" | tr '\n' ' ')" = \
+    "AUTOTEST_DB_HOST=database AUTOTEST_DB_NAME=alpha_test AUTOTEST_DB_PASSWORD= AUTOTEST_DB_PREFIX=ps_ AUTOTEST_DB_USER=autotest_gate AUTOTEST_MAIL_API=mailpit:8025 AUTOTEST_MAIL_API_ADDRESSES=172.30.0.7 AUTOTEST_TIE_MARKER=Autotestabcdefghijklmnop AUTOTEST_WEB_ADDRESSES=172.30.0.7 BO_PASSWORD=dev12345 BO_USER=employee1@example.test FO_PASSWORD=dev12345 FO_USER=customer2@example.test "
+  out="$(env -i PATH="$PATH" BASE_URL=https://alpha.test.local FAKE_DB="$GOOD" FAKE_DNS='{"mailpit":null}' node "$RT/session-env.cjs" "$FM" 2>&1)"; rc=$?
+  check "session-env: no mailpit on the network => no mail API, still ok" test "$rc" = 0 -a -z "$(grep AUTOTEST_MAIL_API <<<"$out")"
+  out="$(env -i PATH="$PATH" BASE_URL=https://alpha.test.local FAKE_DB="$GOOD" FAKE_DNS='{"mailpit":["8.8.8.8"]}' node "$RT/session-env.cjs" "$FM" 2>&1)"; rc=$?
+  check "session-env: mailpit on a public address => refused" test "$rc" = 1
   for bad in '{"schemas":["alpha_test","other_test"],"bo":"employee1@example.test","fo":"customer2@example.test","lastname":"Autotestabcdefghijklmnop"}' \
              '{"schemas":["alpha"],"bo":"employee1@example.test","fo":"customer2@example.test","lastname":"Autotestabcdefghijklmnop"}' \
              '{"schemas":["alpha_test"],"bo":"jonas@alpha.lt","fo":"customer2@example.test","lastname":"Autotestabcdefghijklmnop"}' \

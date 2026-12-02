@@ -1,0 +1,18 @@
+{
+  "name": "recaptcha: api.js does not load in the browser (503)",
+  "priority": 2,
+  "scenarioName": "recaptcha",
+  "requiredScenarioState": "script-unavailable",
+  "request": {
+    "method": "GET",
+    "urlPath": "/recaptcha/api.js"
+  },
+  "response": {
+    "status": 503,
+    "headers": {
+      "Content-Type": "text/html; charset=utf-8",
+      "Cache-Control": "no-store"
+    },
+    "body": "<html><body>autotest: 503 Service Unavailable</body></html>"
+  }
+}

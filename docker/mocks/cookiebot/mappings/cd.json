@@ -1,0 +1,16 @@
+{
+  "name": "cookiebot: the cookie declaration of the test Domain Group ID autotest-cookiebot (cd.js)",
+  "priority": 5,
+  "request": {
+    "method": "GET",
+    "urlPath": "/autotest-cookiebot/cd.js"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "text/javascript; charset=UTF-8",
+      "Cache-Control": "no-store"
+    },
+    "bodyFileName": "cookiebot/cd.js"
+  }
+}

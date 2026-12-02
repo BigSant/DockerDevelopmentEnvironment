@@ -304,7 +304,12 @@ def after_import_hooks(project):
             # marker and mandatory gdpr approvals, the BO test employee without a 2FA token, the read-only gate user).
             hooks += sorted((profile / "test").glob("*.sql"))
     extras = extra_schemas(project.settings)
-    for group in ("common", project.environment) if directory.is_dir() else ():
+    groups = ("common", project.environment) if directory.is_dir() else ()
+    environment_hooks = []
+    for group in groups:
+        # ENV=test: the environment's own scripts run AFTER integrations/, so a test script can point an integration
+        # that integrations/ switched off at the outside-service mock (its stub credentials and host).
+        target = environment_hooks if (group == "test" and project.environment == "test") else hooks
         # The main database's scripts, then each extra schema's from its subdirectory (run in that schema).
         folders = [directory / group]
         if (directory / group).is_dir():
@@ -317,7 +322,7 @@ def after_import_hooks(project):
                 resolved = path.resolve()
                 if not resolved.is_relative_to(directory) or not resolved.is_file():
                     raise ValueError(f"SQL hook must be a file inside {directory}: {path.name}")
-                hooks.append(resolved)
+                target.append(resolved)
     integrations = {path.stem: path for path in sorted((directory / "integrations").glob("*.sql"))} if directory.is_dir() else {}
     enabled = str(project.settings.get("INTEGRATIONS_ENABLED") or "").split()
     unknown = sorted(set(enabled) - integrations.keys())
@@ -331,4 +336,4 @@ def after_import_hooks(project):
             raise ValueError(f"SQL hook must be a file inside {directory}: {path.name}")
         if name not in enabled:
             hooks.append(resolved)
-    return hooks
+    return hooks + environment_hooks

@@ -1,0 +1,37 @@
+{
+  "name": "dpd: prcarriersintegration tracking - picked up by the courier, then delivered (any parcel)",
+  "priority": 4,
+  "request": {
+    "method": "GET",
+    "host": {
+      "equalTo": "esiunta.dpd.lt"
+    },
+    "urlPath": "/api/v1/status/tracking",
+    "headers": {
+      "Authorization": {
+        "equalTo": "Bearer autotest-dpd-tracking-token"
+      }
+    },
+    "queryParameters": {
+      "pknr": {
+        "matches": ".+"
+      },
+      "detail": {
+        "equalTo": "3"
+      },
+      "show_all": {
+        "equalTo": "1"
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "body": "[{\"parcelNumber\":\"{{request.query.pknr}}\",\"details\":[{\"serviceCode\":\"327\",\"statusCode\":\"15\",\"dateTime\":\"{{now timezone='Europe/Vilnius' format='yyyy-MM-dd HH:mm:ss'}}\"},{\"serviceCode\":\"327\",\"statusCode\":\"13\",\"dateTime\":\"{{now offset='1 seconds' timezone='Europe/Vilnius' format='yyyy-MM-dd HH:mm:ss'}}\"}],\"error\":null}]",
+    "transformers": [
+      "response-template"
+    ]
+  }
+}

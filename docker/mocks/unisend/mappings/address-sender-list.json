@@ -1,0 +1,57 @@
+{
+  "name": "unisend: pickup addresses of the test account",
+  "priority": 5,
+  "request": {
+    "method": "GET",
+    "host": {
+      "equalTo": "api-manosiuntostst.post.lt"
+    },
+    "urlPath": "/api/v2/address/sender/list",
+    "headers": {
+      "Authorization": {
+        "equalTo": "Bearer autotest-unisend-access-token"
+      }
+    },
+    "queryParameters": {
+      "page": {
+        "equalTo": "0"
+      },
+      "size": {
+        "equalTo": "20"
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "jsonBody": {
+      "content": [
+        {
+          "id": 990001,
+          "name": "Autotest Sender",
+          "companyName": "Autotest UAB",
+          "contacts": {
+            "phone": "+37060000000",
+            "email": "autotest-sender@example.com"
+          },
+          "address": {
+            "countryCode": "LT",
+            "locality": "Vilnius",
+            "street": "Autotestų g.",
+            "building": "1",
+            "flat": null,
+            "postalCode": "01001",
+            "address1": null,
+            "address2": null
+          }
+        }
+      ],
+      "totalElements": 1,
+      "totalPages": 1,
+      "number": 0,
+      "size": 20
+    }
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "name": "omniva: every OMX call answers with something that is not JSON",
+  "priority": 1,
+  "scenarioName": "omniva",
+  "requiredScenarioState": "malformed",
+  "request": {
+    "method": "ANY",
+    "host": {
+      "equalTo": "omx.omniva.eu"
+    },
+    "urlPathPattern": "/api/v01/omx/.*"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "text/html"
+    },
+    "body": "<html><body>maintenance</body></html>"
+  }
+}

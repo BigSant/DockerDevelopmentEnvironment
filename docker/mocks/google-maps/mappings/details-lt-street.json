@@ -1,0 +1,79 @@
+{
+  "name": "google-maps: place details of autotest-lt-street",
+  "priority": 5,
+  "request": {
+    "method": "GET",
+    "urlPath": "/maps/api/place/details/json",
+    "queryParameters": {
+      "key": {
+        "equalTo": "autotest-google-maps"
+      },
+      "place_id": {
+        "equalTo": "autotest-lt-street"
+      },
+      "fields": {
+        "contains": "address_components"
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json; charset=UTF-8",
+      "Access-Control-Allow-Origin": "*"
+    },
+    "jsonBody": {
+      "html_attributions": [],
+      "result": {
+        "address_components": [
+          {
+            "long_name": "7",
+            "short_name": "7",
+            "types": [
+              "street_number"
+            ]
+          },
+          {
+            "long_name": "Konstitucijos prospektas",
+            "short_name": "Konstitucijos prospektas",
+            "types": [
+              "route"
+            ]
+          },
+          {
+            "long_name": "Vilnius",
+            "short_name": "Vilnius",
+            "types": [
+              "locality",
+              "political"
+            ]
+          },
+          {
+            "long_name": "Vilniaus miesto savivaldybė",
+            "short_name": "Vilniaus m. sav.",
+            "types": [
+              "administrative_area_level_2",
+              "political"
+            ]
+          },
+          {
+            "long_name": "Lietuva",
+            "short_name": "LT",
+            "types": [
+              "country",
+              "political"
+            ]
+          },
+          {
+            "long_name": "09308",
+            "short_name": "09308",
+            "types": [
+              "postal_code"
+            ]
+          }
+        ]
+      },
+      "status": "OK"
+    }
+  }
+}

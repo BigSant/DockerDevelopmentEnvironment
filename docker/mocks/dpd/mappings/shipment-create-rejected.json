@@ -1,0 +1,23 @@
+{
+  "name": "dpd: shipment refused (status err, errlog)",
+  "priority": 1,
+  "scenarioName": "dpd",
+  "requiredScenarioState": "shipment-error",
+  "request": {
+    "method": "POST",
+    "host": {
+      "matches": "(lt|lv|ee)\\.integration\\.dpd\\.eo\\.pl"
+    },
+    "urlPath": "/ws-mapper-rest/createShipment_"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "jsonBody": {
+      "status": "err",
+      "errlog": "autotest: invalid receiver postal code"
+    }
+  }
+}

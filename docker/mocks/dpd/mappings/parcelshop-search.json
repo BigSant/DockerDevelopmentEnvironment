@@ -1,0 +1,35 @@
+{
+  "name": "dpd: parcel shop (pickup point) list of the requested country - three autotest points, opening hours",
+  "priority": 5,
+  "request": {
+    "method": "POST",
+    "host": {
+      "matches": "(lt|lv|ee)\\.integration\\.dpd\\.eo\\.pl"
+    },
+    "urlPath": "/ws-mapper-rest/parcelShopSearch_",
+    "queryParameters": {
+      "username": {
+        "equalTo": "autotest-dpd"
+      },
+      "password": {
+        "equalTo": "autotest-dpd-secret"
+      },
+      "country": {
+        "matches": "[A-Z]{2}"
+      },
+      "fetchGsPUDOpoint": {
+        "equalTo": "1"
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "body": "{\"status\": \"ok\", \"errlog\": \"\", \"parcelshops\": [{\"parcelshop_id\": \"{{request.query.country}}90901\", \"company\": \"Autotest DPD pastomatas 901\", \"country\": \"{{request.query.country}}\", \"city\": \"AUTOTEST\", \"pcode\": \"10001\", \"street\": \"AUTOTEST G. 1\", \"email\": \"\", \"phone\": \"\", \"distance\": null, \"longitude\": \"25.279652\", \"latitude\": \"54.687157\", \"coordinateX\": null, \"coordinateY\": null, \"coordinateZ\": null, \"openingHours\": [{\"weekday\": \"MON\", \"openMorning\": \"00:01\", \"closeMorning\": \"12:00\", \"openAfternoon\": \"12:00\", \"closeAfternoon\": \"23:59\"}, {\"weekday\": \"TUE\", \"openMorning\": \"00:01\", \"closeMorning\": \"12:00\", \"openAfternoon\": \"12:00\", \"closeAfternoon\": \"23:59\"}, {\"weekday\": \"WED\", \"openMorning\": \"00:01\", \"closeMorning\": \"12:00\", \"openAfternoon\": \"12:00\", \"closeAfternoon\": \"23:59\"}, {\"weekday\": \"THU\", \"openMorning\": \"00:01\", \"closeMorning\": \"12:00\", \"openAfternoon\": \"12:00\", \"closeAfternoon\": \"23:59\"}, {\"weekday\": \"FRI\", \"openMorning\": \"00:01\", \"closeMorning\": \"12:00\", \"openAfternoon\": \"12:00\", \"closeAfternoon\": \"23:59\"}, {\"weekday\": \"SAT\", \"openMorning\": \"00:01\", \"closeMorning\": \"12:00\", \"openAfternoon\": \"12:00\", \"closeAfternoon\": \"23:59\"}, {\"weekday\": \"SUN\", \"openMorning\": \"00:01\", \"closeMorning\": \"12:00\", \"openAfternoon\": \"12:00\", \"closeAfternoon\": \"23:59\"}]}, {\"parcelshop_id\": \"{{request.query.country}}90902\", \"company\": \"Autotest DPD pastomatas 902\", \"country\": \"{{request.query.country}}\", \"city\": \"AUTOTEST\", \"pcode\": \"10001\", \"street\": \"AUTOTEST G. 2\", \"email\": \"\", \"phone\": \"\", \"distance\": null, \"longitude\": \"25.281000\", \"latitude\": \"54.689000\", \"coordinateX\": null, \"coordinateY\": null, \"coordinateZ\": null, \"openingHours\": [{\"weekday\": \"MON\", \"openMorning\": \"00:01\", \"closeMorning\": \"12:00\", \"openAfternoon\": \"12:00\", \"closeAfternoon\": \"23:59\"}, {\"weekday\": \"TUE\", \"openMorning\": \"00:01\", \"closeMorning\": \"12:00\", \"openAfternoon\": \"12:00\", \"closeAfternoon\": \"23:59\"}, {\"weekday\": \"WED\", \"openMorning\": \"00:01\", \"closeMorning\": \"12:00\", \"openAfternoon\": \"12:00\", \"closeAfternoon\": \"23:59\"}, {\"weekday\": \"THU\", \"openMorning\": \"00:01\", \"closeMorning\": \"12:00\", \"openAfternoon\": \"12:00\", \"closeAfternoon\": \"23:59\"}, {\"weekday\": \"FRI\", \"openMorning\": \"00:01\", \"closeMorning\": \"12:00\", \"openAfternoon\": \"12:00\", \"closeAfternoon\": \"23:59\"}, {\"weekday\": \"SAT\", \"openMorning\": \"00:01\", \"closeMorning\": \"12:00\", \"openAfternoon\": \"12:00\", \"closeAfternoon\": \"23:59\"}, {\"weekday\": \"SUN\", \"openMorning\": \"00:01\", \"closeMorning\": \"12:00\", \"openAfternoon\": \"12:00\", \"closeAfternoon\": \"23:59\"}]}, {\"parcelshop_id\": \"{{request.query.country}}10901\", \"company\": \"Autotest DPD Pickup taskas 901\", \"country\": \"{{request.query.country}}\", \"city\": \"AUTOTEST\", \"pcode\": \"10001\", \"street\": \"AUTOTEST G. 3\", \"email\": \"\", \"phone\": \"\", \"distance\": null, \"longitude\": \"25.283000\", \"latitude\": \"54.691000\", \"coordinateX\": null, \"coordinateY\": null, \"coordinateZ\": null, \"openingHours\": [{\"weekday\": \"MON\", \"openMorning\": \"00:01\", \"closeMorning\": \"12:00\", \"openAfternoon\": \"12:00\", \"closeAfternoon\": \"23:59\"}, {\"weekday\": \"TUE\", \"openMorning\": \"00:01\", \"closeMorning\": \"12:00\", \"openAfternoon\": \"12:00\", \"closeAfternoon\": \"23:59\"}, {\"weekday\": \"WED\", \"openMorning\": \"00:01\", \"closeMorning\": \"12:00\", \"openAfternoon\": \"12:00\", \"closeAfternoon\": \"23:59\"}, {\"weekday\": \"THU\", \"openMorning\": \"00:01\", \"closeMorning\": \"12:00\", \"openAfternoon\": \"12:00\", \"closeAfternoon\": \"23:59\"}, {\"weekday\": \"FRI\", \"openMorning\": \"00:01\", \"closeMorning\": \"12:00\", \"openAfternoon\": \"12:00\", \"closeAfternoon\": \"23:59\"}, {\"weekday\": \"SAT\", \"openMorning\": \"00:01\", \"closeMorning\": \"12:00\", \"openAfternoon\": \"12:00\", \"closeAfternoon\": \"23:59\"}, {\"weekday\": \"SUN\", \"openMorning\": \"00:01\", \"closeMorning\": \"12:00\", \"openAfternoon\": \"12:00\", \"closeAfternoon\": \"23:59\"}]}]}",
+    "transformers": [
+      "response-template"
+    ]
+  }
+}

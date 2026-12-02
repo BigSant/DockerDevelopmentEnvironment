@@ -1,0 +1,28 @@
+{
+  "name": "rivile: GET_N77_LIST, the gift voucher cannot pay (spent, or never sold)",
+  "priority": 1,
+  "scenarioName": "rivile",
+  "requiredScenarioState": "not-payable",
+  "request": {
+    "method": "POST",
+    "urlPath": "/client/v2",
+    "bodyPatterns": [
+      {
+        "matchesJsonPath": {
+          "expression": "$.method",
+          "equalTo": "GET_N77_LIST"
+        }
+      }
+    ]
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/xml; charset=utf-8"
+    },
+    "body": "<?xml version=\"1.0\" encoding=\"UTF-8\"?><GET_N77_LIST><N77><N77_KODAS_DC>{{regexExtract (jsonPath request.body '$.params.fil') \"n77_kodas_dc='([^']*)'\" 'parts'}}{{parts.0}}</N77_KODAS_DC><N77_NOMINALAS>25.00</N77_NOMINALAS><N77_GALIOJA>1</N77_GALIOJA><N77_GALIOJA_D>365</N77_GALIOJA_D><N77_BLOK>0</N77_BLOK><T78_GALIOJA_IKI>{{now offset='1 years' format='yyyy-MM-dd'}} 00:00:00</T78_GALIOJA_IKI><pardavimas>1</pardavimas><atsiskaitymas>0</atsiskaitymas><vidinis>0</vidinis><nurasymas>0</nurasymas></N77></GET_N77_LIST>",
+    "transformers": [
+      "response-template"
+    ]
+  }
+}

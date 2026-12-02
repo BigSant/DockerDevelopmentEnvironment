@@ -1,0 +1,20 @@
+{
+  "name": "lpexpress: no events for the barcode",
+  "priority": 1,
+  "scenarioName": "lpexpress",
+  "requiredScenarioState": "tracking-no-events",
+  "request": {
+    "method": "GET",
+    "host": {
+      "equalTo": "api-manosiuntos.post.lt"
+    },
+    "urlPathPattern": "/api/v2/tracking/[^/]+/events"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "body": "[]"
+  }
+}

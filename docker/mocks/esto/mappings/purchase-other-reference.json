@@ -1,0 +1,20 @@
+{
+  "name": "esto: purchase read back APPROVED, but for another merchant reference",
+  "priority": 1,
+  "scenarioName": "esto",
+  "requiredScenarioState": "purchase-other-reference",
+  "request": {
+    "method": "GET",
+    "urlPathPattern": "/v2/purchase/(?!payment-methods$|redirect$)[A-Za-z0-9_-]+"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "body": "{\"data\":\"{\\\"id\\\":\\\"{{{request.pathSegments.[2]}}}\\\",\\\"status\\\":\\\"APPROVED\\\",\\\"merchant_reference\\\":\\\"esto-0-0\\\"}\",\"mac\":\"AUTOTEST-NOT-CHECKED-BY-THE-SHOP\"}",
+    "transformers": [
+      "response-template"
+    ]
+  }
+}

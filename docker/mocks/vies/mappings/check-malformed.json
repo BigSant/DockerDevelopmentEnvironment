@@ -1,0 +1,17 @@
+{
+  "name": "vies: 200 with a body that is not JSON: the shop accepts the number and logs \"HTTP 200\"",
+  "priority": 1,
+  "scenarioName": "vies",
+  "requiredScenarioState": "malformed",
+  "request": {
+    "method": "POST",
+    "urlPath": "/taxation_customs/vies/rest-api/check-vat-number"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "text/html; charset=UTF-8"
+    },
+    "body": "<html><body>VIES maintenance</body></html>"
+  }
+}

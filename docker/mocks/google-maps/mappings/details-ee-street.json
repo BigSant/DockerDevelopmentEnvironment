@@ -1,0 +1,79 @@
+{
+  "name": "google-maps: place details of autotest-ee-street",
+  "priority": 5,
+  "request": {
+    "method": "GET",
+    "urlPath": "/maps/api/place/details/json",
+    "queryParameters": {
+      "key": {
+        "equalTo": "autotest-google-maps"
+      },
+      "place_id": {
+        "equalTo": "autotest-ee-street"
+      },
+      "fields": {
+        "contains": "address_components"
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json; charset=UTF-8",
+      "Access-Control-Allow-Origin": "*"
+    },
+    "jsonBody": {
+      "html_attributions": [],
+      "result": {
+        "address_components": [
+          {
+            "long_name": "5",
+            "short_name": "5",
+            "types": [
+              "street_number"
+            ]
+          },
+          {
+            "long_name": "Narva maantee",
+            "short_name": "Narva mnt",
+            "types": [
+              "route"
+            ]
+          },
+          {
+            "long_name": "Tallinn",
+            "short_name": "Tallinn",
+            "types": [
+              "locality",
+              "political"
+            ]
+          },
+          {
+            "long_name": "Harju maakond",
+            "short_name": "Harju maakond",
+            "types": [
+              "administrative_area_level_1",
+              "political"
+            ]
+          },
+          {
+            "long_name": "Eesti",
+            "short_name": "EE",
+            "types": [
+              "country",
+              "political"
+            ]
+          },
+          {
+            "long_name": "10117",
+            "short_name": "10117",
+            "types": [
+              "postal_code"
+            ]
+          }
+        ]
+      },
+      "status": "OK"
+    }
+  }
+}

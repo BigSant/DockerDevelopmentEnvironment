@@ -1,0 +1,43 @@
+{
+  "name": "inbank: product info of autotest-inbank-moki3-lt (hp_flex, 30-3000 EUR)",
+  "priority": 5,
+  "request": {
+    "method": "GET",
+    "urlPath": "/partner/v2/shops/autotest-inbank-shop/products",
+    "headers": {
+      "Authorization": {
+        "equalTo": "Bearer autotest-inbank-api-key"
+      }
+    },
+    "queryParameters": {
+      "product_code": {
+        "equalTo": "autotest-inbank-moki3-lt"
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "jsonBody": {
+      "code": "autotest-inbank-moki3-lt",
+      "name": "Moki 3 (autotest)",
+      "subtype": "hp_flex",
+      "currency": "EUR",
+      "parameters": {
+        "min_amount": 30,
+        "max_amount": 3000,
+        "period_options": [
+          12
+        ],
+        "default_period": 12,
+        "default_payment_day": 10,
+        "contract_activation_requires_partner_approval": false,
+        "down_payment_enabled": false,
+        "interest_segment_0": 0,
+        "promo_campaign_payment_period": 3
+      }
+    }
+  }
+}
