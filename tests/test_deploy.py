@@ -1139,7 +1139,8 @@ class FilesDeployTest(unittest.TestCase):
     def files(self, **settings):
         for key in ("DEPLOY_CONTEXT", "APP_UID", "APP_GID"):
             self.project.settings.pop(key, None)
-        self.project.settings.update({"DEPLOY_MODE": "files", **settings})
+        # A files target's DEPLOY_PATH is the shop's code root itself: here the live shop generic() seeds.
+        self.project.settings.update({"DEPLOY_MODE": "files", "DEPLOY_PATH": str(self.target / "app/public"), **settings})
 
     def deploy(self, **options):
         def run(args, profiles=None):
@@ -1197,7 +1198,8 @@ class FilesDeployTest(unittest.TestCase):
         fresh = self.root / "fresh-target"
         self.project.settings["DEPLOY_PATH"] = str(fresh)
         self.deploy(ref="g1")
-        self.assertEqual((fresh / "app/public/src/Kernel.php").read_text(), "<?php // g1\n")
+        self.assertEqual((fresh / "src/Kernel.php").read_text(), "<?php // g1\n", "in DEPLOY_PATH itself, its code root")
+        self.assertFalse((fresh / "app").exists(), "nothing else of setup's is made there")
 
     def test_the_files_hook_runs_on_the_target_and_its_failure_stops_the_deploy(self):
         public = self.generic()
@@ -1267,7 +1269,57 @@ class FilesDeployTest(unittest.TestCase):
         self.assertIn(b"php bin/console cache:clear --env=prod", scripts[1][1], "the after-deploy script, on the target")
         self.assertIn(b"export DEPLOY_ENV=stage", scripts[1][1])
         self.assertEqual(calls[0][0][-1], f"mkdir -p -- {code}", "the code tree is created before the copy")
-        self.assertEqual([command[-1] for command, _ in calls if command[0] == "rsync"], [f"shop@client.example:{code}/"])
+        rsyncs = [command for command, _ in calls if command[0] == "rsync"]
+        self.assertEqual([command[-1] for command in rsyncs], [f"shop@client.example:{code}/"] * 2)
+        self.assertIn("--dry-run", rsyncs[0], "a first deploy first lists what it would replace, changing nothing")
+        self.assertIn("--itemize-changes", rsyncs[0])
+        self.assertNotIn("--dry-run", rsyncs[1])
+
+    def test_a_first_deploy_to_a_code_root_with_a_shop_says_what_it_replaces_and_deletes_nothing(self):
+        """DEPLOY_PATH is the code root, which may hold a shop already (gameroom stage): the first deploy from here lists
+        the existing files it replaces (their content differs), adds the new ones and deletes nothing."""
+        public = self.generic()
+        self.files()
+        (public / "src").mkdir()
+        (public / "src/Kernel.php").write_text("<?php // the live shop's own\n")
+        (public / "robots.txt").write_text("User-agent: *\n")  # the same as the release: not replaced
+        (public / "classes").mkdir()
+        (public / "classes/Live.php").write_text("<?php // only on the target\n")
+        self.deploy(ref="g1")
+        output = self.output.getvalue()
+        self.assertIn("==> first deploy here: ", output)
+        self.assertIn("existing files differ from the release and are replaced", output)
+        self.assertIn("    src/Kernel.php\n", output)
+        self.assertIn("    .htaccess\n", output, "the server's own copy, not protected here")
+        self.assertNotIn("    robots.txt\n", output, "the same content: not replaced")
+        self.assertIn("nothing is deleted", output)
+        self.assertEqual((public / "classes/Live.php").read_text(), "<?php // only on the target\n", "what the release lacks stays")
+        self.assertEqual((public / "src/Kernel.php").read_text(), "<?php // g1\n")
+        self.output.truncate(0), self.output.seek(0)
+        self.commit("g2", {"src/Kernel.php": "<?php // g2\n"})
+        self.deploy(ref="g2")
+        self.assertNotIn("first deploy here", self.output.getvalue(), "only before the first deploy from here")
+
+    def test_a_files_targets_code_root_must_be_a_shops_own_directory(self):
+        from project_release import release_settings
+        self.files(DEPLOY_SSH="magnusic@client.example")
+        for path, problem in (("relative/path", "absolute plain path"), ("/", "system or shared directory"),
+                              ("/var/www", "system or shared directory"), ("/home", "system or shared directory"),
+                              ("/home/someone", "home directory itself"), ("/srv/../etc", "absolute plain path"),
+                              ("/srv/shop; rm -rf /", "absolute plain path")):
+            self.project.settings["DEPLOY_PATH"] = path
+            with self.subTest(path=path), self.assertRaisesRegex(ValueError, problem):
+                release_settings(self.project)
+        for path in ("/home/magnusic/domains/presta8.example/public_html/gameroom", "/var/www/shop", "/srv/shop/"):
+            self.project.settings["DEPLOY_PATH"] = path
+            with self.subTest(path=path):
+                self.assertEqual(release_settings(self.project), (None, path.rstrip("/")))
+        self.project.settings.update({"DEPLOY_SSH": "", "DEPLOY_PATH": str(self.root)})
+        with self.assertRaisesRegex(ValueError, "this build root, holds it"):
+            release_settings(self.project)
+        self.project.settings["DEPLOY_PATH"] = str(self.root / "app/public")
+        with self.assertRaisesRegex(ValueError, "environment repository"):
+            release_settings(self.project)
 
     def test_release_isolation_needs_a_docker_target(self):
         from release_sandbox import refusal

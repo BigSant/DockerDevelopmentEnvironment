@@ -388,7 +388,8 @@ BACKUP_FILE_PATHS="modules/*/translations/ themes/*/lang/ config/local.php"
 make files-backup ENV=prod [file=/kelias/files.tar.gz]
 ```
 
-- rsync nukopijuoja tik šiuos kelius iš `DEPLOY_SSH:DEPLOY_PATH/app/<env>/public` (ar vietinio katalogo) į veidrodį
+- rsync nukopijuoja tik šiuos kelius iš kodo šaknies (`DEPLOY_SSH:DEPLOY_PATH/app/<env>/public`, taikinyje tik failams –
+  `DEPLOY_PATH`; ar vietinio katalogo) į veidrodį
   `.generated/backups/.files-<env>/` (kitą kartą siunčiama tik tai, kas pasikeitė; ištrintas taikinyje failas dingsta ir
   veidrodyje), tada į `.generated/backups/files-<env>-<UTC laikas>Z.tar.gz` (0600; vardai nuo kodo šaknies, pvz.
   `modules/shop/translations/lt.php`). Archyvas rašomas į laikiną failą ir pervadinamas tik baigus.
@@ -516,8 +517,24 @@ DEPLOY_PATH=/var/www/shop
 ```
 
 `DEPLOY_CONTEXT`, `APP_UID` ir `APP_GID` nerašomi (`DEPLOY_CONTEXT` kartu su `files` atmetamas): failai priklauso SSH
-vartotojui. `files:local` neturi `DEPLOY_SSH`. Kodas atsiduria ten pat, kur Docker taikinyje – `DEPLOY_PATH/app/<env>/public`
-(pirmas deploy'us katalogą sukuria), todėl serverio web serveris turi rodyti į jį.
+vartotojui. `files:local` neturi `DEPLOY_SSH`.
+
+**`DEPLOY_PATH` – pati parduotuvės kodo šaknis** (katalogas, į kurį rodo serverio web serveris, pvz.
+`…/public_html/shop`): kodas keliauja tiesiai į jį, setup ten nekuria jokių `app/<env>/public` ar kitų katalogų (deploy
+istorija ir manifestai lieka build kataloge). Pirmas deploy'us katalogą sukuria, jei jo nėra. Atmetamas pavojingas
+`DEPLOY_PATH`: santykinis ar su `..`, `/`, sisteminiai ir bendri katalogai (`/home`, `/var/www`, `/srv`, …), namų katalogas
+pats (`/home/<vartotojas>`), `files:local` – build katalogas, jį talpinantis katalogas ar aplinkos repozitorija.
+
+**Kas jau yra taikinyje.** rsync be `--delete`: failai, kurių release'e nėra, lieka, o šalinama tik pagal ankstesnio setup
+release'o manifestą – pirmas deploy'us nieko netrina. Prieš pirmą deploy'ų į netuščią kodo šaknį išvardijama, kuriuos
+esamus failus (turinys skiriasi) release'as pakeis ir kiek pridės. Viską, ką taikinys turi ne Git'e ir ko deploy'us
+neturi perrašyti (`.env`, `.user.ini`, `img/`, `upload/`, sitemap'ai, modulių `uploads`, PrestaShop'o `app/config/parameters.php`,
+admin katalogas, jei jis ne Git'e …), aprašyk `DEPLOY_PROTECTED_PATHS` (PrestaShop profilio rašomi keliai saugomi visada).
+
+**Iš ankstesnio setup (iki 7.0.0).** Taikinyje tik failams kodas buvo `DEPLOY_PATH/app/<env>/public`. Jau deploy'intą
+taikinį perregistruok, kad `DEPLOY_PATH` rodytų į tą kodo katalogą (setup-server: `bin/add-project --target
+<env>=files:ssh://VARTOTOJAS@SERVERIS/<senas DEPLOY_PATH>/app/<env>/public`); failų perkelti nereikia, istorija ir manifestai
+lieka galioti.
 
 **Kas lieka kaip visada:** release'o kūrimas (`git archive`, Composer, build scriptai), rsync su saugomais keliais ir
 `DEPLOY_PROTECTED_PATHS`, failų šalinimas pagal manifestus, deploy istorija, `rollback=1`, `make deploy-health` (visada
