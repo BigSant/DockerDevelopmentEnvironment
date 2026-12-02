@@ -1,0 +1,14 @@
+# ENV=test with the outside-service simulator but without setup's e2e runner overlay (docker/playwright/autotest.yml,
+# which has the same networks): the stack has no way out either, or a stub could be bypassed by the real host. The
+# project network becomes internal; only nginx-proxy also joins an edge network for the published ports.
+networks:
+  network_app:
+    internal: true
+  autotest_edge:
+    driver: bridge
+    name: ${PROJECT_NAME}-${ENV}-edge
+
+services:
+  nginx-proxy:
+    networks:
+      autotest_edge: {}

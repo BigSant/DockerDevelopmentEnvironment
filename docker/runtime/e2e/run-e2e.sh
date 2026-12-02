@@ -79,7 +79,9 @@ fi
 
 [ "$SESSION" = 1 ] || [ "$EXTERNAL" = 1 ] || [ -f "$ENV_FILE" ] || die "$ENV_FILE missing - run make autotest-prepare on the host after make test-prepare" 2
 [ -f "$TESTS/framework/playwright.config.ts" ] || die "$TESTS/framework is empty - git submodule update --init tests/playwright/framework" 2
-[ -f "$TESTS/$SHOP/$SHOP.ts" ] || die "no shop config $TESTS/$SHOP/$SHOP.ts" 2
+# The project's shop overlay: tests/playwright/shop.ts (the env repo holds one shop's tests); before that layout,
+# tests/playwright/<shop>/<shop>.ts, still read when shop.ts is absent.
+[ -f "$TESTS/shop.ts" ] || [ -f "$TESTS/$SHOP/$SHOP.ts" ] || die "no shop config: $TESTS/shop.ts (or the older $TESTS/$SHOP/$SHOP.ts)" 2
 
 # Workers (Server OPS session and stage/live run only): Server OPS decides per run (AUTOTEST_WORKERS, 1..8,
 # 2026-11-30 contract); without it the project's AUTOTEST_WORKERS_DEFAULT (env/common.env via setup's autotest overlay),
@@ -183,9 +185,14 @@ if [ "$EXTERNAL" = 1 ]; then
   unset SHOP_CONFIG_DIR
 else
   export AUTOTEST_TARGET=test
-  # The project's own shop config (boPath, isolatedSentinels, isolatedModules). The framework's shop
-  # specs run from the framework itself (tests/shops/<shop>/) - there are no project copies.
-  export SHOP_CONFIG_DIR="$WORK/$SHOP"
+  # The project's own shop config (boPath, isolatedSentinels, isolatedModules): the framework reads
+  # <SHOP_CONFIG_DIR>/shop.ts, so SHOP_CONFIG_DIR is the work copy of tests/playwright; the older layout
+  # (tests/playwright/<shop>/<shop>.ts, no shop.ts) keeps its folder, where the framework finds <shop>.ts.
+  if [ -f "$WORK/shop.ts" ]; then
+    export SHOP_CONFIG_DIR="$WORK"
+  else
+    export SHOP_CONFIG_DIR="$WORK/$SHOP"
+  fi
 fi
 # The framework's run lock is pid-based and every `docker compose run` is a fresh pid namespace, so it
 # stays container-local; step 0 is what keeps two runs of this project apart.
@@ -197,6 +204,14 @@ unset AUTOTEST_READ_ONLY PW_READ_ONLY_TARGET AUTOTEST_TARGET_GRANT PROJECT_TEST_
   PLAYWRIGHT_DISABLE_FORCED_CHROMIUM_PROXIED_LOOPBACK PW_TEST_CONNECT_WS_ENDPOINT PW_TEST_CONNECT_HEADERS \
   PW_TEST_CONNECT_EXPOSE_NETWORK PW_TEST_REUSE_CONTEXT PW_CHROMIUM_ATTACH_TO_OTHER AUTOTEST_UNIT_RUNNER \
   AUTOTEST_ISOLATION AUTOTEST_HOST_ATTESTATION AUTOTEST_RUN_ID PROJECT_TEST_DIR
+# The project's own specs (tests/playwright/specs/**/*.spec.ts; they import the framework's fixtures from ../framework):
+# ENV=test only, from the same read-only work copy. The framework runs them as its `project` Playwright project
+# (playwright.config.ts PROJECT_TEST_DIR, explicit here; the framework would also find <SHOP_CONFIG_DIR>/specs) and skips
+# its own tests/shops/<shop>/ copies, so nothing runs twice; setup's grep/files selection applies to them as to every
+# spec. No project spec => the framework's suite as before.
+if [ "$EXTERNAL" = 0 ] && [ -n "$(find "$WORK/specs" -type f \( -name '*.spec.ts' -o -name '*.spec.js' -o -name '*.spec.mjs' \) -print 2>/dev/null | head -n 1)" ]; then
+  export PROJECT_TEST_DIR="$WORK/specs"
+fi
 if [ "$EXTERNAL" = 1 ]; then :
 elif [ "$SESSION" = 1 ]; then
   # The framework's SAFE in a session: setup-server's isolation, plus its OWN egress probe (helpers/

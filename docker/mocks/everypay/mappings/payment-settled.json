@@ -1,0 +1,27 @@
+{
+  "name": "everypay: payment state settled",
+  "priority": 5,
+  "request": {
+    "method": "GET",
+    "urlPathPattern": "/api/v3/payments/[A-Za-z0-9]+",
+    "queryParameters": {
+      "api_username": {
+        "equalTo": "autotest-everypay"
+      }
+    },
+    "basicAuthCredentials": {
+      "username": "autotest-everypay",
+      "password": "autotest-everypay-secret"
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "body": "{\"payment_reference\":\"{{request.pathSegments.[3]}}\",\"payment_state\":\"settled\",\"account_name\":\"autotest-account\"}",
+    "transformers": [
+      "response-template"
+    ]
+  }
+}

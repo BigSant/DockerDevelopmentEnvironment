@@ -1,0 +1,18 @@
+{
+  "name": "everypay: hosted payform, a link back to the shop's customer_url",
+  "priority": 5,
+  "request": {
+    "method": "GET",
+    "urlPath": "/lp/autotest"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "text/html; charset=utf-8"
+    },
+    "body": "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>EveryPay payform (autotest mock)</title></head><body><main id=\"mock-everypay-payform\" data-payment-reference=\"{{request.query.payment_reference}}\" data-order-reference=\"{{request.query.order_reference}}\"><h1>EveryPay payform (autotest mock)</h1><a id=\"mock-everypay-return\" href=\"{{request.query.return}}{{#if (contains (join request.query.return '') '?')}}&{{else}}?{{/if}}order_reference={{urlEncode request.query.order_reference}}&payment_reference={{request.query.payment_reference}}\">Return to the shop</a></main></body></html>",
+    "transformers": [
+      "response-template"
+    ]
+  }
+}

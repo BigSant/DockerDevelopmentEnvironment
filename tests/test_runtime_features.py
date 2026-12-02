@@ -186,7 +186,10 @@ define('_DB_PREFIX_', 'custom_');
         (app/'config/playwright').mkdir(parents=True)
         (app/'config/playwright/playwright.config.cjs').write_text('module.exports = {};\n')
         own_runner=Project(app,'test').model()
-        self.assertFalse(own_runner['networks']['network_app'].get('internal'), 'a project runner: the network as before')
+        self.assertTrue(own_runner['networks']['network_app'].get('internal'), 'a project runner: the simulator still allows no way out')
+        with (app/'env/test.env').open('a') as file: file.write('MOCKS=off\n')
+        no_mock=Project(app,'test').model()
+        self.assertFalse(no_mock['networks']['network_app'].get('internal'), 'a project runner without the simulator: the network as before')
 
     def session_project(self, services='playwright metrics cron'):
         """A project with metrics and cron as setup-server's test session renders it (TEST_SESSION=on)."""

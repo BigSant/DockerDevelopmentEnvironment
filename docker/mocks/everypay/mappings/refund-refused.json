@@ -1,0 +1,22 @@
+{
+  "name": "everypay: refund refused by the gateway",
+  "priority": 1,
+  "scenarioName": "everypay",
+  "requiredScenarioState": "refund-refused",
+  "request": {
+    "method": "POST",
+    "urlPath": "/api/v3/payments/refund"
+  },
+  "response": {
+    "status": 422,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "jsonBody": {
+      "error": {
+        "code": 4024,
+        "message": "autotest: refund refused by the gateway"
+      }
+    }
+  }
+}

@@ -61,10 +61,27 @@ async function main(dirs) {
         WHERE x.id_gdpr_approval = ga.id_gdpr_approval AND x.id_customer = ${Number(fo[0].id_customer)})`);
     if (Number(missing) !== 0) throw new Error(`the FO test customer lacks ${missing} mandatory gdpr approval(s) - the shop would send it to module/gdpr/privacy (025-e2e-session-accounts.sql)`);
     const addrs = (await dns.promises.lookup(host, { all: true })).map((a) => a.address);
+    // The outside-service simulator (setup's mock service, unless MOCKS=off): its address on the session network,
+    // and every mocked host must resolve to exactly that address (a network alias of the mock container, nothing else).
+    const mockHosts = String(process.env.AUTOTEST_MOCK_HOSTS || '').split(',').filter(Boolean);
+    let mockAddrs = [];
+    if (mockHosts.length) {
+      const lookupAll = async (name) => [...new Set((await dns.promises.lookup(name, { all: true })).map((a) => a.address))].sort();
+      const adminHost = String(process.env.AUTOTEST_MOCK_ADMIN || '').replace(/^https?:\/\//, '').split(/[:/]/)[0];
+      if (!/^[a-z0-9-]+$/.test(adminHost)) throw new Error(`AUTOTEST_MOCK_ADMIN "${process.env.AUTOTEST_MOCK_ADMIN || ''}" does not name the mock service`);
+      mockAddrs = await lookupAll(adminHost);
+      const isPrivate = (a) => /^(10\.|172\.(1[6-9]|2[0-9]|3[01])\.|192\.168\.)/.test(a);
+      if (!mockAddrs.length || !mockAddrs.every(isPrivate)) throw new Error(`the mock service resolves to ${JSON.stringify(mockAddrs)}, not a private address of the session network`);
+      for (const name of mockHosts) {
+        const got = await lookupAll(name);
+        if (got.join(',') !== mockAddrs.join(',')) throw new Error(`mocked host ${name} resolves to ${JSON.stringify(got)}, not the mock container ${JSON.stringify(mockAddrs)}`);
+      }
+    }
     const out = {
       AUTOTEST_DB_HOST: 'database', AUTOTEST_DB_NAME: db, AUTOTEST_DB_USER: 'autotest_gate', AUTOTEST_DB_PASSWORD: '', AUTOTEST_DB_PREFIX: 'ps_',
       BO_USER: boEmail, BO_PASSWORD: DEV_PASSWORD, FO_USER: foEmail, FO_PASSWORD: DEV_PASSWORD,
       AUTOTEST_TIE_MARKER: marker, AUTOTEST_WEB_ADDRESSES: [...new Set(addrs)].join(','),
+      ...(mockAddrs.length ? { AUTOTEST_MOCK_ADDRESSES: mockAddrs.join(',') } : {}),
     };
     process.stdout.write(Object.entries(out).map(([k, v]) => `${k}=${v}`).join('\n') + '\n');
   } finally {

@@ -713,7 +713,7 @@ make -s deploy-status ENV=prod attempt=ID fetch=1       # pirma git fetch (ar de
 
 ```bash
 make -s -f "$SETUP_DIRECTORY/docker/project.mk" setup-capabilities
-# deploy-attempt-v1 deploy-health-v1 deploy-status-v1 release-build-network-v1 … deploy-scripts-v2 rollback-pipeline-v1 script-migrations-v1 autotest-v1
+# deploy-attempt-v1 deploy-health-v1 deploy-status-v1 release-build-network-v1 … deploy-scripts-v2 rollback-pipeline-v1 script-migrations-v1 autotest-v1 mock-v1
 make -s -f "$SETUP_DIRECTORY/docker/project.mk" setup-capabilities PROJECT_DOCKER_DIRECTORY="$ROOT/app" ENV=stage
 # deploy-attempt-v1 deploy-health-v1 deploy-status-v1 release-build-network-v1 release-hardened-v1
 ```
