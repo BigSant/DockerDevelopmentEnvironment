@@ -11,7 +11,9 @@ Every merge to `master` is released by itself once its CI passed (`.github/workf
 `## Unreleased (minor)` something new with nothing to change in projects, `## Unreleased (major)` projects must
 change (say how). An empty section still releases a patch.
 
-## Unreleased (major)
+## Unreleased
+
+## 6.0.0
 
 **Projects must change before taking this version:** a deploy no longer clears the application cache, reloads
 php-fpm (OPcache), upgrades PrestaShop modules or raises CSS/JS versions. Add your own scripts first, or new code may not
