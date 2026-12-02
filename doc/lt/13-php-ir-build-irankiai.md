@@ -63,9 +63,9 @@ PrestaShop parduotuvės `vendor/` gali atsirasti dviem būdais (žr. [aplikacijo
 - `PS_RELEASE=on` ir `PS_RELEASE_PATHS=vendor` – nukopijuojamas iš oficialaus release;
 - projekto `config/composer/composer.json` ir `composer.lock` – `make setup` juos nukopijuoja į parduotuvę ir paleidžia `composer install`.
 
-Deploy'aus metu build serveris vykdo `composer install --no-dev` release image'e, o asset'us (pvz. `npm ci && npm run build`) gali surinkti projekto `config/deploy/build.sh`. Jis veikia build kompiuterio naudotojo vardu (release'o kopija yra jo; failų savininką taikinyje lemia deploy'aus paskyra) be namų katalogo, todėl `HOME` ir Composer podėlis yra `/tmp`.
+Deploy'aus metu build serveris vykdo `composer install --no-dev` release image'e, o asset'us (pvz. `npm ci && npm run build`) gali surinkti projekto build scriptai `config/deploy/build/common/*.sh` ir `config/deploy/build/<ENV>/*.sh` (numeruoti, vykdomi po vieną su `sh -e`, žr. [deploy scriptai](09-aplinkos.md#deploy-scriptai-configdeploy); senas vienas `config/deploy/build.sh` vis dar veikia ir vykdomas pirmas). Jie veikia build kompiuterio naudotojo vardu (release'o kopija yra jo; failų savininką taikinyje lemia deploy'aus paskyra) be namų katalogo, todėl `HOME` ir Composer podėlis yra `/tmp`.
 
-`build.sh` gauna ir katalogą, kuris išlieka tarp release'ų: `SETUP_BUILD_CACHE` (`/setup-build-cache`, build kompiuteryje `.generated/build-cache/` aplinkos repozitorijoje). Jame laikomas npm podėlis (`npm ci` atsisiunčia tik tai, ko dar neturi), o projektas gali ten laikyti savo build'ų rezultatus ir build'ą praleisti, kai šaltiniai nepasikeitė, pvz.:
+Build scriptai gauna `DEPLOY_ENV`, `DEPLOY_COMMIT` ir katalogą, kuris išlieka tarp release'ų: `SETUP_BUILD_CACHE` (`/setup-build-cache`, build kompiuteryje `.generated/build-cache/` aplinkos repozitorijoje). Jame laikomas npm podėlis (`npm ci` atsisiunčia tik tai, ko dar neturi), o projektas gali ten laikyti savo build'ų rezultatus ir build'ą praleisti, kai šaltiniai nepasikeitė, pvz.:
 
 ```sh
 key=$( (cd themes/mytheme/_dev && find . -path ./node_modules -prune -o -type f -print | LC_ALL=C sort \
@@ -81,9 +81,9 @@ Release'o kopija į serverį nusiunčiama tokia, kokia yra, todėl `node_modules
 
 ## Asset'ų build'as local ir test aplinkose
 
-Tas pats `config/deploy/build.sh` veikia ir `ENV=local`, ir `ENV=test`, todėl parduotuvės repozitorija gali nebesekti
+Tie patys build scriptai veikia ir `ENV=local`, ir `ENV=test` (`common/`, tada `local/` ar `test/`), todėl parduotuvės repozitorija gali nebesekti
 build'o rezultato (`themes/*/assets/js|css`, `modules/*/views/js|css/front`, žr.
-[parduotuvės .gitignore](06-aplikacija.md#parduotuvės-gitignore), 2 grupė). Projektui be `build.sh` niekas nesikeičia.
+[parduotuvės .gitignore](06-aplikacija.md#parduotuvės-gitignore), 2 grupė). Projektui be build scriptų niekas nesikeičia.
 
 | Kada | Kur | Podėlis (`SETUP_BUILD_CACHE`) |
 | --- | --- | --- |
@@ -101,8 +101,8 @@ ištrina, kaip deploy'uje).
 PHP image'as turi būti sukurtas (`make build`, testui – `make build ENV=test`).
 
 **Automatiškai ar ne: `APP_BUILD`.** Numatyta `auto`: `make setup`, `make app-prepare` ir `make test-prepare` paleidžia
-`build.sh`, kai jis yra. Taip švarus clone'as su `make setup` iškart turi CSS/JS, o projektas, kuris `build.sh`
-neturi, nepaliečiamas. `APP_BUILD=off` (pvz. `env/local.env`) – šios komandos `build.sh` nevykdo; `make app-build`
+build scriptus, kai jų yra. Taip švarus clone'as su `make setup` iškart turi CSS/JS, o projektas be build scriptų
+nepaliečiamas. `APP_BUILD=off` (pvz. `env/local.env`) – šios komandos build scriptų nevykdo; `make app-build`
 vykdo visada.
 
 Jei build'as pakeitė failą, kurį parduotuvės repozitorija dar seka, `make setup` tai parašo (`changed N file(s) the
@@ -116,7 +116,7 @@ make npm dir=themes/mytheme/_dev cmd='run watch' # stebi pakeitimus
 make app-build                                   # surenka viską taip, kaip deploy'us (podėlis atnaujinamas)
 ```
 
-`make app-build` (ir `make setup`) paleidžia `build.sh`, kuris pavyzdyje po build'o ištrina `node_modules`: po jo
+`make app-build` (ir `make setup`) paleidžia build scriptus, kurie pavyzdyje po build'o ištrina `node_modules`: po jo
 `watch` reikia vėl `cmd=ci`. Deploy'us iš to paties kompiuterio naudoja tą patį podėlį, todėl tų pačių šaltinių
 rezultato iš naujo nesurenka.
 
@@ -128,18 +128,18 @@ test-prepare` kopijoje surenka iš naujo.
 Setup-server testų sesijos kodas ateina iš šakos, kuria nepasitikima: jis vykdomas tik izoliuotuose konteineriuose be
 tinklo. Todėl `make test-prepare` build'ą daro dviem žingsniais:
 
-1. **Paketai.** Kiekvienam katalogui, kurį `build.sh` įvardina tekstu (pvz. `themes/mytheme/_dev`) ir kuriame yra
+1. **Paketai.** Kiekvienam katalogui, kurį build scriptai įvardina tekstu (pvz. `themes/mytheme/_dev`) ir kuriame yra
    `package.json` su `package-lock.json`, setup nukopijuoja tik šiuos du failus (be `.npmrc`) ir paleidžia
    `npm ci --ignore-scripts` su registru `https://registry.npmjs.org/`. Joks paketo ar parduotuvės kodas čia nevykdomas.
    `package-lock.json`, kuriame yra paketas ne iš šio registro (git, failų keliai, kitas serveris, workspace),
    atmetamas su klaida. Paketai patenka į `.generated/test/build-npm/`; tie patys failai antrą kartą nesisiunčiami.
-2. **Build'as.** `build.sh` konteineryje be tinklo (`--network none`), apribotame kaip sesijos php-fpm (be capabilities,
+2. **Build'as.** Build scriptai konteineryje be tinklo (`--network none`), apribotame kaip sesijos php-fpm (be capabilities,
    `no-new-privileges`, tik skaitomas root, php-fpm atmintis ir CPU, procesų riba, sesijos žymė ir cgroup), npm –
    `offline` iš to podėlio, kuris prijungtas tik skaitymui.
 
 Ribos:
 
-- Katalogus su `package-lock.json` setup randa tik pagal `build.sh` tekstą: ciklas per `modules/*/_dev` jų neįvardina.
+- Katalogus su `package-lock.json` setup randa tik pagal build scriptų tekstą: ciklas per `modules/*/_dev` jų neįvardina.
   Tada rašyk kelius skripte aiškiai.
 - Priklausomybė, kurios diegimo skriptas siunčiasi failus iš interneto (pvz. senas `node-sass`), be tinklo nepavyks.
 - Build'as turi tik php-fpm atmintį (`PHP_MEMORY`); dideliam Webpack build'ui jos gali prireikti daugiau.

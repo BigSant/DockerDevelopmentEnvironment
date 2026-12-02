@@ -119,6 +119,33 @@ class BuildTest(unittest.TestCase):
         self.assertTrue(cache.is_dir(), 'made by setup, so Docker never makes it as root')
         self.assertNotIn('--cap-drop', arguments, 'a developer\'s own tree: the deploy\'s plain container')
 
+    def test_the_build_directory_scripts_run_one_by_one_with_sh_e_for_this_environment(self):
+        for name in ('build/common/010-theme.sh', 'build/common/020-modules.sh', 'build/local/030-dev.sh',
+                     'build/stage/010-stage.sh'):
+            (self.app / 'config/deploy' / name).parent.mkdir(parents=True, exist_ok=True)
+            (self.app / 'config/deploy' / name).write_text('true\n')
+        docker = Docker()
+        with patch.object(project_build, 'docker', docker):
+            result, output = self.run_quiet(prepare_build, Project(self.app))
+        self.assertTrue(result)
+        mounted = [[volume.split(':')[0] for volume in Docker.values(arguments, '-v') if volume.endswith(':ro')][0]
+                   for arguments in docker.calls]
+        self.assertEqual([Path(path).relative_to(self.app / 'config/deploy').as_posix() for path in mounted],
+                         ['build/common/010-theme.sh', 'build/common/020-modules.sh', 'build/local/030-dev.sh'])
+        self.assertTrue(all(arguments[-2:] == ['-e', project_build.SCRIPT] for arguments in docker.calls))
+        self.assertIn('DEPLOY_ENV=local', Docker.values(docker.calls[0], '-e'))
+        self.assertIn('==> build/local/030-dev.sh', output)
+
+        def fail(arguments):
+            if any(volume.startswith(str(self.app / 'config/deploy/build/common/020')) for volume in Docker.values(arguments, '-v')):
+                raise subprocess.CalledProcessError(4, arguments)
+
+        docker = Docker(fail)
+        with patch.object(project_build, 'docker', docker), \
+                self.assertRaisesRegex(ValueError, r'build/common/020-modules.sh failed \(exit 4\); the build stopped'):
+            self.run_quiet(prepare_build, Project(self.app))
+        self.assertEqual(len(docker.calls), 2)
+
     def test_app_prepare_runs_the_build_after_the_profile_step_for_every_profile(self):
         from project_application import prepare_application
         self.hook()

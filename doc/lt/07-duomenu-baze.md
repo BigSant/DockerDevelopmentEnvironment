@@ -233,6 +233,7 @@ make db-rollback                  # atšaukia paskutinę pritaikytą migraciją
 make db-rollback steps=3          # paskutines tris, nuo naujausios
 make db-rollback to=20261013120000-schema.sql   # viską, kas pritaikyta po jos (ji lieka)
 make db-rollback dry=1            # tik parodo SQL
+make db-rollback ENV=prod deployed=a1b2c3d   # tas, kurias pritaikė deploy'ai po šio commit'o deploy'aus
 ```
 
 Vykdoma rollback dalis, o migracija išbraukiama iš `setup_migrations`, todėl kitas `make db-migrate` ją pritaikys vėl. Prieš keičiant ką nors patikrinamos visos atšaukiamos migracijos: jei kuri neturi `-- Rollback:` dalies, joje liko `TODO` arba jos failo nebėra, niekas nevykdoma. Senos migracijos be rollback dalies atšaukiamos tik ją papildžius (tai pritaikytos migracijos nekeičia) arba iš kopijos. Duomenis grąžina tik kopija: `make db-backup` prieš rizikingą pakeitimą.

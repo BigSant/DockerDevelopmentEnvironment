@@ -16,6 +16,10 @@ _Avoid_: import (when a data set or fixtures are meant), restore
 One deploy as its caller (AI OS) names it with `DEPLOY_ATTEMPT`: refused when the environment knows the id already, recorded in the history entries it causes, and described stage by stage in its attempt file for `make deploy-status`.
 _Avoid_: deploy run (the CI job), request (the caller's dispatch)
 
+**Deploy script**:
+A project's shell script that a deploy runs at a fixed phase (`config/deploy/build|after-rsync|after-deploy/<common or ENV>/NNN-name.sh`, in name order, every deploy) or only when named (`config/deploy/scripts/<name>.sh`); it must be safe to run again.
+_Avoid_: hook (the single `build.sh` / `after-rsync.sh` of earlier setups), migration (runs once, recorded)
+
 **Deploy target**:
 Where a release's files go: this machine, or a server reached over ssh (`DEPLOY_SSH`); the containers' Docker daemon is a separate setting (`DEPLOY_CONTEXT`). A files target (`DEPLOY_MODE=files`) takes the code files only: no container runs there and setup manages no database there.
 _Avoid_: remote (the git origin), server (when this machine is meant), Docker context
