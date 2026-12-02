@@ -618,6 +618,9 @@ name into the local code tree (links, `..` and paths outside it are skipped; not
 Docker takes the code only. `make release` still builds the images here (the release build runs in the release PHP
 image) and `make deploy` builds and copies the release exactly as above (protected paths, protected release files,
 manifests, removals, history, rollback; the code tree is created first, `mkdir -p`, as no deploy-images prepares it).
+Its code tree is `DEPLOY_PATH` itself, the shop's code root (`code_path`; `release_settings` refuses an unsafe one via
+`files_code_root`), nothing else of setup's is put there; a first deploy lists what it replaces (`Target.changes`, an
+rsync dry run) and deletes nothing.
 It skips everything that needs a container or the database there: `check_project_root`, the backup (refused before
 anything changes), `sync_environment`, the php-fpm hook, setup and translation migrations, the
 schema report, `publish_release_info` and the traffic-classes check. `finish_files_deploy` runs

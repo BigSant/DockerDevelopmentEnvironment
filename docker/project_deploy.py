@@ -473,7 +473,10 @@ def prune_releases(project, keep):
 
 
 def code_path(project, deploy_path):
-    """The shop code's directory on the Deploy target."""
+    """The shop code's directory on the Deploy target: a files target's DEPLOY_PATH itself (its code root: nothing else
+    of setup's is put there); a Docker target's project root holds it where this build root does (app/<env>/public)."""
+    if files_only(project.settings):
+        return deploy_path
     return f'{deploy_path}/{project.web_directory.relative_to(project.root).as_posix()}'
 
 
@@ -746,7 +749,7 @@ def locked_deploy(project, ref, backup, rollback, attempt, to=None, variables=No
             raise ValueError('Name the shop release to deploy: make deploy ENV=... ref=TAG')
         release, commit = build_code(project, ref)
     path = code_path(project, deploy_path)
-    relative_code = path[len(f'{deploy_path}/'):]
+    relative_code = path[len(f'{deploy_path}/'):] if path != deploy_path else ''
     # Release isolation: the copy, the protected directories, the module listing and the removals in the sandbox.
     target = Sandbox(project, release, (deploy_path, relative_code)) if isolated else deploy_target(project)
     if isolated:
@@ -789,8 +792,11 @@ def locked_deploy(project, ref, backup, rollback, attempt, to=None, variables=No
     if files:
         # No make deploy-images prepares the directories there: the first deploy creates the code tree's parents.
         target.mkdir([path])
+    options = code_rsync_options(excludes + [f'/modules/{name}/' for name in protected])
+    if files and not entries:
+        first_files_deploy_report(target, release, path, options)
     print(f'==> rsync {release} -> {target.label}{path}', flush=True)
-    target.push(f'{release}/', f'{path}/', *code_rsync_options(excludes + [f'/modules/{name}/' for name in protected]))
+    target.push(f'{release}/', f'{path}/', *options)
     # The target holds this code now: recorded at once, as failed until the deploy completes (a killed deploy stays
     # "incomplete", a failed step leaves its name), so the next deploy removes files against it, a rollback never
     # returns to it, and the code counts as reached.
@@ -833,6 +839,29 @@ def locked_deploy(project, ref, backup, rollback, attempt, to=None, variables=No
         if stage[0] != 'completed':
             replace_last(project, {**entry, 'failed': stage[0], **pending})
         raise
+
+
+def first_files_deploy_report(target, release, path, options):
+    """A files target's first deploy from here: its code root may hold a shop already (copied by hand, another tool).
+    Before the copy, what it replaces is said (an existing file whose content differs from the release's); nothing is
+    deleted on a first deploy (no --delete, removals only against an earlier release's manifest) and what the
+    target has outside the release stays, protected paths included."""
+    lines = target.changes(f'{release}/', f'{path}/', *options) if hasattr(target, 'changes') else None
+    if lines is None:
+        print('==> first deploy here: what it replaces could not be listed (rsync --dry-run failed); nothing is deleted')
+        return
+    replaced = [line.split(' ', 1)[1] for line in lines if line.startswith('>f') and not line.startswith('>f+++')
+                and ' ' in line]
+    added = sum(1 for line in lines if line.startswith('>f+++'))
+    if not replaced:
+        print(f'==> first deploy here: {added} files added; no existing file is replaced, nothing is deleted', flush=True)
+        return
+    print(f'==> first deploy here: {len(replaced)} existing files differ from the release and are replaced, {added} '
+          'added; nothing is deleted (files the release does not have stay):', flush=True)
+    for name in replaced[:50]:
+        print(f'    {name}')
+    if len(replaced) > 50:
+        print(f'    … and {len(replaced) - 50} more')
 
 
 def finish_deploy(project, entries, commit, ref, rollback, deploy_path, entry, events, stage, ready=lambda: None,
