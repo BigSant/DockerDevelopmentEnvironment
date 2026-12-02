@@ -1,38 +1,21 @@
-# Example GitHub Actions workflow for a project's environment repository: copy it to
-# .github/workflows/deploy.yml (create-project --ci github writes it). setup does the work: make
-# pipeline-deploy in the build root (setup/doc/lt/09-aplinkos.md, "GitHub Actions"); keep only the
-# inputs and the job here.
-#
-# Deploys are started by hand: Actions -> Deploy -> Run workflow, with the environment and the inputs
-# (the file must be on the default branch for the button to appear). The job runs on the self-hosted
-# runner of the build server (the labels below); environment: makes GitHub record the deployment and
-# gives the job that environment's secrets and variables. The build root holds this repository in app/
-# and setup beside it: the repository variable BUILD_ROOT, else setup-server's layout
-# $SETUP_SERVER_ROOT/projects/<repository name in lower case> (the runner sets SETUP_SERVER_ROOT).
-# Secrets are environment secrets of staging / production (DEPLOY_PLAIN_VARIABLES: environment
-# variables); make deploy-variables ENV=prod lists and checks them. GitHub does not export them: the
-# step passes the JSON of every secret and variable the job can read, and make pipeline-deploy expands
-# the names its own environment lacks (never printing a value; the runner masks each secret also in
-# its JSON-escaped form).
-# A server without Docker (setup-server: bin/add-project --target files:ssh://USER@HOST/PATH) gets the code only:
-# images then only builds the release images here, backup and cron are skipped with a note.
 name: Deploy
-run-name: Deploy to ${{ inputs.environment }} ${{ inputs.rollback == 'yes' && '(rollback)' || inputs.ref }}
+run-name: ${{ inputs.operation == 'rollback' && 'Roll back' || 'Deploy to' }} ${{ inputs.environment }} ${{ inputs.ref }}
 
 on:
   workflow_dispatch:
     inputs:
       environment:
-        # An extra environment (STAGE_ENVIRONMENTS="demo" in env/common.env, env/demo.env.example) is a GitHub
-        # environment of its own name: add it to the options, e.g. [staging, production, demo].
         description: GitHub environment (staging = ENV=stage, production = ENV=prod, another = that ENV)
         type: choice
         options: [staging, production]
         default: staging
+      operation:
+        description: Deploy, or roll back to a deployed commit (its later migrations are undone)
+        type: choice
+        options: ["deploy", "rollback"]
+        default: "deploy"
       ref:
-        # One repository: empty = the commit this workflow runs on. Separate code repository in app/public
-        # (PrestaShop): the code tag or commit, required unless rollback is yes.
-        description: Tag or commit to deploy (ignored with rollback)
+        description: Tag or commit to deploy (empty = the latest commit of the deploy branch) or to roll back to (empty = the deploy before the last)
         type: string
         default: ""
       images:
@@ -41,50 +24,53 @@ on:
         options: ["auto", "no", "yes"]
         default: "auto"
       cron:
-        description: Reload the crontab in the running cron container after the deploy (auto = when config/cron changed)
+        description: Reload the crontab after the deploy (auto = when config/cron changed)
         type: choice
         options: ["auto", "no", "yes"]
         default: "auto"
       cache:
-        description: Clear the application cache after the deploy (auto = when the deploy changes what it holds)
+        description: Clear the application cache (auto = when the deploy changes what it holds)
         type: choice
         options: ["auto", "no", "yes"]
         default: "auto"
-      rollback:
-        description: Deploy the previous release again
+      media_version:
+        description: Raise the CSS/JS versions (auto = when .js, .css or .scss files changed)
         type: choice
-        options: ["no", "yes"]
-        default: "no"
+        options: ["auto", "no", "yes"]
+        default: "auto"
       backup:
-        description: Back up the target database before the hooks, upgrades and migrations (yes when the deploy changes data)
+        description: Back up the database before the scripts, upgrades and migrations
         type: choice
         options: ["no", "yes"]
         default: "no"
+      scripts:
+        description: Scripts of config/deploy/scripts/ to run after the deploy (space-separated names)
+        type: string
+        default: ""
 
-# The step needs no GitHub API access: the build root fetches with the build server's own key.
 permissions:
   contents: read
 
 jobs:
   deploy:
-    name: Deploy to ${{ inputs.environment }}
+    name: ${{ inputs.operation == 'rollback' && 'Roll back' || 'Deploy to' }} ${{ inputs.environment }}
     runs-on: [self-hosted, linux, setup.build]
     environment: ${{ inputs.environment }}
-    # One deploy per environment at a time; a newer one waits instead of cancelling the running one.
     concurrency:
       group: deploy-${{ inputs.environment }}
       cancel-in-progress: false
     steps:
-      - name: make pipeline-deploy
+      - name: make pipeline-${{ inputs.operation }}
         env:
-          # GitHub has no variable with the job's environment name: the step passes it.
           DEPLOY_ENVIRONMENT: ${{ inputs.environment }}
+          OPERATION: ${{ inputs.operation }}
           REF: ${{ inputs.ref }}
           IMAGES: ${{ inputs.images }}
           CRON: ${{ inputs.cron }}
           CACHE: ${{ inputs.cache }}
-          ROLLBACK: ${{ inputs.rollback }}
+          MEDIA_VERSION: ${{ inputs.media_version }}
           BACKUP: ${{ inputs.backup }}
+          SCRIPTS: ${{ inputs.scripts }}
           BUILD_ROOT: ${{ vars.BUILD_ROOT }}
           DEPLOY_SECRETS_JSON: ${{ toJSON(secrets) }}
           DEPLOY_VARIABLES_JSON: ${{ toJSON(vars) }}
@@ -92,4 +78,5 @@ jobs:
         run: |
           repository=${GITHUB_REPOSITORY#*/}
           BUILD_ROOT=${BUILD_ROOT:-${SETUP_SERVER_ROOT:-/srv/setup-server}/projects/${repository,,}}
-          make -C "$BUILD_ROOT/app" pipeline-deploy
+          case "$OPERATION" in deploy|rollback) ;; *) echo "operation must be deploy or rollback" >&2; exit 64 ;; esac
+          make -C "$BUILD_ROOT/app" "pipeline-$OPERATION"

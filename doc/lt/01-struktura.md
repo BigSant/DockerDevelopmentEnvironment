@@ -92,7 +92,7 @@ demo/
 │   │   ├── prestashop/                # parameters.override.php / settings.override.php
 │   │   ├── composer/                  # Savas parduotuvės composer.json / composer.lock
 │   │   ├── startup/                   # *.sh, vykdomi prieš PHP-FPM startą
-│   │   ├── deploy/build.sh            # Asset'ų surinkimas deploy'aus metu
+│   │   ├── deploy/                    # Deploy scriptai: build/, after-rsync/, after-deploy/ (common/, <aplinka>/), scripts/
 │   │   └── environment.json           # Neprivalomi aplikacijos env reikalavimai
 │   ├── database/
 │   │   ├── schema/                    # Lentelių snapshot'as (commit hook'as jį atnaujina)
