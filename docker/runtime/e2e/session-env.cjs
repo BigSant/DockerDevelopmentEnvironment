@@ -32,6 +32,26 @@ function loadMysql(dirs) {
   throw new Error(`mysql2 is not installed in ${dirs.join(' or ')} (make e2e-install of tests/playwright/package-lock.json)`);
 }
 
+// The shop's host: a network alias of nginx-proxy on the session network. Retried for a while (a restarting container is
+// briefly off the network); then a clear reason - a name Docker's resolver does not know answers EAI_AGAIN on an
+// internal network, which says nothing about the database.
+async function shopAddresses(host) {
+  const wait = Number(process.env.AUTOTEST_SESSION_DNS_WAIT ?? 30);
+  const until = Date.now() + Math.max(0, wait) * 1000;
+  for (;;) {
+    try {
+      return (await dns.promises.lookup(host, { all: true })).map((a) => a.address);
+    } catch (e) {
+      if (Date.now() >= until) {
+        throw new Error(`the shop's host ${host} does not resolve in this container (${e.code || e.message}) after ${wait}s: ` +
+          'nginx-proxy is not running in the session or not on its network (its alias is the shop\'s DOMAIN); ' +
+          'the test database was read and is as 025/030 leave it');
+      }
+      await new Promise((resolve) => setTimeout(resolve, 2000));
+    }
+  }
+}
+
 async function main(dirs) {
   const base = process.env.BASE_URL || '';
   const host = new URL(base).hostname;
@@ -60,7 +80,7 @@ async function main(dirs) {
       WHERE ga.is_mandatory = 1 AND ga.type = 'default' AND NOT EXISTS (SELECT 1 FROM \`${db}\`.\`ps_gdpr_approval_customer\` x
         WHERE x.id_gdpr_approval = ga.id_gdpr_approval AND x.id_customer = ${Number(fo[0].id_customer)})`);
     if (Number(missing) !== 0) throw new Error(`the FO test customer lacks ${missing} mandatory gdpr approval(s) - the shop would send it to module/gdpr/privacy (025-e2e-session-accounts.sql)`);
-    const addrs = (await dns.promises.lookup(host, { all: true })).map((a) => a.address);
+    const addrs = await shopAddresses(host);
     // The outside-service simulator (setup's mock service, unless MOCKS=off): its address on the session network,
     // and every mocked host must resolve to exactly that address (a network alias of the mock container, nothing else).
     const mockHosts = String(process.env.AUTOTEST_MOCK_HOSTS || '').split(',').filter(Boolean);

@@ -152,7 +152,7 @@ export NODE_PATH="$MODULES"
 # read inside the container through the read-only gate account (session-env.cjs). Both PARSED as
 # KEY=VALUE lines, never sourced; only known keys are accepted.
 if [ "$SESSION" = 1 ]; then
-  node "$CONFIG/session-env.cjs" "$MODULES" > "$DATA/session.env" || die "refusing: the session's test database is not as 025-e2e-session-accounts.sql and 030-e2e-session.sql leave it (see above)" 2
+  node "$CONFIG/session-env.cjs" "$MODULES" > "$DATA/session.env" || die "refusing: the session's environment could not be read - session-env says why on the line above (the test database as 025/030 leave it, the shop's host, the mock)" 2
   load_autotest_env "$DATA/session.env"
 elif [ "$EXTERNAL" = 0 ]; then
   load_autotest_env "$ENV_FILE"
