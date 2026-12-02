@@ -13,6 +13,8 @@ change (say how). An empty section still releases a patch.
 
 ## Unreleased
 
+## 7.0.1
+
 - **A session run names why the shop is unreachable.** setup's e2e runner in a Server OPS session read the session's
   environment (session-env) and, on any failure, said "the session's test database is not as 025/030 leave it" - also
   when the database was fine and only the shop's host did not resolve (`getaddrinfo EAI_AGAIN <DOMAIN>`: nginx-proxy,
