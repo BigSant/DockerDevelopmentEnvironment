@@ -7,7 +7,7 @@
 const TABLES_BASE_RULES = array('full', 'slice', 'faker', 'empty', 'drop');
 const TABLES_LIVE_RULES = array('import', 'skip', '-');
 // Setup's own bookkeeping (applied migrations) needs no line.
-const TABLES_SETUP_TABLES = array('setup_migrations');
+const TABLES_SETUP_TABLES = array('setup_migrations', 'setup_script_migrations');
 const TABLES_HEADER = "# Project table registry: table  group  base-rule(full|slice|faker|empty|drop)  live-import(import|skip)\n"
     . "# Read before the profile defaults; every table must be classified (make schema-resolve).\n"
     . "# A table of an extra schema (DATABASE_EXTRA_SCHEMAS) is schema.table.\n";

@@ -1,6 +1,6 @@
 """Code deploy: build a release of the application on this machine and carry it to the target with rsync.
 
-make deploy ENV=stage|prod|<extra> [ref=TAG] [backup=1] [rollback=1 [to=COMMIT]] [cache=…] [media=…] [scripts="a b"]
+make deploy ENV=stage|prod|<extra> [ref=TAG] [backup=1] [rollback=1 [to=COMMIT]] [vars="NAME[=value] ..."]
   1. release: git archive of the code ref, composer install --no-dev (and PS_RELEASE_PATHS for
      PrestaShop) in the release PHP image, the project's build scripts (project_scripts: config/deploy/build/common/,
      build/<ENV>/, or an earlier setup's build.sh: assets);
@@ -9,28 +9,32 @@ make deploy ENV=stage|prod|<extra> [ref=TAG] [backup=1] [rollback=1 [to=COMMIT]]
      vendors installed there, PrestaShop modules not in the code) stay; a file is removed only when
      the previously deployed release had it and this one does not (release manifests);
   4. the project's after-rsync scripts in the PHP container (config/deploy/after-rsync/common/, after-rsync/<ENV>/, or
-     an earlier setup's after-rsync.sh; the first failure stops the deploy), PrestaShop module upgrades, pending setup
-     migrations, translation migrations, a schema report, a cache clear, MEDIA_VERSION (PrestaShop: the theme asset
-     cache emptied and PS_CCCJS_VERSION / PS_CCCCSS_VERSION raised, media=auto when the deployed commits change
-     DEPLOY_MEDIA_PATHS), a graceful php-fpm reload so OPcache serves the new code (DEPLOY_PHP_RELOAD=off skips it),
-     the after-deploy scripts (config/deploy/after-deploy/…) and the scripts asked for (scripts=: config/deploy/scripts/).
-Every script gets DEPLOY_ENV and DEPLOY_COMMIT; after the copy also DEPLOY_PREVIOUS_COMMIT and DEPLOY_CHANGED_FILES (a
-file listing the code paths changed since the previous deploy, when Git can tell).
+     an earlier setup's after-rsync.sh; the first failure stops the deploy), pending setup migrations, translation
+     migrations, a schema report, the pending script migrations (script_migrations: scripts/migrations/, each once
+     per environment), then the project's after-deploy scripts (config/deploy/after-deploy/...).
+What the code itself needs on a deploy (the application cache, OPcache through a php-fpm reload, CSS/JS versions,
+indexes) is the project's: its scripts decide it, setup only runs them. They get DEPLOY_ENV and DEPLOY_COMMIT (build scripts: only
+these); after the copy also DEPLOY_PREVIOUS_COMMIT, DEPLOY_PREVIOUS_FAILED, DEPLOY_ROLLBACK, DEPLOY_PS_VERSION,
+DEPLOY_PREVIOUS_PS_VERSION, DEPLOY_CHANGED_FILES (a file listing the code paths changed since the previous deploy, set
+only when Git can tell), the after-deploy scripts DEPLOY_MIGRATIONS, DEPLOY_TRANSLATIONS and DEPLOY_SCRIPT_MIGRATIONS,
+and every project
+variable vars= names (the pipeline variables the project's own pipeline file declares; project_scripts.variables).
 Every step that knows an application follows PROFILE: an empty (generic) profile reads and protects
 nothing of PrestaShop, so .htaccess, robots.txt and modules/ are code like any other tracked file.
 rollback=1 deploys the previous release again (to=COMMIT: that completed deploy's release, built again when it is no
-longer kept); the database comes back from the backup by hand, or make db-rollback deployed=COMMIT undoes the setup
-migrations the later deploys applied (make pipeline-rollback does both).
+longer kept); the database comes back from the backup by hand, or make script-rollback / db-rollback deployed=COMMIT
+undo the script and setup migrations the later deploys applied (make pipeline-rollback does all; the scripts then get
+those names in DEPLOY_SCRIPT_MIGRATIONS and DEPLOY_MIGRATIONS).
 DEPLOY_MODE=files (a target without Docker; project_target.files_only): steps 1 and 3, the manifests, the history and
-rollback as above; nothing that needs a container or the database: no backup (refused), no environment files, no module
-upgrades, migrations, schema report or php-fpm reload. The after-rsync and after-deploy scripts (and an earlier setup's
-config/deploy/after-rsync-files.sh) run on the target itself (sh -e in the code tree, over ssh), and the cache clear too (PrestaShop's cache directories, or
-CACHE_CLEAR_COMMAND), when cache=auto finds it needed as above.
+rollback as above; nothing that needs a container or the database: no backup (refused), no environment files, no
+migrations, schema report or script migrations. The after-rsync and after-deploy scripts (and an earlier setup's
+config/deploy/after-rsync-files.sh) run on the target itself (sh -e in the code tree, over ssh).
 attempt=ID (make pipeline-deploy's DEPLOY_ATTEMPT) records the attempt in the history entry and, for a deploy (not a
-rollback), each stage as an event of its attempt file (project_attempts): backup, code, hook, migrations, cache, reload.
+rollback), each stage as an event of its attempt file (project_attempts): backup, code, hook, migrations,
+script-migrations, after-deploy.
 The history is written under the environment's lock (project_attempts.environment_lock), and right after the copy:
 until the deploy completes, its entry says `"failed": "incomplete"`, then the stage that failed (`after-rsync`,
-`migrations`, `cache`, `reload`, ...), so the history always names the code the target holds.
+`migrations`, `script-migrations/<file>`, `after-deploy/common/010-x.sh`, ...), so the history always names the code the target holds.
 """
 
 from datetime import datetime, timezone
@@ -63,17 +67,6 @@ PRESTASHOP_WRITABLE = ('/var/', '/img/', '/upload/', '/download/', '/cache/', '/
 # the server, which the shop repository does not hold; BACKUP_FILE_PATHS adds a project's own.
 PRESTASHOP_BACKUP_FILES = ('/modules/*/translations/', '/themes/*/modules/*/translations/', '/mails/*/lang.php',
                            '/themes/*/mails/*/lang.php', '/translations/*-*/')
-# What makes PrestaShop's application cache (var/cache: the Symfony container and routes, Twig, the translation
-# catalogue) stale when a deploy changes it: cache=auto clears it then only. DEPLOY_CACHE_CLEAR_PATHS adds a
-# project's own (gitignore-like: a name without / matches at any depth). An override only when one is added or
-# removed: the class index lists the override files, a changed one is read as it is.
-PRESTASHOP_CACHE_PATHS = ('*.yml', '*.yaml', '*.xlf', '*.twig')
-PRESTASHOP_CACHE_ADDED_PATHS = ('override/',)
-CACHE_VALUES = ('auto', 'yes', 'no')
-# MEDIA_VERSION=auto: the code paths whose change raises PrestaShop's CSS/JS versions (DEPLOY_MEDIA_PATHS replaces them).
-MEDIA_PATHS = ('*.js', '*.css', '*.scss')
-MEDIA_KEYS = ('PS_CCCJS_VERSION', 'PS_CCCCSS_VERSION')
-# Checkouts and tool folders, never part of a release, for every profile.
 TOOL_PATHS = ('/.setup-tools/', '/.git/', '/.claude/', '/.idea/')
 PROTECTED_PATH = re.compile(r'/?[A-Za-z0-9._*-]+(/[A-Za-z0-9._*-]+)*/?')
 AFTER_RSYNC_HOOK = 'config/deploy/after-rsync.sh'
@@ -84,7 +77,6 @@ KEEP_RELEASES = 3
 # steps the build machine's network; bridge keeps them off it with outside access (Composer, npm), none with no network
 # at all (when vendor/ and the assets need no download).
 RELEASE_BUILD_NETWORKS = ('host', 'bridge', 'none')
-MODULE_VERSION = re.compile(r"\$this->version\s*=\s*['\"]([^'\"]+)['\"]")
 
 
 def code_tree_patterns(project, setting):
@@ -275,7 +267,7 @@ def build_code(project, ref):
     plan = plan_application(project)  # None: the profile copies nothing into the code
     for command in plan[0] if plan else []:
         in_release_image(project, release, command)
-    values = project_scripts.environment_values(project.environment, commit, None)
+    values = project_scripts.environment_values(project.environment, commit)
     for script in project_scripts.phase_scripts(project.directory, 'build', project.environment):
         print(f'==> {script.name}', flush=True)
         try:
@@ -493,17 +485,6 @@ def code_rsync_options(protected):
     return ['-a', '--checksum', '--human-readable', '--stats', *(f'--exclude={pattern}' for pattern in excludes)]
 
 
-def module_versions(release):
-    versions = {}
-    for main in sorted((release / 'modules').glob('*/*.php')):
-        if main.stem != main.parent.name:
-            continue
-        match = MODULE_VERSION.search(main.read_text(errors='replace'))
-        if match:
-            versions[main.stem] = match[1]
-    return versions
-
-
 def after_rsync(project):
     """An earlier setup's single hook in the PHP container on the target, once the new code is there (e.g. Doctrine
     migrations); project_scripts' after-rsync/ scripts run after it (run_scripts)."""
@@ -516,17 +497,20 @@ def after_rsync(project):
         project.run(['exec', '-T', 'php-fpm', 'sh', '-e', '-c', hook.read_text()])
     except subprocess.CalledProcessError as error:
         raise ValueError(f'{AFTER_RSYNC_HOOK} failed (exit {error.returncode}); the deploy stopped: the new code is on '
-                         'the target (recorded as failed), but migrations and the cache clear did not run. '
+                         'the target (recorded as failed), but migrations and the after-deploy scripts did not run. '
                          'Fix it and deploy again, or deploy rollback=1') from None
     return True
 
 
-def script_values(project, entries, commit):
-    """(DEPLOY_* values, {changed code path: A, D or M} or None) of the deploy, read once: the scripts after the copy
-    get the paths (DEPLOY_CHANGED_FILES), CACHE=auto and MEDIA_VERSION=auto decide from them."""
-    previous = entries[-1]['commit'] if entries else ''
-    changed = changed_code(project, previous, commit) if previous else None
-    return project_scripts.environment_values(project.environment, commit, previous), changed
+def script_values(project, entries, commit, rollback=False, variables=None):
+    """(DEPLOY_* and project values, the changed code paths or None) of the deploy, read once for every script after
+    the copy (project_scripts.script_environment says what each name holds)."""
+    previous = entries[-1] if entries else None
+    changed = changed_code(project, previous['commit'], commit) if previous else None
+    values = project_scripts.script_environment(
+        project.environment, commit, previous, rollback,
+        project.settings.get('PS_VERSION') if is_prestashop(project) else None, variables)
+    return values, changed
 
 
 def run_scripts(project, scripts, values, changed, stage, after, target=None, path=None):
@@ -557,24 +541,6 @@ def run_scripts(project, scripts, values, changed, stage, after, target=None, pa
     return bool(scripts)
 
 
-def cache_patterns(project):
-    """The code tree paths whose change makes a deploy clear the application cache (cache=auto)."""
-    return [*(PRESTASHOP_CACHE_PATHS if is_prestashop(project) else ()),
-            *(project.settings.get('DEPLOY_CACHE_CLEAR_PATHS') or '').split()]
-
-
-def cache_path_matches(name, pattern):
-    """A code tree path against a DEPLOY_CACHE_CLEAR_PATHS pattern: dir/ covers what is under it, a name without /
-    matches at any depth (*.yml), any other is anchored at the code root (config/*.php)."""
-    from fnmatch import fnmatchcase
-    pattern = pattern.lstrip('/')
-    if pattern.endswith('/'):
-        return name.startswith(pattern)
-    if '/' not in pattern:
-        return fnmatchcase(name.rsplit('/', 1)[-1], pattern)
-    return fnmatchcase(name, pattern)
-
-
 def changed_code(project, previous, commit):
     """{code tree path: A, D or M} of what the shop commits between two deployed ones change (a rename is a D and an
     A); None when Git cannot compare them."""
@@ -586,121 +552,9 @@ def changed_code(project, previous, commit):
     return {fields[index + 1]: fields[index][0] for index in range(0, len(fields) - 1, 2) if fields[index]}
 
 
-def media_patterns(project):
-    """DEPLOY_MEDIA_PATHS, else *.js *.css *.scss: the code paths whose change makes MEDIA_VERSION=auto raise them."""
-    value = project.settings.get('DEPLOY_MEDIA_PATHS')
-    return value.split() if value else list(MEDIA_PATHS)
-
-
-def media_needed(project, entries, commit, rollback=False, changed=None):
-    """media=auto: (yes or no, the reason) — whether this deploy changes the theme's CSS/JS, so browsers and the
-    combined files (CCC) need new versions. changed: the deploy's changed_code, when it was read already."""
-    if rollback:
-        return True, 'a rollback'
-    if not entries:
-        return True, 'the first deploy'
-    previous = entries[-1]
-    if previous.get('failed'):
-        return True, f'the previous deploy ({previous["commit"][:12]}) failed'
-    if previous.get('ps_version') != project.settings.get('PS_VERSION'):
-        return True, (f'PrestaShop {previous["ps_version"]} -> {project.settings.get("PS_VERSION")}'
-                      if previous.get('ps_version') else 'the previous deploy recorded no PrestaShop version')
-    found = changed if changed is not None else changed_code(project, previous['commit'], commit)
-    if found is None:
-        return True, f'the shop repository cannot compare {previous["commit"][:12]} with {commit[:12]}'
-    patterns = media_patterns(project)
-    matched = [name for name in found if any(cache_path_matches(name, pattern) for pattern in patterns)]
-    if matched:
-        more = f' (+{len(matched) - 5} more)' if len(matched) > 5 else ''
-        return True, f'changed since {previous["commit"][:12]}: {" ".join(matched[:5])}{more}'
-    return False, f'no {" ".join(patterns)} changed since {previous["commit"][:12]}'
-
-
-# The theme asset cache Media::clearCache() empties (themes/<theme>/assets/cache/ and themes/<theme>/cache/, index.php
-# kept), for every theme, in the code root; a link on the way is refused, never followed.
-MEDIA_CACHE_CLEAR = r'''
-for directory in themes/*/assets/cache themes/*/cache; do
-    [ -e "$directory" ] || [ -L "$directory" ] || continue
-    if [ -L "$directory" ] || [ ! -d "$directory" ]; then echo "setup: refusing $directory: not a directory" >&2; exit 1; fi
-    find "$directory" -mindepth 1 -maxdepth 1 ! -name index.php -exec rm -rf -- {} +
-done
-echo "Theme asset cache emptied."
-'''
-
-
-def media_sql(project):
-    """PS_CCCJS_VERSION and PS_CCCCSS_VERSION raised by one, globally (created when missing) and in every row a shop or
-    group has: what Media::clearCache() does for each shop."""
-    table = f"`{project.settings.get('PS_DATABASE_PREFIX') or 'ps_'}configuration`"
-    names = ', '.join(f"'{name}'" for name in MEDIA_KEYS)
-    missing = ' UNION ALL '.join(f"SELECT '{name}' AS name" for name in MEDIA_KEYS)
-    return (f"INSERT INTO {table} (id_shop_group, id_shop, name, value, date_add, date_upd) "
-            f"SELECT NULL, NULL, wanted.name, '0', NOW(), NOW() FROM ({missing}) AS wanted "
-            f"WHERE NOT EXISTS (SELECT 1 FROM {table} AS present WHERE present.name = wanted.name "
-            f"AND present.id_shop IS NULL AND present.id_shop_group IS NULL);\n"
-            f"UPDATE {table} SET value = CAST(COALESCE(NULLIF(value, ''), '0') AS UNSIGNED) + 1, date_upd = NOW() "
-            f"WHERE name IN ({names});\n")
-
-
-def raise_media_version(project, target=None, path=None):
-    """MEDIA_VERSION: the theme asset cache emptied and the CSS/JS versions raised (in the php-fpm container and the
-    database); DEPLOY_MODE=files: the cache only (no database setup manages there)."""
-    if target is not None:
-        target.script(path, MEDIA_CACHE_CLEAR)
-        print('MEDIA_VERSION: DEPLOY_MODE=files has no database setup manages: PS_CCCJS_VERSION and PS_CCCCSS_VERSION '
-              'stay as they are (the back office raises them: Advanced parameters -> Performance -> Clear cache).')
-        return
-    project.run(['exec', '-T', 'php-fpm', 'sh', '-e', '-c', MEDIA_CACHE_CLEAR])
-    project.database.execute(media_sql(project))
-    print('PS_CCCJS_VERSION and PS_CCCCSS_VERSION raised in every shop.')
-
-
-def media_decision(project, media, entries, commit, rollback, changed):
-    """(raise the versions, the reason), printed; media=no or a generic profile never does."""
-    if not is_prestashop(project):
-        return False, 'not a PrestaShop project'
-    if media == 'auto':
-        answer, reason = media_needed(project, entries, commit, rollback, changed)
-        print(f"==> MEDIA_VERSION=auto: {'yes' if answer else 'no'} ({reason})", flush=True)
-        return answer, reason
-    if media == 'no':
-        print('==> MEDIA_VERSION=no: the CSS/JS versions stay as they are', flush=True)
-    return media == 'yes', f'media={media}'
-
-
-def cache_needed(project, entries, commit, rollback=False, translations=(), changed=None):
-    """cache=auto: (yes or no, the reason) — whether this deploy changes what the application cache holds. A module
-    upgrade is no reason: the team runs those and clears the cache with them (cache=yes)."""
-    if rollback:
-        return True, 'a rollback'
-    if not entries:
-        return True, 'the first deploy'
-    previous = entries[-1]
-    if previous.get('failed'):
-        return True, f'the previous deploy ({previous["commit"][:12]}) failed'
-    if translations:
-        return True, f'translation migrations applied: {" ".join(translations)}'
-    if is_prestashop(project) and previous.get('ps_version') != project.settings.get('PS_VERSION'):
-        return True, (f'PrestaShop {previous["ps_version"]} -> {project.settings.get("PS_VERSION")}'
-                      if previous.get('ps_version') else 'the previous deploy recorded no PrestaShop version')
-    patterns = cache_patterns(project)
-    added = PRESTASHOP_CACHE_ADDED_PATHS if is_prestashop(project) else ()
-    if not patterns:
-        return True, 'no DEPLOY_CACHE_CLEAR_PATHS: every deploy clears the cache'
-    if changed is None:
-        changed = changed_code(project, previous['commit'], commit)
-    if changed is None:
-        return True, f'the shop repository cannot compare {previous["commit"][:12]} with {commit[:12]}'
-    matched = [name for name, status in changed.items()
-               if any(cache_path_matches(name, pattern) for pattern in patterns)
-               or (status in 'AD' and any(cache_path_matches(name, pattern) for pattern in added))]
-    if matched:
-        more = f' (+{len(matched) - 5} more)' if len(matched) > 5 else ''
-        return True, f'changed since {previous["commit"][:12]}: {" ".join(matched[:5])}{more}'
-    return False, f'nothing cache-related changed since {previous["commit"][:12]}'
-
-
 def clear_cache(project):
+    """The application cache cleared in php-fpm (make translations-migrate on a server). A deploy never clears it: that
+    is the project's after-deploy script."""
     if is_prestashop(project):
         project.run(['exec', '-T', 'php-fpm', 'php', '/opt/setup/runtime/prestashop-command.php', 'cache-clear'])
         return
@@ -711,60 +565,13 @@ def clear_cache(project):
     project.run(['exec', '-T', 'php-fpm', *command])
 
 
-def php_reload(project):
-    """DEPLOY_PHP_RELOAD (on by default): whether a deploy ends with a php-fpm reload."""
-    value = project.settings.get('DEPLOY_PHP_RELOAD') or 'on'
-    if value not in ('on', 'off'):
-        raise ValueError('DEPLOY_PHP_RELOAD must be on or off')
-    return value == 'on'
-
-
 def reload_php(project):
-    """USR2 to the php-fpm master (PID 1): new workers with an empty OPcache, so the new code is served.
+    """USR2 to the php-fpm master (PID 1): new workers with an empty OPcache, so new code is served (make
+    translations-migrate on a server). A deploy never reloads: that is the project's after-deploy script.
     Workers finish their requests within process_control_timeout (set in the CORE image)."""
-    if not php_reload(project):
-        print('DEPLOY_PHP_RELOAD=off: php-fpm was not reloaded; OPcache may serve the previous code until it restarts.')
-        return
     # kill is the shell builtin: the PHP images have no procps.
     project.run(['exec', '-T', 'php-fpm', 'sh', '-c', 'kill -USR2 1'])
     print('php-fpm reloaded (OPcache emptied).')
-
-
-# DEPLOY_MODE=files: PrestaShop's cache clear (runtime/prestashop.php clearPrestashopCache) as a shell script on the
-# target, in the code tree: the same directories, a link on the way refused, never followed.
-PRESTASHOP_FILES_CACHE_CLEAR = r'''
-for path in var var/cache var/cache/prod var/cache/dev; do
-    if [ -L "$path" ]; then echo "setup: refusing a symlink in the PrestaShop cache path: $path" >&2; exit 1; fi
-done
-rm -rf -- var/cache/prod var/cache/dev
-echo "PrestaShop application cache cleared."
-'''
-PRESTASHOP_16_FILES_CACHE_CLEAR = r'''
-for path in cache cache/smarty cache/smarty/cache cache/smarty/compile cache/cachefs cache/class_index.php; do
-    if [ -L "$path" ]; then echo "setup: refusing a symlink in the PrestaShop cache path: $path" >&2; exit 1; fi
-done
-for directory in cache/smarty/cache cache/smarty/compile cache/cachefs; do
-    [ -d "$directory" ] || continue
-    find "$directory" -mindepth 1 ! -type d ! -name index.php ! -name .htaccess -delete
-    find "$directory" -mindepth 1 -type d -empty -delete
-done
-rm -f -- cache/class_index.php
-echo "PrestaShop application cache cleared."
-'''
-
-
-def clear_cache_files(project, target, path):
-    """DEPLOY_MODE=files: the application cache cleared on the target itself, in the code tree: PrestaShop's cache
-    directories, or CACHE_CLEAR_COMMAND (its words only, as in the container: no shell operator)."""
-    if is_prestashop(project):
-        legacy = str(project.settings.get('PS_VERSION') or '').startswith('1.6')
-        target.script(path, PRESTASHOP_16_FILES_CACHE_CLEAR if legacy else PRESTASHOP_FILES_CACHE_CLEAR)
-        return
-    command = shlex.split(project.settings.get('CACHE_CLEAR_COMMAND') or '')
-    if not command:
-        print('No CACHE_CLEAR_COMMAND for this profile; no application cache was cleared.')
-        return
-    target.script(path, shlex.join(command) + '\n')
 
 
 # Run in the cron container by make cron-reload: what the cron UI does after an edit. Rebuild the wrapped crontab
@@ -808,30 +615,6 @@ def reload_cron(project):
                          f'Fix config/cron and run make cron-reload ENV={project.environment} again') from None
 
 
-def upgrade_modules(project, release, versions=None):
-    """Run the upgrade of every installed module whose code version is newer than the database's."""
-    if str(project.settings.get('PS_VERSION', '')).startswith('1.6'):
-        print('PrestaShop 1.6 has no module upgrade command; upgrade changed modules from the back office.')
-        return []
-    prefix = project.settings.get('PS_DATABASE_PREFIX') or 'ps_'
-    installed = dict(row for row in project.database.query(f'SELECT name, version FROM `{prefix}module`;\n') if len(row) == 2)
-    # versions: the release's module versions as the release sandbox read them (isolation), else read here.
-    versions = versions if versions is not None else module_versions(release)
-    changed = [name for name, version in versions.items() if name in installed and newer(version, installed[name])]
-    for name in changed:
-        print(f'==> upgrading module {name} {installed[name]} -> {versions[name]}', flush=True)
-        project.run(['exec', '-T', 'php-fpm', 'php', 'bin/console', 'prestashop:module', 'upgrade', name])
-    return changed
-
-
-def newer(candidate, current):
-    parse = lambda value: [int(part) if part.isdigit() else part for part in re.split(r'[.\-]', value)]
-    try:
-        return parse(candidate) > parse(current)
-    except TypeError:
-        return candidate != current
-
-
 def database_ready(project):
     """Waits once per deploy until the target's database answers over TCP (DatabaseClient.wait_ready): make
     deploy-images may have just restarted it, and its healthcheck can pass before it listens on TCP. Called right
@@ -845,16 +628,17 @@ def database_ready(project):
     return ready
 
 
-def deploy_code(project, ref=None, backup=False, rollback=False, cache='auto', attempt=None, media='auto', scripts=(),
-                to=None):
+def deploy_code(project, ref=None, backup=False, rollback=False, attempt=None, to=None, variables=None):
     """make deploy, under the environment's lock: make deploy-health and pipeline runs write the same history.
-    media: MEDIA_VERSION (auto, yes, no); scripts: names of config/deploy/scripts/<name>.sh to run last (a list or a
-    space-separated string); to: with rollback, the commit of the completed deploy to return to."""
+    to: with rollback, the commit of the completed deploy to return to; variables: the project variables the scripts
+    after the copy get ({name: value}, or make deploy's vars= text: NAME=value, or a bare NAME from the environment)."""
     from project_attempts import environment_lock
-    if isinstance(scripts, str):
-        scripts = project_scripts.parse_names(scripts)
+    if not isinstance(variables, dict):
+        variables = project_scripts.parse_variables(variables, os.environ)
+    for name, value in variables.items():
+        project_scripts.check_variable(name, value)
     with environment_lock(project.directory, project.environment):
-        return locked_deploy(project, ref, backup, rollback, cache, attempt, media, list(scripts or ()), to)
+        return locked_deploy(project, ref, backup, rollback, attempt, to, variables)
 
 
 def deployed_entry(entries, commit):
@@ -874,14 +658,15 @@ def deployed_entry(entries, commit):
     return matches[-1]
 
 
-def migrations_after(entries, commit):
-    """The setup migrations the deploys after the latest completed deploy of commit applied, in the order they were
-    applied (make db-rollback deployed=COMMIT undoes them, newest first)."""
+def migrations_after(entries, commit, key='migrations'):
+    """The setup migrations (key script_migrations: the script migrations) the deploys after the latest completed
+    deploy of commit applied, in the order they were applied (make db-rollback / script-rollback deployed=COMMIT undo
+    them, newest first)."""
     index = max(position for position, entry in enumerate(entries)
                 if entry['commit'] == commit and not entry.get('failed'))
     names = []
     for entry in entries[index + 1:]:
-        names += [name for name in entry.get('migrations') or [] if name not in names]
+        names += [name for name in entry.get(key) or [] if name not in names]
     return names
 
 
@@ -896,17 +681,16 @@ def write_history(project, entries):
     write_json(deploy_directory(project) / 'deployments.json', entries)
 
 
-def locked_deploy(project, ref, backup, rollback, cache, attempt, media='auto', scripts=(), to=None):
+def locked_deploy(project, ref, backup, rollback, attempt, to=None, variables=None):
     from project_attempts import Attempt, check_attempt
     from project_release import check_project_root, release_model, release_settings
-    if cache not in CACHE_VALUES:
-        raise ValueError(f'cache must be auto, yes or no, not {cache!r}')
-    if media not in CACHE_VALUES:
-        raise ValueError(f'media must be auto, yes or no, not {media!r}')
     if to and not rollback:
         raise ValueError('to=COMMIT goes with rollback=1 (deploy a commit with ref=)')
-    # Every deploy script directory and the scripts asked for, before anything changes.
-    manual = project_scripts.check_all(project.directory, scripts)
+    # Every deploy script directory and the script migrations, before anything changes.
+    project_scripts.check_all(project.directory)
+    import script_migrations
+    script_migrations.check(project.directory)
+    variables = dict(variables or {})
     if attempt:
         check_attempt(attempt, 'attempt')
     # A rollback's stages are one event, rollback, which make pipeline-deploy writes.
@@ -930,7 +714,6 @@ def locked_deploy(project, ref, backup, rollback, cache, attempt, media='auto', 
         # code tree that the application or another account could change, none mounted into a container.
         from release_sandbox import check_trusted, trusted_paths
         check_trusted(trusted_paths(project, deploy_path, code_path(project, deploy_path)), model)
-    php_reload(project)  # a bad value stops the deploy before anything changes
     entries = history(project)
     if rollback:
         # The latest other release whose deploy completed; a failed one is never a rollback target.
@@ -953,6 +736,11 @@ def locked_deploy(project, ref, backup, rollback, cache, attempt, media='auto', 
             print(f'    The release rolled back applied {len(applied)} migrations ({", ".join(applied)}); the database keeps them.\n'
                   f'    Undo them with: make db-rollback ENV={project.environment} steps={len(applied)} '
                   '(dry=1 shows the SQL first)')
+        ran = migrations_after(entries, commit, 'script_migrations') if to else \
+            entries[-1].get('script_migrations') or []
+        if ran:
+            print(f'    The deploys after it ran {len(ran)} script migrations ({", ".join(ran)}); unless make script-rollback '
+                  f'ENV={project.environment} deployed={commit[:12]} ran first (make pipeline-rollback does), they stay.')
     else:
         if not ref:
             raise ValueError('Name the shop release to deploy: make deploy ENV=... ref=TAG')
@@ -968,7 +756,6 @@ def locked_deploy(project, ref, backup, rollback, cache, attempt, media='auto', 
     # The release's modules: read in the sandbox with isolation (no link followed on this machine).
     release_modules = target.release_directories('modules') if isolated else \
         {child.name for child in (release / 'modules').iterdir() if child.is_dir()} if (release / 'modules').is_dir() else set()
-    versions = target.module_versions if isolated else None
     prestashop = is_prestashop(project)
     excludes = protected_paths(project)
     # PrestaShop modules installed only on the target stay; for other profiles modules/ is plain code.
@@ -985,8 +772,17 @@ def locked_deploy(project, ref, backup, rollback, cache, attempt, media='auto', 
         events.event('backup', 'ok', file=Path(backup_file).name, bytes=size)
     entry = {'ref': ref, 'commit': commit, 'at': datetime.now(timezone.utc).isoformat(timespec='seconds'),
              'rollback': rollback, 'backup': str(backup_file) if backup_file else None}
+    if prestashop:
+        entry['ps_version'] = project.settings.get('PS_VERSION')
+    if variables:
+        entry['variables'] = variables
+        print(f'==> project variables for the scripts: {" ".join(f"{name}={value}" for name, value in variables.items())}',
+              flush=True)
     if attempt:
         entry['attempt'] = attempt
+    # A rollback to=COMMIT after make script-rollback / db-rollback deployed=COMMIT: what the later deploys applied.
+    undone = migrations_after(entries, commit) if rollback and to else []
+    undone_scripts = migrations_after(entries, commit, 'script_migrations') if rollback and to else []
     # The protected directories the release sends after its code: a link leading out of the release is refused now,
     # before anything is copied.
     protected_release_files(project, release)
@@ -1028,31 +824,32 @@ def locked_deploy(project, ref, backup, rollback, cache, attempt, media='auto', 
         events.event('code', 'ok', removed_files=len(removed))
         if files:
             stage[0] = 'after-rsync'
-            return finish_files_deploy(project, entries, commit, ref, rollback, cache, prestashop, target, path, entry,
-                                       events, stage, media, manual)
+            return finish_files_deploy(project, entries, commit, ref, rollback, target, path, entry, events, stage,
+                                       variables)
         stage[0] = 'environment'
-        return finish_deploy(project, entries, release, commit, ref, rollback, cache, prestashop, deploy_path, entry,
-                             events, stage, versions, ready, media, manual)
+        return finish_deploy(project, entries, commit, ref, rollback, deploy_path, entry, events, stage, ready,
+                             variables, undone, undone_scripts)
     except Exception:
         if stage[0] != 'completed':
             replace_last(project, {**entry, 'failed': stage[0], **pending})
         raise
 
 
-def finish_deploy(project, entries, release, commit, ref, rollback, cache, prestashop, deploy_path, entry, events, stage,
-                  versions=None, ready=lambda: None, media='auto', manual=()):
-    """After the copy: environment files, the after-rsync scripts, upgrades, migrations, cache, MEDIA_VERSION, reload,
-    the after-deploy and asked-for scripts, then the completed entry. stage[0] names the step running, which a failure
-    is recorded with."""
+def finish_deploy(project, entries, commit, ref, rollback, deploy_path, entry, events, stage, ready=lambda: None,
+                  variables=None, undone=(), undone_scripts=()):
+    """After the copy: environment files, the after-rsync scripts, migrations, translation migrations, the schema
+    report, the script migrations, the after-deploy scripts, then the completed entry. stage[0] names the step running,
+    which a failure is recorded with. undone: the migrations a rollback's make db-rollback undid (DEPLOY_MIGRATIONS);
+    undone_scripts: the script migrations its make script-rollback undid (DEPLOY_SCRIPT_MIGRATIONS)."""
     # The environment files the containers mount follow the deployed commit too (DEPLOY_PATH elsewhere).
     from project_release import sync_environment
     sync_environment(project, deploy_path)
     stage[0] = 'after-rsync'
-    values, changed = script_values(project, entries, commit)
+    values, changed = script_values(project, entries, commit, rollback, variables)
     started = time.monotonic()
     try:
         hooked = run_scripts(project, project_scripts.phase_scripts(project.directory, 'after-rsync', project.environment),
-                             values, changed, stage, 'module upgrades, migrations and the cache clear')
+                             values, changed, stage, 'migrations and the after-deploy scripts')
     except ValueError:
         # The history tells which code the target holds: the next deploy removes files against it,
         # and rollback=1 returns to the release before it.
@@ -1060,21 +857,19 @@ def finish_deploy(project, entries, release, commit, ref, rollback, cache, prest
         raise
     if hooked:
         events.event('hook', 'ok', seconds=round(time.monotonic() - started, 1))
-    if prestashop:
-        stage[0] = 'modules'
-        ready()
-        if versions:
-            upgrade_modules(project, release, versions())
-        else:
-            upgrade_modules(project, release)
     from database_migrations_guarded import migrate, migrations_directory, migrations_enabled
-    if migrations_enabled(project) and migrations_directory(project).is_dir():
+    import script_migrations
+    if rollback:
+        # Older code: nothing new to apply, and the environment checkout (a separate shop repository's stays at the
+        # pipeline commit) still holds what make script-rollback / db-rollback deployed= just undid.
+        print('==> a rollback applies no setup, translation or script migrations', flush=True)
+    if not rollback and migrations_enabled(project) and migrations_directory(project).is_dir():
         ready()
         stage[0] = 'migrations'
         # Recorded with the deploy: rollback=1 names them for make db-rollback.
         entry['migrations'] = migrate(project)
         events.event('migrations', 'ok', applied=entry['migrations'])
-    if prestashop:
+    if is_prestashop(project) and not rollback:
         # The developers' translations: each translation migration once, recorded in setup_migrations.
         from project_translations import migrate_translations, migrations_directory as translation_migrations
         if translation_migrations(project).is_dir():
@@ -1085,31 +880,16 @@ def finish_deploy(project, entries, release, commit, ref, rollback, cache, prest
         stage[0] = 'schema'
         from database_schema import schema_report
         schema_report(project)
-    stage[0] = 'cache'
-    if cache == 'auto':
-        clear, reason = cache_needed(project, entries, commit, rollback, entry.get('translations') or [], changed)
-        print(f"==> CACHE=auto: {'yes' if clear else 'no'} ({reason})", flush=True)
-    else:
-        clear, reason = cache == 'yes', f'cache={cache}'
-        if not clear:
-            print('==> CACHE=no: the application cache is left as it is', flush=True)
-    if clear:
-        clear_cache(project)
-    events.event('cache', 'ok', cleared=clear, reason=reason)
-    entry['cache'] = clear
-    if prestashop:
-        stage[0] = 'media'
-        raised, reason = media_decision(project, media, entries, commit, rollback, changed)
-        if raised:
-            ready()
-            raise_media_version(project)
-        events.event('media', 'ok', raised=raised, reason=reason)
-        entry['media'] = raised
-        entry['ps_version'] = project.settings.get('PS_VERSION')
-    stage[0] = 'reload'
-    reload_php(project)
-    events.event('reload', 'ok' if php_reload(project) else 'skipped')
-    last_scripts(project, values, changed, stage, events, manual)
+    if not rollback and script_migrations.migration_files(project.directory):
+        ready()
+        stage[0] = 'script-migrations'
+        started = time.monotonic()
+        # Recorded with the deploy: a rollback to an earlier deploy names them for make script-rollback.
+        entry['script_migrations'] = script_migrations.migrate(project, values, changed, stage=stage)
+        events.event('script-migrations', 'ok', seconds=round(time.monotonic() - started, 1),
+                     applied=entry['script_migrations'])
+    values = {**values, **applied_values(entry, undone, undone_scripts)}
+    after_deploy(project, values, changed, stage, events)
     replace_last(project, entry)
     stage[0] = 'completed'  # recorded: what follows only reports
     from project_release import publish_release_info
@@ -1120,64 +900,49 @@ def finish_deploy(project, entries, release, commit, ref, rollback, cache, prest
     return commit
 
 
-def last_scripts(project, values, changed, stage, events, manual, target=None, path=None):
-    """The after-deploy scripts, then the ones asked for (scripts=), each an event of the attempt."""
-    for kind, scripts, after in (
-            ('after-deploy', project_scripts.phase_scripts(project.directory, 'after-deploy', project.environment),
-             'the rest of the after-deploy scripts and the asked-for scripts'),
-            ('scripts', manual, 'the rest of the asked-for scripts')):
-        if not scripts:
-            continue
-        started = time.monotonic()
-        try:
-            run_scripts(project, scripts, values, changed, stage, after, target, path)
-        except ValueError:
-            events.event(kind, 'failed', seconds=round(time.monotonic() - started, 1), script=stage[0])
-            raise
-        events.event(kind, 'ok', seconds=round(time.monotonic() - started, 1),
-                     scripts=[script.label for script in scripts])
+def applied_values(entry, undone=(), undone_scripts=()):
+    """DEPLOY_MIGRATIONS (what this deploy applied, or the rollback's make db-rollback undid), DEPLOY_TRANSLATIONS and
+    DEPLOY_SCRIPT_MIGRATIONS (what this deploy ran, or the rollback's make script-rollback undid) for the after-deploy
+    scripts."""
+    return {'DEPLOY_MIGRATIONS': ' '.join(entry.get('migrations') or undone or ()),
+            'DEPLOY_TRANSLATIONS': ' '.join(entry.get('translations') or ()),
+            'DEPLOY_SCRIPT_MIGRATIONS': ' '.join(entry.get('script_migrations') or undone_scripts or ())}
 
 
-def finish_files_deploy(project, entries, commit, ref, rollback, cache, prestashop, target, path, entry, events, stage,
-                        media='auto', manual=()):
-    """DEPLOY_MODE=files, after the copy: the scripts, the cache clear and the theme asset cache on the target itself,
-    then the completed entry. Nothing there runs in a container or reaches a database setup manages: those steps are
-    left out, said once."""
-    print('DEPLOY_MODE=files: no container or database on the target: environment files, module upgrades, setup '
-          'migrations, translation migrations, the schema report and the php-fpm reload are left out.', flush=True)
-    values, changed = script_values(project, entries, commit)
+def after_deploy(project, values, changed, stage, events, target=None, path=None):
+    """The after-deploy scripts, an event of the attempt."""
+    scripts = project_scripts.phase_scripts(project.directory, 'after-deploy', project.environment)
+    if not scripts:
+        return
+    started = time.monotonic()
+    try:
+        run_scripts(project, scripts, values, changed, stage,
+                    'the rest of the after-deploy scripts', target, path)
+    except ValueError:
+        events.event('after-deploy', 'failed', seconds=round(time.monotonic() - started, 1), script=stage[0])
+        raise
+    events.event('after-deploy', 'ok', seconds=round(time.monotonic() - started, 1),
+                 scripts=[script.label for script in scripts])
+
+
+def finish_files_deploy(project, entries, commit, ref, rollback, target, path, entry, events, stage, variables=None):
+    """DEPLOY_MODE=files, after the copy: the after-rsync and after-deploy scripts on the target itself, then the
+    completed entry. Nothing there runs in a container or reaches a database setup manages: those steps are left out,
+    said once."""
+    print('DEPLOY_MODE=files: no container or database on the target: environment files, setup migrations, '
+          'translation migrations, the schema report and the script migrations are left out.', flush=True)
+    values, changed = script_values(project, entries, commit, rollback, variables)
     started = time.monotonic()
     try:
         hooked = run_scripts(project, project_scripts.phase_scripts(project.directory, 'after-rsync', project.environment,
                                                                     files=True),
-                             values, changed, stage, 'the cache clear', target, path)
+                             values, changed, stage, 'the after-deploy scripts', target, path)
     except ValueError:
         events.event('hook', 'failed', seconds=round(time.monotonic() - started, 1))
         raise
     if hooked:
         events.event('hook', 'ok', seconds=round(time.monotonic() - started, 1))
-    stage[0] = 'cache'
-    if cache == 'auto':
-        clear, reason = cache_needed(project, entries, commit, rollback, changed=changed)
-        print(f"==> CACHE=auto: {'yes' if clear else 'no'} ({reason})", flush=True)
-    else:
-        clear, reason = cache == 'yes', f'cache={cache}'
-        if not clear:
-            print('==> CACHE=no: the application cache is left as it is', flush=True)
-    if clear:
-        clear_cache_files(project, target, path)
-    events.event('cache', 'ok', cleared=clear, reason=reason)
-    entry['cache'] = clear
-    if prestashop:
-        stage[0] = 'media'
-        raised, reason = media_decision(project, media, entries, commit, rollback, changed)
-        if raised:
-            raise_media_version(project, target, path)
-        events.event('media', 'ok', raised=raised, reason=reason, versions=False)
-        entry['media'] = raised
-        entry['ps_version'] = project.settings.get('PS_VERSION')
-    events.event('reload', 'skipped')
-    last_scripts(project, values, changed, stage, events, manual, target, path)
+    after_deploy(project, {**values, **applied_values(entry)}, changed, stage, events, target, path)
     replace_last(project, entry)
     stage[0] = 'completed'
     print(f'Deployed {ref} ({commit[:12]}) to ENV={project.environment} (files only).')

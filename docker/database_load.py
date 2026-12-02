@@ -251,7 +251,8 @@ def run_after_load(project, required=False):
 
 
 def after_load(project):
-    """Everything that follows loading data: pending migrations, shop policy and a schema report."""
+    """Everything that follows loading data: pending migrations, shop policy, pending script migrations (php-fpm
+    running), a schema report and the after-load scripts."""
     from database_migrations_guarded import migrate, migrations_directory, migrations_enabled
     if migrations_enabled(project) and migrations_directory(project).is_dir():
         migrate(project)
@@ -266,6 +267,10 @@ def after_load(project):
             # Outside prod the load gave the shops their local domains: the old .htaccess rewrites the old ones.
             from project_prestashop import ensure_htaccess
             ensure_htaccess(project, regenerate=project.environment != 'prod')
+    if project.environment != 'test':  # make test-prepare runs them once ENV=test has started
+        # The one-time scripts of scripts/migrations/ that this database has not run yet (it may come from LIVE).
+        from script_migrations import after_load as script_migrations
+        script_migrations(project)
     if project.settings.get("SCHEMA_DIRECTORY"):
         from database_schema import schema_report
         schema_report(project)

@@ -35,8 +35,6 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 RELEASE, TARGET, DEPLOY = '/release', '/target', '/deploy'
 STAGING_PREFIX = '.setup-staging-'
-MODULE_VERSION = re.compile(rb"\$this->version\s*=\s*['\"]([^'\"]+)['\"]")
-MODULE_READ_LIMIT = 1024 * 1024
 
 
 def check_mounts():
@@ -235,32 +233,6 @@ def attributes(source, dest):
         pass  # an O_PATH descriptor (no read permission): left as it is
 
 
-def modules():
-    """PrestaShop's module versions: modules/<m>/<m>.php, regular files only (opened without following a link, a FIFO
-    not waited for), at most 1 MiB each."""
-    versions = {}
-    root = os.path.join(RELEASE, 'modules')
-    if not os.path.isdir(root) or os.path.islink(root):
-        sys.stdout.write('{}')
-        return 0
-    for name in sorted(os.listdir(root)):
-        folder = os.path.join(root, name)
-        if not re.match(r'^[A-Za-z0-9_]{1,64}$', name) or os.path.islink(folder) or not os.path.isdir(folder):
-            continue
-        try:
-            fd = os.open(os.path.join(folder, name + '.php'), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-        except OSError:
-            continue
-        with os.fdopen(fd, 'rb') as handle:
-            if not stat.S_ISREG(os.fstat(handle.fileno()).st_mode):
-                continue
-            match = MODULE_VERSION.search(handle.read(MODULE_READ_LIMIT))
-        if match:
-            versions[name] = match.group(1).decode('utf-8', 'replace')
-    sys.stdout.write(json.dumps(versions))
-    return 0
-
-
 def release_directories(path):
     folder = inside(os.path.join(RELEASE, path), RELEASE)
     names = []
@@ -279,7 +251,7 @@ def main(arguments):
     operation, rest = arguments[0], arguments[1:]
     check_mounts()
     operations = {'extract': extract, 'write': write, 'manifest': manifest, 'directories': directories,
-                  'push': push, 'remove': remove, 'modules': modules, 'release-directories': release_directories}
+                  'push': push, 'remove': remove, 'release-directories': release_directories}
     if operation not in operations:
         raise SystemExit('sandbox: unknown operation %r' % (operation,))
     return operations[operation](*rest)

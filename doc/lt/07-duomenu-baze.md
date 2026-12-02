@@ -146,7 +146,7 @@ Tvarka:
 3. database/after-import/common/*.sql, tada database/after-import/<ENV>/*.sql (kiekvienoje – pirma pagrindinės DB, tada papildomų schemų <schema>/*.sql)
 4. Integracijų išjungimas database/after-import/integrations/*.sql (tik ne prod).
 5. Jei paprašyta: fixtures (db-fixtures=RINKINYS).
-6. Laukiančios migracijos.
+6. Laukiančios migracijos, tada laukiantys vienkartiniai scriptai `scripts/migrations/` (kai `php-fpm` veikia; ENV=test – kai `test-prepare` jį paleidžia).
 7. PS cache ir pašto politika, cache išvalymas, PHP perkrovimas (jei PHP veikia).
 8. Schemos ataskaita: kuo DB skiriasi nuo šakos snapshot'o (tik įspėjimas).
 ```
@@ -218,7 +218,7 @@ make db-migrate dry=1    # tik parodo, kurios ir kokį SQL vykdytų
 
 Pritaiko laukiančias migracijas vieną kartą kiekvienai DB ir įrašo jas į lentelę `setup_migrations` pagrindinėje DB (jos snapshot'e nėra): vardą, kontrolinę sumą ir laiką. Nepavykusi migracija neįrašoma: pataisyk ir paleisk dar kartą (jau įvykdyti apsaugoti sakiniai praleidžiami). Jau pritaikyta, bet vėliau pakeista migracija nekartojama, tik įspėjama; rollback dalies pakeitimas po pritaikymo įspėjimo nesukelia.
 
-Migracijos automatiškai paleidžiamos po `db-import`, `db-load`, `test-prepare` ir `deploy`. Deploy'aus tvarka: kodas → modulių upgrade'ai → migracijos → schemos ataskaita.
+Migracijos automatiškai paleidžiamos po `db-import`, `db-load`, `test-prepare` ir `deploy`. Deploy'aus tvarka: kodas → projekto `after-rsync` scriptai → migracijos → vertimų migracijos → schemos ataskaita → vienkartiniai scriptai ([`scripts/migrations/`](09-aplinkos.md#vienkartiniai-scriptai-scriptsmigrations)) → projekto `after-deploy` scriptai.
 
 ### Po `git pull`
 

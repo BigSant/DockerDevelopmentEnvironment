@@ -92,8 +92,9 @@ demo/
 │   │   ├── prestashop/                # parameters.override.php / settings.override.php
 │   │   ├── composer/                  # Savas parduotuvės composer.json / composer.lock
 │   │   ├── startup/                   # *.sh, vykdomi prieš PHP-FPM startą
-│   │   ├── deploy/                    # Deploy scriptai: build/, after-rsync/, after-deploy/ (common/, <aplinka>/), scripts/
+│   │   ├── deploy/                    # Deploy scriptai: build/, after-rsync/, after-deploy/ (common/, <aplinka>/)
 │   │   └── environment.json           # Neprivalomi aplikacijos env reikalavimai
+│   ├── scripts/migrations/            # Vienkartiniai scriptai (kiekvienas vieną kartą kiekvienoje aplinkoje)
 │   ├── database/
 │   │   ├── schema/                    # Lentelių snapshot'as (commit hook'as jį atnaujina)
 │   │   ├── table-registry.txt         # Privalomas lentelių registras
@@ -134,6 +135,7 @@ demo/
 | `config/cron/crontab*` | Cron užduotys | Kai `SERVICES` turi `cron` | Taip |
 | `database/after-import/` | SQL po DB užkėlimo | `db-import`, `db-load`, `test-prepare` | Taip |
 | `database/schema/`, `table-registry.txt`, `migrations/` | DB kaip kodas | Commit hook'as, `db-*` komandos | Taip |
+| `scripts/migrations/` | Vienkartiniai scriptai (pvz. modulio įdiegimas) | `deploy`, `db-import`, `db-load`, `test-prepare`, `script-*` komandos | Taip |
 | `database/data/<rinkinys>/` | Anonimizuotas bazinis rinkinys | `db-load`, `test-prepare` | Taip |
 | `.generated/`, `../data/` | Veikiančios aplinkos būsena | Sukuria komandos | Ne |
 
