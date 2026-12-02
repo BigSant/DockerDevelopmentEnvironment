@@ -10,29 +10,31 @@ make deploy ENV=stage|prod|<extra> [ref=TAG] [backup=1] [rollback=1 [to=COMMIT]]
      the previously deployed release had it and this one does not (release manifests);
   4. the project's after-rsync scripts in the PHP container (config/deploy/after-rsync/common/, after-rsync/<ENV>/, or
      an earlier setup's after-rsync.sh; the first failure stops the deploy), pending setup migrations, translation
-     migrations, a schema report, then the project's after-deploy scripts (config/deploy/after-deploy/...).
-What the code itself needs on a deploy (the application cache, OPcache through a php-fpm reload, module upgrades,
-CSS/JS versions, indexes) is the project's: its scripts decide it, setup only runs them. They get DEPLOY_ENV and DEPLOY_COMMIT (build scripts: only
+     migrations, a schema report, the pending script migrations (script_migrations: scripts/migrations/, each once
+     per environment), then the project's after-deploy scripts (config/deploy/after-deploy/...).
+What the code itself needs on a deploy (the application cache, OPcache through a php-fpm reload, CSS/JS versions,
+indexes) is the project's: its scripts decide it, setup only runs them. They get DEPLOY_ENV and DEPLOY_COMMIT (build scripts: only
 these); after the copy also DEPLOY_PREVIOUS_COMMIT, DEPLOY_PREVIOUS_FAILED, DEPLOY_ROLLBACK, DEPLOY_PS_VERSION,
 DEPLOY_PREVIOUS_PS_VERSION, DEPLOY_CHANGED_FILES (a file listing the code paths changed since the previous deploy, set
-only when Git can tell), the after-deploy scripts DEPLOY_MIGRATIONS and DEPLOY_TRANSLATIONS, and every project
+only when Git can tell), the after-deploy scripts DEPLOY_MIGRATIONS, DEPLOY_TRANSLATIONS and DEPLOY_SCRIPT_MIGRATIONS,
+and every project
 variable vars= names (the pipeline variables the project's own pipeline file declares; project_scripts.variables).
 Every step that knows an application follows PROFILE: an empty (generic) profile reads and protects
 nothing of PrestaShop, so .htaccess, robots.txt and modules/ are code like any other tracked file.
 rollback=1 deploys the previous release again (to=COMMIT: that completed deploy's release, built again when it is no
-longer kept); the database comes back from the backup by hand, or make db-rollback deployed=COMMIT undoes the setup
-migrations the later deploys applied (make pipeline-rollback does both; the scripts then get those names in
-DEPLOY_MIGRATIONS).
+longer kept); the database comes back from the backup by hand, or make script-rollback / db-rollback deployed=COMMIT
+undo the script and setup migrations the later deploys applied (make pipeline-rollback does all; the scripts then get
+those names in DEPLOY_SCRIPT_MIGRATIONS and DEPLOY_MIGRATIONS).
 DEPLOY_MODE=files (a target without Docker; project_target.files_only): steps 1 and 3, the manifests, the history and
 rollback as above; nothing that needs a container or the database: no backup (refused), no environment files, no
-migrations or schema report. The after-rsync and after-deploy scripts (and an earlier setup's
+migrations, schema report or script migrations. The after-rsync and after-deploy scripts (and an earlier setup's
 config/deploy/after-rsync-files.sh) run on the target itself (sh -e in the code tree, over ssh).
 attempt=ID (make pipeline-deploy's DEPLOY_ATTEMPT) records the attempt in the history entry and, for a deploy (not a
 rollback), each stage as an event of its attempt file (project_attempts): backup, code, hook, migrations,
-after-deploy.
+script-migrations, after-deploy.
 The history is written under the environment's lock (project_attempts.environment_lock), and right after the copy:
 until the deploy completes, its entry says `"failed": "incomplete"`, then the stage that failed (`after-rsync`,
-`migrations`, `after-deploy/common/010-x.sh`, ...), so the history always names the code the target holds.
+`migrations`, `script-migrations/<file>`, `after-deploy/common/010-x.sh`, ...), so the history always names the code the target holds.
 """
 
 from datetime import datetime, timezone
@@ -656,14 +658,15 @@ def deployed_entry(entries, commit):
     return matches[-1]
 
 
-def migrations_after(entries, commit):
-    """The setup migrations the deploys after the latest completed deploy of commit applied, in the order they were
-    applied (make db-rollback deployed=COMMIT undoes them, newest first)."""
+def migrations_after(entries, commit, key='migrations'):
+    """The setup migrations (key script_migrations: the script migrations) the deploys after the latest completed
+    deploy of commit applied, in the order they were applied (make db-rollback / script-rollback deployed=COMMIT undo
+    them, newest first)."""
     index = max(position for position, entry in enumerate(entries)
                 if entry['commit'] == commit and not entry.get('failed'))
     names = []
     for entry in entries[index + 1:]:
-        names += [name for name in entry.get('migrations') or [] if name not in names]
+        names += [name for name in entry.get(key) or [] if name not in names]
     return names
 
 
@@ -683,8 +686,10 @@ def locked_deploy(project, ref, backup, rollback, attempt, to=None, variables=No
     from project_release import check_project_root, release_model, release_settings
     if to and not rollback:
         raise ValueError('to=COMMIT goes with rollback=1 (deploy a commit with ref=)')
-    # Every deploy script directory, before anything changes.
+    # Every deploy script directory and the script migrations, before anything changes.
     project_scripts.check_all(project.directory)
+    import script_migrations
+    script_migrations.check(project.directory)
     variables = dict(variables or {})
     if attempt:
         check_attempt(attempt, 'attempt')
@@ -731,6 +736,11 @@ def locked_deploy(project, ref, backup, rollback, attempt, to=None, variables=No
             print(f'    The release rolled back applied {len(applied)} migrations ({", ".join(applied)}); the database keeps them.\n'
                   f'    Undo them with: make db-rollback ENV={project.environment} steps={len(applied)} '
                   '(dry=1 shows the SQL first)')
+        ran = migrations_after(entries, commit, 'script_migrations') if to else \
+            entries[-1].get('script_migrations') or []
+        if ran:
+            print(f'    The deploys after it ran {len(ran)} script migrations ({", ".join(ran)}); unless make script-rollback '
+                  f'ENV={project.environment} deployed={commit[:12]} ran first (make pipeline-rollback does), they stay.')
     else:
         if not ref:
             raise ValueError('Name the shop release to deploy: make deploy ENV=... ref=TAG')
@@ -770,8 +780,9 @@ def locked_deploy(project, ref, backup, rollback, attempt, to=None, variables=No
               flush=True)
     if attempt:
         entry['attempt'] = attempt
-    # A rollback to=COMMIT after make db-rollback deployed=COMMIT: the setup migrations the later deploys applied.
+    # A rollback to=COMMIT after make script-rollback / db-rollback deployed=COMMIT: what the later deploys applied.
     undone = migrations_after(entries, commit) if rollback and to else []
+    undone_scripts = migrations_after(entries, commit, 'script_migrations') if rollback and to else []
     # The protected directories the release sends after its code: a link leading out of the release is refused now,
     # before anything is copied.
     protected_release_files(project, release)
@@ -817,7 +828,7 @@ def locked_deploy(project, ref, backup, rollback, attempt, to=None, variables=No
                                        variables)
         stage[0] = 'environment'
         return finish_deploy(project, entries, commit, ref, rollback, deploy_path, entry, events, stage, ready,
-                             variables, undone)
+                             variables, undone, undone_scripts)
     except Exception:
         if stage[0] != 'completed':
             replace_last(project, {**entry, 'failed': stage[0], **pending})
@@ -825,10 +836,11 @@ def locked_deploy(project, ref, backup, rollback, attempt, to=None, variables=No
 
 
 def finish_deploy(project, entries, commit, ref, rollback, deploy_path, entry, events, stage, ready=lambda: None,
-                  variables=None, undone=()):
+                  variables=None, undone=(), undone_scripts=()):
     """After the copy: environment files, the after-rsync scripts, migrations, translation migrations, the schema
-    report, the after-deploy scripts, then the completed entry. stage[0] names the step running,
-    which a failure is recorded with. undone: the migrations a rollback's make db-rollback undid (DEPLOY_MIGRATIONS)."""
+    report, the script migrations, the after-deploy scripts, then the completed entry. stage[0] names the step running,
+    which a failure is recorded with. undone: the migrations a rollback's make db-rollback undid (DEPLOY_MIGRATIONS);
+    undone_scripts: the script migrations its make script-rollback undid (DEPLOY_SCRIPT_MIGRATIONS)."""
     # The environment files the containers mount follow the deployed commit too (DEPLOY_PATH elsewhere).
     from project_release import sync_environment
     sync_environment(project, deploy_path)
@@ -846,13 +858,18 @@ def finish_deploy(project, entries, commit, ref, rollback, deploy_path, entry, e
     if hooked:
         events.event('hook', 'ok', seconds=round(time.monotonic() - started, 1))
     from database_migrations_guarded import migrate, migrations_directory, migrations_enabled
-    if migrations_enabled(project) and migrations_directory(project).is_dir():
+    import script_migrations
+    if rollback:
+        # Older code: nothing new to apply, and the environment checkout (a separate shop repository's stays at the
+        # pipeline commit) still holds what make script-rollback / db-rollback deployed= just undid.
+        print('==> a rollback applies no setup, translation or script migrations', flush=True)
+    if not rollback and migrations_enabled(project) and migrations_directory(project).is_dir():
         ready()
         stage[0] = 'migrations'
         # Recorded with the deploy: rollback=1 names them for make db-rollback.
         entry['migrations'] = migrate(project)
         events.event('migrations', 'ok', applied=entry['migrations'])
-    if is_prestashop(project):
+    if is_prestashop(project) and not rollback:
         # The developers' translations: each translation migration once, recorded in setup_migrations.
         from project_translations import migrate_translations, migrations_directory as translation_migrations
         if translation_migrations(project).is_dir():
@@ -863,7 +880,15 @@ def finish_deploy(project, entries, commit, ref, rollback, deploy_path, entry, e
         stage[0] = 'schema'
         from database_schema import schema_report
         schema_report(project)
-    values = {**values, **applied_values(entry, undone)}
+    if not rollback and script_migrations.migration_files(project.directory):
+        ready()
+        stage[0] = 'script-migrations'
+        started = time.monotonic()
+        # Recorded with the deploy: a rollback to an earlier deploy names them for make script-rollback.
+        entry['script_migrations'] = script_migrations.migrate(project, values, changed, stage=stage)
+        events.event('script-migrations', 'ok', seconds=round(time.monotonic() - started, 1),
+                     applied=entry['script_migrations'])
+    values = {**values, **applied_values(entry, undone, undone_scripts)}
     after_deploy(project, values, changed, stage, events)
     replace_last(project, entry)
     stage[0] = 'completed'  # recorded: what follows only reports
@@ -875,11 +900,13 @@ def finish_deploy(project, entries, commit, ref, rollback, deploy_path, entry, e
     return commit
 
 
-def applied_values(entry, undone=()):
-    """DEPLOY_MIGRATIONS (what this deploy applied, or the rollback's make db-rollback undid) and DEPLOY_TRANSLATIONS
-    for the after-deploy scripts."""
+def applied_values(entry, undone=(), undone_scripts=()):
+    """DEPLOY_MIGRATIONS (what this deploy applied, or the rollback's make db-rollback undid), DEPLOY_TRANSLATIONS and
+    DEPLOY_SCRIPT_MIGRATIONS (what this deploy ran, or the rollback's make script-rollback undid) for the after-deploy
+    scripts."""
     return {'DEPLOY_MIGRATIONS': ' '.join(entry.get('migrations') or undone or ()),
-            'DEPLOY_TRANSLATIONS': ' '.join(entry.get('translations') or ())}
+            'DEPLOY_TRANSLATIONS': ' '.join(entry.get('translations') or ()),
+            'DEPLOY_SCRIPT_MIGRATIONS': ' '.join(entry.get('script_migrations') or undone_scripts or ())}
 
 
 def after_deploy(project, values, changed, stage, events, target=None, path=None):
@@ -903,7 +930,7 @@ def finish_files_deploy(project, entries, commit, ref, rollback, target, path, e
     completed entry. Nothing there runs in a container or reaches a database setup manages: those steps are left out,
     said once."""
     print('DEPLOY_MODE=files: no container or database on the target: environment files, setup migrations, '
-          'translation migrations and the schema report are left out.', flush=True)
+          'translation migrations, the schema report and the script migrations are left out.', flush=True)
     values, changed = script_values(project, entries, commit, rollback, variables)
     started = time.monotonic()
     try:

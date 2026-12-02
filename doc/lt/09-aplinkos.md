@@ -158,7 +158,7 @@ make deploy ENV=prod ref=v1.4.0
 1. **Release'as:** `git archive` iš kodo repozitorijos, `composer install --no-dev` release PHP image'e, `PS_RELEASE_PATHS` (PrestaShop), projekto build scriptai `config/deploy/build/` (pvz. frontend'o `npm ci && npm run build`, žr. [deploy scriptai](#deploy-scriptai-configdeploy)). Build'o konteineris pagal nutylėjimą naudoja build serverio tinklą (`--network host`). Projekto kodas (Composer scriptai, build scriptai) ten vykdomas, todėl, jei jį gali keisti agento šaka, nustatyk `RELEASE_BUILD_NETWORK=bridge` (internetas be serverio tinklo) arba `none` (be tinklo, kai nieko nereikia siųstis).
 2. **DB kopija (tik su `backup=1`):** taikinio DB kopija į šį kompiuterį pagal registrą (`.generated/backups/`). Prieš pirmą setup'o DB naudojimą (kopiją, migracijas) deploy'us iki 60 s laukia, kol DB atsakys per TCP (`SELECT 1`): ką tik `make deploy-images` perkrautas MySQL atsako į healthcheck'ą anksčiau, nei klauso TCP. Pagal nutylėjimą nedaroma; rinkis `backup=1`, kai deploy'us keičia duomenis (migracijos, projekto scriptai).
 3. **rsync** į `DEPLOY_SSH:DEPLOY_PATH/app/prod/public`:
-   - saugomi keliai niekada neperrašomi ir netrinami. PrestaShop profilio: `var/`, `img/`, `upload/`, `download/`, `cache/`, `config/themes/`, konfigūracijos failas, `.htaccess`, `robots.txt`, `sitemap*.xml`, modulių ir temos modulių vertimai (`modules/*/translations/`, `themes/*/modules/*/translations/`), laiškų temos (`mails/<iso>/lang.php`, `themes/*/mails/<iso>/lang.php`), kalbų paketai (`translations/<locale>/`, pvz. `translations/lt-LT/`) ir vertimų eksportai (`translations/export/`) ir kt. Vertimus redaguoja BO serveryje, o kalbų paketus serveryje rašo paketų diegimas ar atnaujinimas BO ir vertimo moduliai (pvz. `ets_translate` papildo `*.xlf`), todėl jie yra turinys: parduotuvės repo jų nelaiko (ignoruoja), o rsync jų neliečia; programuotojo vertimus atveža 7 žingsnis ([Vertimai](#vertimai-translations)). Laiškų šablonai `mails/` (`*.html`, `*.txt`) yra kodas. Generic profilis jų nesaugo: `.htaccess` (maršrutai, Basic auth), `robots.txt` ir kiti sekami failai keliauja kaip kodas. Visiems profiliams papildomai – `DEPLOY_PROTECTED_PATHS` (pvz. duomenų ir log'ų katalogai kodo medyje) ir įrankių katalogai (`.git/`, `.idea/`, …);
+   - saugomi keliai niekada neperrašomi ir netrinami. PrestaShop profilio: `var/`, `img/`, `upload/`, `download/`, `cache/`, `config/themes/`, konfigūracijos failas, `.htaccess`, `robots.txt`, `sitemap*.xml`, modulių ir temos modulių vertimai (`modules/*/translations/`, `themes/*/modules/*/translations/`), laiškų temos (`mails/<iso>/lang.php`, `themes/*/mails/<iso>/lang.php`), kalbų paketai (`translations/<locale>/`, pvz. `translations/lt-LT/`) ir vertimų eksportai (`translations/export/`) ir kt. Vertimus redaguoja BO serveryje, o kalbų paketus serveryje rašo paketų diegimas ar atnaujinimas BO ir vertimo moduliai (pvz. `ets_translate` papildo `*.xlf`), todėl jie yra turinys: parduotuvės repo jų nelaiko (ignoruoja), o rsync jų neliečia; programuotojo vertimus atveža 6 žingsnis ([Vertimai](#vertimai-translations)). Laiškų šablonai `mails/` (`*.html`, `*.txt`) yra kodas. Generic profilis jų nesaugo: `.htaccess` (maršrutai, Basic auth), `robots.txt` ir kiti sekami failai keliauja kaip kodas. Visiems profiliams papildomai – `DEPLOY_PROTECTED_PATHS` (pvz. duomenų ir log'ų katalogai kodo medyje) ir įrankių katalogai (`.git/`, `.idea/`, …);
    - release'o failai saugomuose keliuose atvežami atskirai: saugomi katalogai gauna tik tuos release failus, kurių taikinys neturi (`cache/.htaccess`, apsauginiai `index.php`), o `PS_RELEASE_PATHS` keliai saugomų katalogų viduje (pvz. `img/admin`) – visus release failus, be `--delete`;
    - failas taikinyje pašalinamas tik tada, kai jį atvežė ankstesnis release'as, o naujasis nebe. Pirmas deploy'us nieko netrina. Release'o failų sąrašas saugomas JSON (`manifests/<sha12>.json`), todėl failo vardas su eilutės lūžiu neįterpia kito kelio. Vardas, kuris išeina iš kodo medžio (absoliutus, su `..`) ar turi valdymo simbolių, nešalinamas. Nuoroda kodo medžio viduje (pvz. `public -> actual`) sekama, bet failas paliekamas, jei per ją pasiekiamas failas ar katalogas, kurį atveža naujas release'as, saugomas kelias arba vieta už kodo medžio (pvz. `legacy -> actual`, o naujas release'as atveža `actual/old.php`). Visi vardai ir keliai lyginami kaip baitai, todėl serverio locale (pvz. `LC_ALL=C`) nieko nekeičia. Serveryje šalinama tik su `python3` 3.3+; be jo nešalinama nieko, o visi failai lieka laukti. Failas, kurio pašalinti nepavyko, istorijoje pažymimas `pending_removals`, ir kitas deploy'us bando dar kartą. Jei šalinimo žingsnis nepavyko visas, kitas deploy'us (net to paties release'o) šalina pagal visus taikinyje likusius release'us. **Grėsmių modelis:** šalinama tik patikimas turinys. Apsauga nuo priešiško medžio (nuorodų, sukeistų šalinimo metu) – būsimas darbas izoliuotame konteineryje, kurį paskelbs `release-hardened-v1`;
    - PrestaShop moduliai, kurie yra tik serveryje (pvz. įdiegti kliento), paliekami ir parodomi įspėjime.
@@ -167,9 +167,10 @@ make deploy ENV=prod ref=v1.4.0
 5. **Setup SQL migracijos**, jei projektas jas turi (`database/migrations/`, be `DATABASE_AS_CODE=off`), ir schemos ataskaita.
 6. **Vertimų migracijos** – tik PrestaShop, kai aplinkos repo turi `translations/migrations/`: kiekviena dar nepritaikyta,
    po vieną kartą ([Vertimai](#vertimai-translations)).
-7. **Projekto `after-deploy` scriptai** (`config/deploy/after-deploy/`): paskutiniai, po migracijų – čia projektas išvalo aplikacijos cache, perkrauna php-fpm (OPcache), pakelia CSS/JS versijas, atnaujina indeksus. Gauna ir `DEPLOY_MIGRATIONS` bei `DEPLOY_TRANSLATIONS` (ką šis deploy'us pritaikė). Vykdomi ir rollback'e (`DEPLOY_ROLLBACK=1`). Nepavykus deploy'us įrašomas kaip nepavykęs su scripto vardu.
+7. **Vienkartiniai scriptai** (`scripts/migrations/`, [vienkartiniai scriptai](#vienkartiniai-scriptai-scriptsmigrations)): kiekvienas dar neįvykdytas, po vieną kartą, `php-fpm` konteineryje (pvz. naujo modulio įdiegimas). Nepavykęs neįrašomas ir sustabdo deploy'ų (`"failed": "script-migrations/<failas>"`).
+8. **Projekto `after-deploy` scriptai** (`config/deploy/after-deploy/`): paskutiniai, po migracijų – čia projektas išvalo aplikacijos cache, perkrauna php-fpm (OPcache), pakelia CSS/JS versijas, atnaujina indeksus. Gauna ir `DEPLOY_MIGRATIONS`, `DEPLOY_TRANSLATIONS` bei `DEPLOY_SCRIPT_MIGRATIONS` (ką šis deploy'us pritaikė ir įvykdė). Vykdomi ir rollback'e (`DEPLOY_ROLLBACK=1`). Nepavykus deploy'us įrašomas kaip nepavykęs su scripto vardu.
 
-**Ką deploy'us daro su kodu, sprendžia projektas.** Setup deploy'aus metu nevalo aplikacijos cache, neperkrauna php-fpm (OPcache) ir nekelia CSS/JS versijų: tai daro projekto scriptai, kurie patys sprendžia, kada (pagal `DEPLOY_*` reikšmes ir projekto pipeline kintamuosius). Setup'ui lieka tai, kas bendra visiems: image'ai (`IMAGES`), cron (`CRON`), DB kopija (`BACKUP`), kodo kopijavimas ir setup migracijos. **Be projekto cache ir OPcache scriptų** naujas kodas gali būti nematomas (senas Symfony konteineris, OPcache su `validate_timestamps=0` prod'e), todėl juos pridėk prieš pereidamas į šią setup versiją (pavyzdžiai žemiau). `CACHE_CLEAR_COMMAND` lieka tik `make cache-clear` ir `make translations-migrate` serveryje.
+**Ką deploy'us daro su kodu, sprendžia projektas.** Setup deploy'aus metu nevalo aplikacijos cache, neperkrauna php-fpm (OPcache) ir nekelia CSS/JS versijų: tai daro projekto scriptai, kurie patys sprendžia, kada (pagal `DEPLOY_*` reikšmes ir projekto pipeline kintamuosius). Setup'ui lieka tai, kas bendra visiems: image'ai (`IMAGES`), cron (`CRON`), DB kopija (`BACKUP`), kodo kopijavimas, setup, vertimų migracijos ir vienkartiniai scriptai. **Be projekto cache ir OPcache scriptų** naujas kodas gali būti nematomas (senas Symfony konteineris, OPcache su `validate_timestamps=0` prod'e), todėl juos pridėk prieš pereidamas į šią setup versiją (pavyzdžiai žemiau). `CACHE_CLEAR_COMMAND` lieka tik `make cache-clear` ir `make translations-migrate` serveryje.
 
 ### Deploy scriptai (`config/deploy/`)
 
@@ -203,6 +204,7 @@ config/deploy/
 | `DEPLOY_PS_VERSION`, `DEPLOY_PREVIOUS_PS_VERSION` | tik PrestaShop: dabartinė `PS_VERSION` ir ankstesnio deploy'aus (tuščia, jei nežinoma) |
 | `DEPLOY_CHANGED_FILES` | kelias iki failo su parduotuvės keliais, pasikeitusiais nuo ankstesnio deploy'aus (po vieną eilutėje). **Nenustatytas**, kai Git negali palyginti ar tai pirmas deploy'us – tada laikyk, kad pasikeitė viskas |
 | `DEPLOY_MIGRATIONS`, `DEPLOY_TRANSLATIONS` | tik `after-deploy`: šio deploy'aus pritaikytos setup ir vertimų migracijos (per tarpą); rollback'e – `make db-rollback` atšauktos migracijos |
+| `DEPLOY_SCRIPT_MIGRATIONS` | tik `after-deploy`: šio deploy'aus įvykdyti vienkartiniai scriptai (per tarpą); rollback'e – `make script-rollback` atšaukti |
 | projekto kintamieji | žr. žemiau |
 
 **Projekto kintamieji.** Projektas savo `bitbucket-pipelines.yml` prideda kintamuosius, kokių reikia jo scriptams, pvz. `MEDIA_VERSION` ar `CACHE`. Kiekvienas `variables:` sąraše deklaruotas vardas (GitHub – `workflow_dispatch` `inputs`, kuriuos workflow perduoda `env:` tuo pačiu vardu didžiosiomis raidėmis), išskyrus setup'o (`REF`, `IMAGES`, `CRON`, `BACKUP`, `ROLLBACK`, `HEALTH`), jei nustatytas, keliauja į `make deploy vars=…` ir iš ten nepakitęs į `after-rsync` ir `after-deploy` scriptus. Deployment variables (paslaptys) neperduodamos – jos nedeklaruojamos `variables:` sąraše. Vardas – didžiosios raidės, skaitmenys ir `_`, ne `DEPLOY_`/`SETUP_`/`BITBUCKET_`/`GITHUB_`; reikšmė – viena eilutė iki 1024 simbolių, kitaip deploy'us atmetamas prieš bet kokį pakeitimą. Ankstesnių versijų `CACHE`, `MEDIA_VERSION`, `SCRIPTS`, kurių projektas nedeklaruoja (pvz. Server OPS siunčia `CACHE=yes`), praleidžiami su pastaba. Rankiniu būdu: `make deploy ENV=stage ref=v1 vars="MEDIA_VERSION=yes"`.
@@ -309,6 +311,41 @@ git -C public status
 ```
 
 Modulis nukopijuojamas į `app/public/modules/mymodule`. Peržiūrėk ir commit'ink jį į parduotuvės repozitoriją. Jei toks katalogas lokaliai jau yra, komanda atsisako (kodo kopija laimi).
+
+### Vienkartiniai scriptai (`scripts/migrations/`)
+
+Kaip SQL ir vertimų migracijos, tik scriptas: kiekvienas vykdomas **vieną kartą kiekvienoje aplinkoje**, kai jį atneša kodas. Pvz. naujas modulis įdiegiamas iš karto, kai jis atkeliauja, modulio atnaujinimas paleidžiamas su tuo deploy'umi, kuris jį atveža.
+
+```text
+scripts/migrations/
+  20261203101500-install-newmodule.sh
+  20261203101500-install-newmodule.rollback.sh   neprivalomas: kelias atgal
+```
+
+```bash
+make script-migration name=install-newmodule   # sukuria abu failus (#!/bin/sh, set -eu)
+make script-migrate [ENV=stage] [dry=1]          # įvykdo laukiančius (dry=1 – tik išvardija)
+make script-rollback [steps=N|to=VARDAS|deployed=COMMIT] [dry=1]
+```
+
+```sh
+#!/bin/sh
+set -eu
+php bin/console prestashop:module install newmodule
+```
+
+```sh
+#!/bin/sh
+set -eu
+php bin/console prestashop:module uninstall newmodule
+```
+
+- Vardai `<YYYYMMDDHHMMSS>-<vardas>.sh` (mažosios raidės, skaitmenys, `-`, `_`, `.`), vykdoma pagal vardą; `<tas pats>.rollback.sh` – jo atšaukimas. Kitoks failas kataloge (taškiniai praleidžiami) atmetamas prieš bet kokį pakeitimą.
+- Vykdoma `php-fpm` konteineryje kodo šaknyje (`sh -e`) su tomis pačiomis reikšmėmis kaip deploy scriptai (`DEPLOY_*`, projekto kintamieji) ir `DEPLOY_SCRIPT_MIGRATION` (paties scripto vardas). Komandoje (`make script-migrate`, po DB užkėlimo) – `DEPLOY_ENV` ir `DEPLOY_ROLLBACK`.
+- Įvykdyti įrašomi pagrindinės DB lentelėje `setup_script_migrations` (vardas, kontrolinė suma, laikas). Ji setup'o, ne projekto: į snapshot'ą ir registrą nepatenka, bet keliauja su DB kopija, todėl iš LIVE paimta kopija jau žino, kas įvykdyta. Nepavykęs scriptas neįrašomas ir sustabdo likusius; pataisytas bus vykdomas kitą kartą. Jau įvykdytas, bet vėliau pakeistas nekartojamas, tik įspėjama.
+- **Deploy'aus metu** – po SQL ir vertimų migracijų bei schemos ataskaitos, prieš `after-deploy` scriptus (jie gauna `DEPLOY_SCRIPT_MIGRATIONS`). **Po `make db-import`, `db-load`, `test-prepare`** – laukiantys vykdomi, kai `php-fpm` veikia (kitaip – pastaba ir `make script-migrate`). Rinkinys (`db-load set=dev`) įrašų neturi, todėl po jo scriptai vykdomi iš naujo: rašyk juos taip, kad DB, kuri pakeitimą jau turi, nesugadintų (pvz. modulio įdiegimą praleisk, jei jis jau įdiegtas).
+- **Rollback'as:** `rollback-*` pipeline'as (`make script-rollback deployed=…`) vėlesnių deploy'ų įvykdytus scriptus atšaukia nuo naujausio jų `.rollback.sh`, dar prieš SQL migracijų atšaukimą ir kodo keitimą (dabartinis checkout'as turi jų failus). Jei bent vienas neturi `.rollback.sh` (ar SQL migracija – `-- Rollback:` dalies), atsisakoma ir niekas nekeičiama. Pats rollback deploy'us migracijų ir scriptų nevykdo.
+- Taikinyje tik failams (`DEPLOY_MODE=files`) jų nėra: nėra DB, kurioje setup galėtų įrašyti, kas įvykdyta.
 
 ### Failų kopijos (`BACKUP_FILE_PATHS`)
 
@@ -430,7 +467,7 @@ Iš naujo išsiunčia ankstesnį sėkmingai įdiegtą release'ą (build kompiute
 
 `make db-rollback ENV=prod deployed=COMMIT` atšaukia migracijas, kurias pritaikė deploy'ai po to commit'o deploy'aus (naujausia pirmiau, pagal deploy istorijos `migrations`). Prieš keičiant ką nors patikrinamos visos: jei kuri neturi `-- Rollback:` dalies, nevykdoma nieko. Vertimų migracijos neatšaukiamos (jos neturi kelio atgal).
 
-Pipeline'u tai daro **`rollback-stage` / `rollback-production`** (`make pipeline-rollback`): DB kopija (`make db-backup`), `make db-rollback deployed=…`, tada `make deploy rollback=1 to=…` (scriptai gauna `DEPLOY_ROLLBACK=1` ir atšauktų migracijų vardus `DEPLOY_MIGRATIONS`). `REF` – sėkmingai deploy'into commit'o (ar tag'o) kodas; tuščias – deploy'us prieš paskutinį. Dabar veikiantis ar niekada sėkmingai nedeploy'intas commit'as atmetamas su paskutinių deploy'ų sąrašu. Migracijos atšaukiamos iš dabartinio checkout'o (jame yra jų failai), dar prieš keičiant kodą. Taikinyje tik failams DB kopijos ir migracijų nėra (parašoma pastaba).
+Pipeline'u tai daro **`rollback-stage` / `rollback-production`** (`make pipeline-rollback`): DB kopija (`make db-backup`), `make script-rollback deployed=…` (vienkartinių scriptų `.rollback.sh`), `make db-rollback deployed=…`, tada `make deploy rollback=1 to=…` (scriptai gauna `DEPLOY_ROLLBACK=1` ir atšauktų migracijų vardus `DEPLOY_MIGRATIONS`, `DEPLOY_SCRIPT_MIGRATIONS`; pats rollback deploy'us migracijų nevykdo). `REF` – sėkmingai deploy'into commit'o (ar tag'o) kodas; tuščias – deploy'us prieš paskutinį. Dabar veikiantis ar niekada sėkmingai nedeploy'intas commit'as atmetamas su paskutinių deploy'ų sąrašu. Migracijos atšaukiamos iš dabartinio checkout'o (jame yra jų failai), dar prieš keičiant kodą. Taikinyje tik failams DB kopijos ir migracijų nėra (parašoma pastaba).
 
 ### Taikinys tik failams (`DEPLOY_MODE=files`)
 
@@ -636,7 +673,7 @@ Kviečiantysis, kuris seka savo deploy'us (AI OS, jo „development delivery con
 | `DEPLOY_EXPECTED_LIVE` | 40 hex commit'as arba `none` | Atmeta (64, `live_changed`), jei paskutinis sėkmingas aplinkos deploy'us (istorija) – ne šis commit'as (`none` – dar nieko). Taip prod deploy'us sustoja, jei produkcija pasikeitė be kviečiančiojo žinios. |
 | `HEALTH` | `auto`, `yes`, `no` | Žr. [patikra po deploy'aus](#patikra-po-deployaus-make-deploy-health). |
 
-Su `DEPLOY_ATTEMPT` bandymas turi failą `.generated/release/<env>/attempts/<id>.json`: būsena (`outcome`, `reason`) ir kiekvieno etapo įvykiai, įrašyti prieš kitą etapą (laikinas failas ir `rename`). Įvykiai tik papildomi, niekada neperrašomi: `accepted`, `settings`, `images`, `backup` (failo vardas ir dydis), `code`, `hook` (trukmė), `migrations`, `after-deploy`, `health`, `rollback`, `health_after_rollback`, taip pat `refused`, `repeated`, `repair`, `interrupted`. `DEPLOY_ATTEMPT` gali ateiti ir iš GitHub variables ar secrets (`DEPLOY_VARIABLES_JSON`). Atmestas naujas bandymas irgi gauna failą (`refused` ir priežastis: `bad_input`, `missing_settings`, `live_changed`, `setup_too_old`, `target_tracked`).
+Su `DEPLOY_ATTEMPT` bandymas turi failą `.generated/release/<env>/attempts/<id>.json`: būsena (`outcome`, `reason`) ir kiekvieno etapo įvykiai, įrašyti prieš kitą etapą (laikinas failas ir `rename`). Įvykiai tik papildomi, niekada neperrašomi: `accepted`, `settings`, `images`, `backup` (failo vardas ir dydis), `code`, `hook` (trukmė), `migrations`, `script-migrations`, `after-deploy`, `health`, `rollback`, `health_after_rollback`, taip pat `refused`, `repeated`, `repair`, `interrupted`. `DEPLOY_ATTEMPT` gali ateiti ir iš GitHub variables ar secrets (`DEPLOY_VARIABLES_JSON`). Atmestas naujas bandymas irgi gauna failą (`refused` ir priežastis: `bad_input`, `missing_settings`, `live_changed`, `setup_too_old`, `target_tracked`).
 
 ```bash
 make -s deploy-status ENV=prod attempt=ID              # JSON dokumentas dde-deploy-status/v1
@@ -652,7 +689,7 @@ make -s deploy-status ENV=prod attempt=ID fetch=1       # pirma git fetch (ar de
 
 ```bash
 make -s -f "$SETUP_DIRECTORY/docker/project.mk" setup-capabilities
-# deploy-attempt-v1 deploy-health-v1 deploy-status-v1 release-build-network-v1 … deploy-scripts-v2 rollback-pipeline-v1
+# deploy-attempt-v1 deploy-health-v1 deploy-status-v1 release-build-network-v1 … deploy-scripts-v2 rollback-pipeline-v1 script-migrations-v1
 make -s -f "$SETUP_DIRECTORY/docker/project.mk" setup-capabilities PROJECT_DOCKER_DIRECTORY="$ROOT/app" ENV=stage
 # deploy-attempt-v1 deploy-health-v1 deploy-status-v1 release-build-network-v1 release-hardened-v1
 ```
@@ -675,7 +712,7 @@ Agento šakos stage deploy'us kuria release'ą iš nepatikimo kodo: jo Composer 
 
 Konteinerio image'as `setup-release-sandbox` (Alpine pagal digest) sukuriamas pirmą kartą prireikus. Be šio nustatymo `make deploy` dirba kaip anksčiau.
 
-**Aplinkos užraktas.** Kiekvienas `make pipeline-deploy` paleidimas (su `DEPLOY_ATTEMPT` ar be jo), `make deploy` ir `make deploy-health` istoriją rašo tik turėdami aplinkos užraktą `.generated/release/<env>/deploy.lock` (tuščias, niekada netrinamas failas). Antras paleidimas į tą pačią aplinką laukia, kol pirmas baigs. Paleidimo `make` žingsniai užraktą paveldi: jei paleidimas nutraukiamas, užraktas lieka, kol baigiasi jo dar dirbantis žingsnis. Seni release'ai valomi taip, kad liktų paskutiniai sėkmingi (ir rollback'o tikslas), kad ir kiek nepavykusių deploy'ų buvo po jų. `make deploy` įrašą į istoriją įrašo iškart po kodo nukopijavimo kaip `"failed": "incomplete"` ir baigęs jį pakeičia. Jei nepavyksta vėlesnis žingsnis, įraše lieka to žingsnio vardas (`after-rsync`, `migrations`, `translations`, …) arba nepavykusio deploy scripto vardas (`after-deploy/common/010-index.sh`). Taip istorija visada rodo, koks kodas yra taikinyje, net jei deploy'us nutrūko.
+**Aplinkos užraktas.** Kiekvienas `make pipeline-deploy` paleidimas (su `DEPLOY_ATTEMPT` ar be jo), `make deploy` ir `make deploy-health` istoriją rašo tik turėdami aplinkos užraktą `.generated/release/<env>/deploy.lock` (tuščias, niekada netrinamas failas). Antras paleidimas į tą pačią aplinką laukia, kol pirmas baigs. Paleidimo `make` žingsniai užraktą paveldi: jei paleidimas nutraukiamas, užraktas lieka, kol baigiasi jo dar dirbantis žingsnis. Seni release'ai valomi taip, kad liktų paskutiniai sėkmingi (ir rollback'o tikslas), kad ir kiek nepavykusių deploy'ų buvo po jų. `make deploy` įrašą į istoriją įrašo iškart po kodo nukopijavimo kaip `"failed": "incomplete"` ir baigęs jį pakeičia. Jei nepavyksta vėlesnis žingsnis, įraše lieka to žingsnio vardas (`after-rsync`, `migrations`, `translations`, …) arba nepavykusio deploy ar vienkartinio scripto vardas (`after-deploy/common/010-index.sh`, `script-migrations/20261203101500-install.sh`). Taip istorija visada rodo, koks kodas yra taikinyje, net jei deploy'us nutrūko.
 
 Jei paleidimas buvo nutrauktas (runner'is ar serveris perkrautas), jo žymė `.generated/release/<env>/pipeline-run.json` lieka. Kitas `make pipeline-deploy` pirma padaro, ką nutrauktas paleidimas būtų padaręs pabaigoje: build root grąžina į commit'ą prieš jį arba palieka jau deploy'intą kodą, o nutraukto bandymo būsena tampa `not_deployed` ar `failed_after_code` su priežastimi `interrupted`.
 

@@ -5,14 +5,14 @@ PROJECT_DIRECTORY ?= $(if $(filter app,$(notdir $(patsubst %/,%,$(dir $(PROJECT_
 PYTHON ?= python3
 PROJECT_RUNNER := $(SETUP_DIRECTORY)/docker/project.py
 .DEFAULT_GOAL := help
-.PHONY: init doctor pull shell ide-init ide-refresh db-backup files-backup media-set db-pull files-pull translations-migration translations-migrate translations-base ssh db-prepare bootstrap test-init setup-info db-after-load
+.PHONY: init doctor pull shell ide-init ide-refresh db-backup files-backup media-set db-pull files-pull translations-migration translations-migrate translations-base script-migration script-migrate script-rollback ssh db-prepare bootstrap test-init setup-info db-after-load
 .PHONY: db-fixtures-plan db-fixtures-load setup-capabilities
 # What this setup can do, for a project's workflow to probe before it trusts a deploy to it, running only setup:
 #   make -s -f <setup>/docker/project.mk setup-capabilities                       what any project gets
 #   make -s -f <setup>/docker/project.mk setup-capabilities PROJECT_DOCKER_DIRECTORY=<root>/app ENV=stage
 # The second also says release-hardened-v1 when that environment isolates its deploys (RELEASE_ISOLATION=container,
 # a target on this machine, Docker here); it reads the project's env files as data and runs none of its code.
-SETUP_CAPABILITIES := deploy-attempt-v1 deploy-health-v1 deploy-status-v1 release-build-network-v1 test-session-v1 test-session-v2 test-session-v3 test-session-v4 test-session-v5 test-session-v6 test-session-v7 media-set-v1 e2e-shop-source-v1 app-build-v1 deploy-scripts-v2 rollback-pipeline-v1
+SETUP_CAPABILITIES := deploy-attempt-v1 deploy-health-v1 deploy-status-v1 release-build-network-v1 test-session-v1 test-session-v2 test-session-v3 test-session-v4 test-session-v5 test-session-v6 test-session-v7 media-set-v1 e2e-shop-source-v1 app-build-v1 deploy-scripts-v2 rollback-pipeline-v1 script-migrations-v1
 setup-capabilities:
 	@$(if $(PROJECT_DOCKER_DIRECTORY),$(RUN_PROJECT) $@,echo '$(SETUP_CAPABILITIES)')
 
@@ -78,6 +78,9 @@ help:
 	@echo 'db-migrate [dry=1]: apply pending guarded migrations (database/migrations; dry=1 prints the SQL)'
 	@echo 'migration-draft [name=short-name]: export the schema and draft the migrations from the last commit (no commit needed)'
 	@echo 'db-rollback [steps=N|to=NAME|deployed=COMMIT] [dry=1]: run the rollback part of the latest applied migrations, newest first (deployed: those the deploys after that one applied)'
+	@echo 'script-migration name=NAME: a one-time script scripts/migrations/<time>-NAME.sh and its .rollback.sh'
+	@echo 'script-migrate [ENV=stage|prod] [dry=1]: run the pending one-time scripts once (php-fpm); dry=1 lists them'
+	@echo 'script-rollback [steps=N|to=NAME|deployed=COMMIT] [dry=1]: run the .rollback.sh of the latest one-time scripts, newest first'
 	@echo 'db-monitor-user: create/update the DB monitor account (performance_schema, sys, PROCESS only)'
 	@echo 'db-dataset [set=dev]: rebuild the anonymised base data set from the local LIVE copy'
 	@echo 'db-load [set=dev] [replace=1] [backup=1]: load schema + data set + fixtures, then the after-import sequence'
@@ -208,6 +211,15 @@ translations-migrate:
 
 translations-base:
 	@$(RUN_PROJECT) $@
+
+script-migration:
+	@$(RUN_PROJECT) $@ $(if $(name),--name $(call quote,$(name)),)
+
+script-migrate:
+	@$(RUN_PROJECT) $@ $(if $(filter 1,$(dry)),--dry,)
+
+script-rollback:
+	@$(RUN_PROJECT) $@ $(if $(steps),--steps $(call quote,$(steps)),) $(if $(to),--to $(call quote,$(to)),) $(if $(deployed),--deployed $(call quote,$(deployed)),) $(if $(filter 1,$(dry)),--dry,)
 
 ssh:
 	@$(RUN_PROJECT) $@ $(if $(from),--from $(call quote,$(from)),) $(if $(filter 1,$(root)),--root,) $(if $(filter 1,$(readonly)),--readonly,) $(if $(filter 1,$(host)),--host,) $(if $(filter 1,$(access)),--access,) $(if $(cmd),--command $(call quote,$(cmd)),) $(if $(docker),--docker $(call quote,$(docker)),)

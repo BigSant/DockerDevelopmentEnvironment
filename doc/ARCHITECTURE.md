@@ -546,14 +546,27 @@ them; `make setup` fills the same directories locally with `tar --skip-old-files
 previous release shipped and never a protected path,
 runs the project's after-rsync scripts in the target's php-fpm (`sh -e`; failure stops the deploy and records
 it as `failed` with the script's label, so later removals and `rollback=1` follow the code the target really holds),
-runs setup migrations when the project has them, translation migrations, the schema report, and last the project's
-after-deploy scripts. Setup clears no application cache, reloads no php-fpm, upgrades no module and raises no CSS/JS
+runs setup migrations when the project has them, translation migrations, the schema report, the pending script
+migrations (`script_migrations`), and last the project's after-deploy scripts. A rollback deploy applies no setup,
+translation or script migration: the code is older, and a separate shop repository's environment checkout still holds
+what `make script-rollback` / `db-rollback deployed=` just undid. Setup clears no application cache, reloads no php-fpm, upgrades no module and raises no CSS/JS
 version on a deploy: what the deployed code needs is the project's after-rsync / after-deploy scripts, which decide from
 what they get (below). `clear_cache` and `reload_php` remain for `make translations-migrate` on a server only.
 **Deploy scripts** (`project_scripts`): `config/deploy/<phase>/common/*.sh` then `<phase>/<ENV>/*.sh`, phase `build`
 (release image, and ENV=local/test via `project_build`; groups also `local`, `test`), `after-rsync`, `after-deploy`;
 Names `NNN-name.sh`, groups `common` or an environment of the phase: anything else, and a non-empty
 `config/deploy/scripts/` (the retired asked-for scripts), is refused by `check_all` before a deploy changes anything.
+**Script migrations** (`script_migrations`): `scripts/migrations/<YYYYMMDDHHMMSS>-<name>.sh` of the environment
+repository, each run once per environment in name order (`sh -e` in php-fpm from the code root, through
+`project_scripts.wrapper`: the deploy scripts' values plus `DEPLOY_SCRIPT_MIGRATION`), recorded in
+`setup_script_migrations` of the main database (name, checksum, applied_at; setup's like `setup_migrations`: out of the
+snapshot, the registry and the backup UI, dropped with the tables by `db-load`). A failing one is not recorded and
+stops the run (a deploy records `script-migrations/<file>`); a changed applied one is only reported. A deploy runs them
+after the schema report and records them in the history entry (`script_migrations`, `DEPLOY_SCRIPT_MIGRATIONS` for the
+after-deploy scripts); `after_load` runs them after `db-import` / `db-load` once php-fpm runs, `test-prepare` after it
+starts ENV=test. `<name>.rollback.sh` is the way back: `make script-rollback [steps|to|deployed]`, newest first,
+every one checked first; `make pipeline-rollback` runs it (`deployed=`, which also checks the setup migrations'
+rollback parts) before `db-rollback`. A files target has no database to record them in: left out there.
 After the copy a script runs through `wrapper` on `sh -s` stdin (container: `exec -T php-fpm sh -s`; files target:
 `Target.script`): the script and the changed-path list go into temporary files (never a command-line argument), and
 `script_environment` exports `DEPLOY_ENV`, `DEPLOY_COMMIT`, `DEPLOY_PREVIOUS_COMMIT` (the history's last entry, empty on

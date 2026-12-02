@@ -424,7 +424,7 @@ def main():
                                            "phpstan", "phpstan-baseline", "phpcs", "e2e", "e2e-install", "doctrine", "doctrine-diff", "doctrine-build",
                                            "restart", "composer", "npm", "cache-clear", "db-backup-prune", "image-prune", "runtime-info",
                                            "db-import", "db-import-plan", "db-restrict-grants", "db-monitor-user", "db-fixtures-load", "db-fixtures-plan", "schema-export", "schema-check",
-                                           "schema-hook-install", "git-hooks", "schema-commit", "schema-resolve", "db-migrate", "db-rollback", "migration-draft", "db-dataset", "db-load", "test-prepare", "test-sync", "phpunit", "release", "deploy-images", "deploy", "deploy-health", "deploy-status", "setup-capabilities", "cron-reload", "tool-access", "pipeline-deploy", "pipeline-rollback", "deploy-variables", "module-pull", "init", "doctor", "pull", "shell", "app-prepare", "app-build", "setup", "ide-init", "ide-refresh", "db-backup", "files-backup", "media-set", "db-pull", "files-pull", "translations-migration", "translations-migrate", "translations-base", "ssh", "db-prepare", "bootstrap", "test-init", "setup-info", "db-after-load"])
+                                           "schema-hook-install", "git-hooks", "schema-commit", "schema-resolve", "db-migrate", "db-rollback", "migration-draft", "db-dataset", "db-load", "test-prepare", "test-sync", "phpunit", "release", "deploy-images", "deploy", "deploy-health", "deploy-status", "setup-capabilities", "cron-reload", "tool-access", "pipeline-deploy", "pipeline-rollback", "deploy-variables", "module-pull", "init", "doctor", "pull", "shell", "app-prepare", "app-build", "setup", "ide-init", "ide-refresh", "db-backup", "files-backup", "media-set", "db-pull", "files-pull", "translations-migration", "translations-migrate", "translations-base", "script-migration", "script-migrate", "script-rollback", "ssh", "db-prepare", "bootstrap", "test-init", "setup-info", "db-after-load"])
     parser.add_argument("--docker-server", help="Existing PhpStorm Docker connection name for ide-init")
     parser.add_argument("--ide-config-directory", type=Path, help="PhpStorm configuration directory for Docker connection discovery")
     parser.add_argument("--command", help="QA command override, parsed as arguments (no shell); ssh: the command to run")
@@ -435,11 +435,11 @@ def main():
     parser.add_argument("--db-fixtures", help="Fixture set for db-fixtures-* or optional SQL after db-import hooks")
     parser.add_argument('--backup', action='store_true', help='Create a private backup first (db-import, db-load, db-pull import, deploy)')
     parser.add_argument('--dry', action='store_true', help='db-migrate/db-rollback: print the SQL without running it; '
-                        'translations-migrate: show what would be written')
-    parser.add_argument('--steps', type=int, default=1, help='db-rollback: how many applied migrations to roll back (default 1)')
-    parser.add_argument('--to', help='db-rollback: roll back every migration applied after this one')
-    parser.add_argument('--deployed', help='db-rollback: roll back the setup migrations the deploys after this deployed '
-                        'commit applied (a completed deploy of ENV)')
+                        'translations-migrate: show what would be written; script-migrate/script-rollback: list them')
+    parser.add_argument('--steps', type=int, default=1, help='db-rollback, script-rollback: how many applied migrations to roll back (default 1)')
+    parser.add_argument('--to', help='db-rollback, script-rollback: roll back every migration applied after this one')
+    parser.add_argument('--deployed', help='db-rollback, script-rollback: roll back the setup (script) migrations the deploys '
+                        'after this deployed commit applied (a completed deploy of ENV)')
     parser.add_argument('--full', action='store_true', help='db-backup: dump the data of every table, ignoring registry skip rules; '
                         'db-pull: the newest full backup (every table\'s data) instead of the registry one')
     parser.add_argument('--fresh', action='store_true', help='db-pull, files-pull: have the server make a new backup now and '
@@ -490,7 +490,7 @@ def main():
     parser.add_argument('--deploy-variables', help='deploy: project variables for the scripts after the copy, '
                         '"NAME=value NAME ..." (a bare NAME takes its value from the environment)')
     parser.add_argument('--rollback-to', help='deploy: with --rollback, the completed deploy\'s commit to return to')
-    parser.add_argument('--name', help='module-pull: module directory name; migration-draft, translations-migration: file name after the time '
+    parser.add_argument('--name', help='module-pull: module directory name; migration-draft, translations-migration, script-migration: file name after the time '
                         '(default schema)')
     parser.add_argument('--refresh-test', action='store_true', help='Stop and refresh the isolated test application checkout')
     parser.add_argument('--output', help='New backup destination (db-backup: .sql or .sql.gz; files-backup: .tar.gz)')
@@ -701,6 +701,29 @@ def main():
                                 reconfigure=args.configure)
             if not args.extract:
                 print(f'Put them in the code tree: make files-pull extract=1   (or by hand: tar -xzf {target})')
+        elif args.action == "script-migration":
+            from script_migrations import scaffold
+            scaffold(project, args.name)
+        elif args.action == "script-migrate":
+            from script_migrations import migrate
+            migrate(project, dry=args.dry)
+        elif args.action == "script-rollback":
+            import script_migrations
+            if args.deployed:
+                from project_deploy import deployed_entry, history, migrations_after
+                entries = history(project)
+                commit = deployed_entry(entries, args.deployed)['commit']
+                plans = script_migrations.rollback_plan(project, names=migrations_after(entries, commit,
+                                                                                         'script_migrations'))
+                # The rollback deploy undoes the setup migrations next (make db-rollback deployed=): every one is
+                # checked now too, so nothing changes when either cannot be undone.
+                from database_migrations_guarded import migrations_directory, migrations_enabled, rollback
+                sql = migrations_after(entries, commit)
+                if sql and migrations_enabled(project) and migrations_directory(project).is_dir():
+                    rollback(project, names=sql, check=True)
+                script_migrations.rollback(project, plans=plans, dry=args.dry)
+            else:
+                script_migrations.rollback(project, steps=args.steps, to=args.to, dry=args.dry)
         elif args.action == "translations-migration":
             from project_translations import draft_migration
             draft_migration(project, args.name)
