@@ -12,7 +12,7 @@ PROJECT_RUNNER := $(SETUP_DIRECTORY)/docker/project.py
 #   make -s -f <setup>/docker/project.mk setup-capabilities PROJECT_DOCKER_DIRECTORY=<root>/app ENV=stage
 # The second also says release-hardened-v1 when that environment isolates its deploys (RELEASE_ISOLATION=container,
 # a target on this machine, Docker here); it reads the project's env files as data and runs none of its code.
-SETUP_CAPABILITIES := deploy-attempt-v1 deploy-health-v1 deploy-status-v1 release-build-network-v1 test-session-v1 test-session-v2 test-session-v3 test-session-v4 test-session-v5 test-session-v6 test-session-v7 media-set-v1 e2e-shop-source-v1 app-build-v1 deploy-scripts-v2 rollback-pipeline-v1 script-migrations-v1 autotest-v1 mock-v1 test-from-backup-v1
+SETUP_CAPABILITIES := deploy-attempt-v1 deploy-health-v1 deploy-status-v1 release-build-network-v1 test-session-v1 test-session-v2 test-session-v3 test-session-v4 test-session-v5 test-session-v6 test-session-v7 media-set-v1 media-set-v2 e2e-shop-source-v1 app-build-v1 deploy-scripts-v2 rollback-pipeline-v1 script-migrations-v1 autotest-v1 mock-v1 test-from-backup-v1
 setup-capabilities:
 	@$(if $(PROJECT_DOCKER_DIRECTORY),$(RUN_PROJECT) $@,echo '$(SETUP_CAPABILITIES)')
 
@@ -39,7 +39,7 @@ help:
 	@echo 'bootstrap: prepare/check host, TLS and IDE; test-init: isolated test checkout and env'
 	@echo 'db-backup [file=backup.sql.gz] [full=1]: export without the data of registry skip tables (full=1: all); setup-info: shared version'
 	@echo 'files-backup ENV=stage|prod|<extra> [file=files.tar.gz]: BACKUP_FILE_PATHS of the server code tree into a tar.gz'
-	@echo 'media-set ENV=prod|stage|<extra> [set=dev] [file=media.tar.gz]: the data set'"'"'s images, language packs and module uploads from the server'
+	@echo 'media-set ENV=prod|stage|<extra> [set=dev] [file=media.tar.gz]: the data set'"'"'s images, language packs and module uploads from the server; without database/data/<set>/ only MEDIA_SET_PATHS and DEPLOY_PROTECTED_PATHS (e.g. set=stage for test-prepare backup=)'
 	@echo 'db-pull [from=prod|stage|<extra>] [full=1] [fresh=1] [import=1] [backup=1] [configure=1]: server backup over SSH'
 	@echo 'files-pull [from=prod|stage|<extra>] [fresh=1] [extract=1] [configure=1]: a files backup of the server (BACKUP_FILE_PATHS)'
 	@echo 'translations-migration name=NAME: a migration of the module translations changed locally since the base'
@@ -89,7 +89,7 @@ help:
 	@echo 'db-monitor-user: create/update the DB monitor account (performance_schema, sys, PROCESS only)'
 	@echo 'db-dataset [set=dev]: rebuild the anonymised base data set from the local LIVE copy'
 	@echo 'db-load [set=dev] [replace=1] [backup=1]: load schema + data set + fixtures, then the after-import sequence'
-	@echo 'test-prepare [set=dev|dump=FILE|backup=FILE] [media=FILE.tar.gz]: refresh the isolated ENV=test copy, load the data set (or import the dump, or a server backup; TEST_ANONYMIZE=off|contacts|full) into its DB and start it'
+	@echo 'test-prepare [set=dev|dump=FILE|backup=FILE] [media=FILE.tar.gz]: refresh the isolated ENV=test copy, load the data set (or import the dump, or a server backup; TEST_ANONYMIZE=off|contacts|full) into its DB and start it; media=: a media set (make media-set) extracted into the copy'
 	@echo 'test-sync: refresh the ENV=test application copy from the working tree (PhpStorm runs it before tests)'
 	@echo 'phpunit [module=NAME] [filter=PATTERN] [sync=0]: run PHPUnit suites in ENV=test only (e2e also runs there)'
 	@echo 'release ENV=stage|prod|<extra>: build images here from committed setup, write the image lock and release compose'
