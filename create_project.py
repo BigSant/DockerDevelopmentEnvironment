@@ -114,7 +114,7 @@ def scaffold(name, parent, options=None, ci=DEFAULT_CI):
 
 PROFILES = ('prestashop', 'generic')
 ENGINES = ('mysql', 'mariadb')
-DEFAULT_PS = '9.0.2'
+DEFAULT_PS = '9.2.1'
 DEFAULT_SERVICES = 'pma mailpit'
 
 
@@ -172,7 +172,7 @@ def complete_options(options):
     if options['profile'] == 'prestashop':
         options.setdefault('ps_version', DEFAULT_PS)
         if not re.fullmatch(r'\d+(\.\d+){1,3}', str(options['ps_version'])):
-            raise ValueError('PrestaShop version looks like 9.0.2 or 1.7.8.11')
+            raise ValueError('PrestaShop version looks like 9.2.1 or 1.7.8.11')
     else:
         options.pop('ps_version', None)
     php, databases = choices_for(options)
