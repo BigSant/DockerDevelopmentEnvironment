@@ -470,6 +470,8 @@ def main():
     parser.add_argument('--extract', action='store_true', help='files-pull: write the files into the local code tree')
     parser.add_argument('--skip', action='store_true', help='db-import: leave out the data of the tables the registry marks skip')
     parser.add_argument('--media', help='test-prepare: a media set (make media-set) to extract into the ENV=test copy')
+    parser.add_argument('--from-backup', help='test-prepare: a server DB backup (.sql.gz) to load into ENV=test, '
+                        'anonymised by the table registry (TEST_ANONYMIZE)')
     parser.add_argument('--set', default='dev', help='db-dataset/db-load: data set name (default dev)')
     parser.add_argument('--replace', action='store_true', help='db-load: drop every table of a non-empty database first; '
                         'deploy-variables: also replace the Bitbucket / GitHub variables that exist')
@@ -678,7 +680,7 @@ def main():
             run_load(project, plan_load(project, dataset=args.set, replace=args.replace), backup=args.backup)
         elif args.action == "test-prepare":
             from project_testing import prepare_tests
-            prepare_tests(project, args.set, dump=args.dump, media=args.media)
+            prepare_tests(project, args.set, dump=args.dump, media=args.media, backup=args.from_backup)
         elif args.action == "test-sync":
             from project_bootstrap import initialize_test
             initialize_test(project, refresh=(project.directory / '.generated/test/initialized').is_file())

@@ -31,6 +31,7 @@ class LoadPlan:
     skip: Optional[Callable] = None     # tables whose dump data stays out
     replace: bool = False
     size: int = 0                       # bytes of data the database receives
+    anonymise: bool = False             # a server backup for ENV=test: rewritten by the registry before after-import
 
     def paths(self):
         """Every file the load reads, in order: the dump or data set files, after-import SQL, fixtures."""
@@ -157,6 +158,9 @@ def run_load(project, plan, backup=False):
         if plan.kind == 'dump':
             print(f"Import: {plan.dump}", flush=True)
             skipped = load_dump(project, dump, plan.skip, progress_meter())
+            if plan.anonymise:
+                from database_anonymise import anonymise_database
+                anonymise_database(project)
         elif plan.kind == 'dataset':
             print(f"Data set {plan.name}: schema snapshot and {len(plan.data)} files", flush=True)
             load_files(project, [plan.schema, *plan.data], plan.size, progress_meter())
