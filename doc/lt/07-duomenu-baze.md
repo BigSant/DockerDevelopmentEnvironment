@@ -218,7 +218,7 @@ make db-migrate dry=1    # tik parodo, kurios ir kokį SQL vykdytų
 
 Pritaiko laukiančias migracijas vieną kartą kiekvienai DB ir įrašo jas į lentelę `setup_migrations` pagrindinėje DB (jos snapshot'e nėra): vardą, kontrolinę sumą ir laiką. Nepavykusi migracija neįrašoma: pataisyk ir paleisk dar kartą (jau įvykdyti apsaugoti sakiniai praleidžiami). Jau pritaikyta, bet vėliau pakeista migracija nekartojama, tik įspėjama; rollback dalies pakeitimas po pritaikymo įspėjimo nesukelia.
 
-Migracijos automatiškai paleidžiamos po `db-import`, `db-load`, `test-prepare` ir `deploy`. Deploy'aus tvarka: kodas → projekto `after-rsync` scriptai (pvz. modulių upgrade'ai) → migracijos → schemos ataskaita → projekto `after-deploy` scriptai.
+Migracijos automatiškai paleidžiamos po `db-import`, `db-load`, `test-prepare` ir `deploy`. Deploy'aus tvarka: kodas → projekto `after-rsync` scriptai → migracijos → schemos ataskaita → projekto `after-deploy` scriptai.
 
 ### Po `git pull`
 

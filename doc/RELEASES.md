@@ -17,9 +17,8 @@ change (say how). An empty section still releases a patch.
 php-fpm (OPcache), upgrades PrestaShop modules or raises CSS/JS versions. Add your own scripts first, or new code may not
 be served (an old Symfony container, OPcache with `validate_timestamps=0` on prod): at least
 `config/deploy/after-deploy/common/010-cache.sh` (the cache) and `020-opcache.sh` (`kill -USR2 1` in php-fpm, guarded by
-`/proc/1/comm` being `php-fpm*` so a files target never signals the host's PID 1), and for PrestaShop
-`config/deploy/after-rsync/common/010-modules.sh` (module upgrades). `doc/lt/09-aplinkos.md` (Deploy scriptai) has an
-example of each. A project with `config/deploy/scripts/` must move those scripts into a phase directory (refused
+`/proc/1/comm` being `php-fpm*` so a files target never signals the host's PID 1). Module upgrades are not a deploy
+step any more: run them when a module is updated. `doc/lt/09-aplinkos.md` (Deploy scriptai) has an example of each. A project with `config/deploy/scripts/` must move those scripts into a phase directory (refused
 otherwise). `DEPLOY_CACHE_CLEAR_PATHS`, `DEPLOY_MEDIA_PATHS` and `DEPLOY_PHP_RELOAD` are gone.
 
 - **The build step in ENV=local and ENV=test (`app-build-v1`).** A project's `config/deploy/build.sh` (front-end
@@ -43,7 +42,8 @@ otherwise). `DEPLOY_CACHE_CLEAR_PATHS`, `DEPLOY_MEDIA_PATHS` and `DEPLOY_PHP_REL
   and `test/` groups), `after-rsync/` (php-fpm on the target, before setup's migrations) and `after-deploy/` (last,
   after the migrations, translation migrations and the schema report; also on a rollback). Setup keeps what every
   project shares: images (`IMAGES`), cron (`CRON`), the database backup (`BACKUP`), the copy, setup and translation
-  migrations; the application cache, the php-fpm reload, module upgrades and CSS/JS versions are the project's scripts.
+  migrations; the application cache, the php-fpm reload and CSS/JS versions are the project's scripts, and module
+  upgrades are no deploy step.
   Every script runs with `sh -e` from the code root (a files target: on the server itself); a failing one stops the
   deploy and names itself in the history; a wrong group or file name is refused before anything changes. Build scripts
   get `DEPLOY_ENV` and `DEPLOY_COMMIT`; after the copy the scripts also get `DEPLOY_PREVIOUS_COMMIT`,
