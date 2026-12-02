@@ -26,7 +26,7 @@ Naujo projekto failai sukuriami su klausimais arba parametrais:
 ```bash
 cd ~/Projects/setup
 ./create-project
-./create-project demo --profile prestashop --ps-version 9.0.2 --php-version 8.4 \
+./create-project demo --profile prestashop --ps-version 9.2.1 --php-version 8.5 \
   --database mysql --database-version 8.4 --services "pma mailpit" --ci bitbucket
 ```
 

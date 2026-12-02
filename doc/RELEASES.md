@@ -29,6 +29,8 @@ Projects also delete `tests/autotest/` (its checks are `make autotest-check`) an
 (`database/after-import/test/025-e2e-session-accounts.sql`, `030-e2e-session.sql`): setup runs it now from the
 PrestaShop profile's `after-import/test/`.
 
+- **New projects default to PrestaShop 9.2.1.** `create-project` offers the newest PrestaShop release (9.2.1 of
+  2026-11-09; was 9.0.2), so a new project gets PHP 8.5 by the 9.2 line. Existing projects keep their `PS_VERSION`.
 - **ENV=test from a server backup (`test-from-backup-v1`).** `make test-prepare backup=FILE.sql.gz` loads a server DB
   backup into ENV=test like `dump=`, the registry's skip tables' data left out, and records what was loaded
   (`.generated/test/database-source.json`: file, its time, when, anonymisation) - no data set needs to live in Git.

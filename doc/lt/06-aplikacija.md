@@ -52,7 +52,7 @@ PrestaShop konfigūracijos failas generuojamas iš šablono ir env. Jo nereikia 
 
 ```dotenv
 PROFILE=prestashop
-PS_VERSION=9.0.2
+PS_VERSION=9.2.1
 ```
 
 Kaip tai veikia:
