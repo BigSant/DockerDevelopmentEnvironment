@@ -13,6 +13,12 @@ change (say how). An empty section still releases a patch.
 
 ## Unreleased
 
+- **nginx-proxy starts with long host names.** A test session's `<PROJECT_NAME>-<12 hex>.test.local` and its tools'
+  subdomains (or a long `PROJECT_NAME`, a project's own server names) overflowed nginx's default
+  `server_names_hash_bucket_size` on some hosts: "could not build server_names_hash", and the proxy restarted forever
+  (the shop's host then does not resolve in the stack). Every ENV's proxy now sets `server_names_hash_bucket_size 128`
+  and `server_names_hash_max_size 1024`.
+
 ## 7.0.1
 
 - **A session run names why the shop is unreachable.** setup's e2e runner in a Server OPS session read the session's
