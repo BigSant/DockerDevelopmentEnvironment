@@ -331,12 +331,36 @@ make script-rollback [steps=N|to=VARDAS|deployed=COMMIT] [dry=1]
 ```sh
 #!/bin/sh
 set -eu
+installed() {
+    php -r '$p = (require "app/config/parameters.php")["parameters"];
+        $db = new PDO("mysql:host={$p["database_host"]};port=" . ($p["database_port"] ?: 3306) . ";dbname={$p["database_name"]}",
+            $p["database_user"], $p["database_password"]);
+        $query = $db->prepare("SELECT COUNT(*) FROM `{$p["database_prefix"]}module` WHERE name = ?");
+        $query->execute([$argv[1]]);
+        echo $query->fetchColumn();' "$1"
+}
+if [ "$(installed prnewmodule)" != 0 ]; then
+    echo "prnewmodule is installed already"
+    exit 0
+fi
 php bin/console prestashop:module install prnewmodule
 ```
 
 ```sh
 #!/bin/sh
 set -eu
+installed() {
+    php -r '$p = (require "app/config/parameters.php")["parameters"];
+        $db = new PDO("mysql:host={$p["database_host"]};port=" . ($p["database_port"] ?: 3306) . ";dbname={$p["database_name"]}",
+            $p["database_user"], $p["database_password"]);
+        $query = $db->prepare("SELECT COUNT(*) FROM `{$p["database_prefix"]}module` WHERE name = ?");
+        $query->execute([$argv[1]]);
+        echo $query->fetchColumn();' "$1"
+}
+if [ "$(installed prnewmodule)" = 0 ]; then
+    echo "prnewmodule is not installed"
+    exit 0
+fi
 php bin/console prestashop:module uninstall prnewmodule
 ```
 
