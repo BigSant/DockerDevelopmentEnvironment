@@ -35,6 +35,24 @@ Iš serverio kopijos: `make test-prepare backup=/kelias/worker-stage-….sql.gz`
 
 `TEST_ANONYMIZE` (`env/common.env`) nusprendžia, ar kopija anonimizuojama: `off` (numatyta) – įkeliama kaip yra; izoliacija, imitatorius ir Mailpit neleidžia jai nieko pasiekti, raktus išvalo projekto after-import/integrations SQL (įrodo `make autotest-check`), bet ataskaitose, trace'uose ir juos skaitantiems agentams gali matytis tikri klientų vardai; `contacts` – el. paštai, telefonai, slaptažodžiai ir registro `empty` lentelės; `full` – kaip rinkinys (registro `faker` taisyklės). Abiem testų paskyroms (BO ir FO) `@example.test` adresus visada įrašo `make autotest-prepare` (ir sesijoje – profilio `after-import/test` SQL).
 
+**Paveikslėliai ir kiti failai (media rinkinys).** Git'e nėra prekių paveikslėlių, kalbų paketų ir modulių serveryje įrašytų failų, todėl be jų testinės parduotuvės puslapiai rodo tuščias vietas. `make media-set ENV=stage|prod|<aplinka> [set=dev] [file=media.tar.gz]` juos nukopijuoja iš tos aplinkos (tik skaitymas, rsync kaip `files-backup`; failų taikinio `DEPLOY_MODE=files` – per `DEPLOY_SSH` iš jo kodo šaknies) į tar.gz, o `make test-prepare … media=media.tar.gz` išskleidžia į `ENV=test` kopiją – ir su `set=`, ir su `dump=`, ir su `backup=`.
+
+- Yra rinkinys `database/data/<set>/`: tik rinkinio prekių, kategorijų, gamintojų paveikslėliai, kalbų vėliavos ir `translations/<locale>/`, plius `MEDIA_SET_PATHS` ir `DEPLOY_PROTECTED_PATHS`.
+- Rinkinio tokiu vardu nėra (projektas testuoja su serverio kopija, pvz. `set=stage`): tik keliai iš `MEDIA_SET_PATHS` ir `DEPLOY_PROTECTED_PATHS`. Nėra nei rinkinio, nei kelių – klaida.
+
+```dotenv
+# env/common.env: projektas be rinkinio, testai su naujausia STAGE kopija
+MEDIA_SET_PATHS="img/p/ img/c/ img/m/ img/su/ img/st/ img/cms/ img/l/ img/os/"
+MEDIA_SET_MB=3072
+```
+
+```bash
+make media-set ENV=stage set=stage      # .generated/media/stage.tar.gz ir stage.tar.gz.json
+make test-prepare backup=/kelias/worker-stage-….sql.gz media=.generated/media/stage.tar.gz
+```
+
+Niekada nekopijuojama: PHP ir kiti vykdomi ar konfigūracijos failai (`*.php`, `.htaccess`, `.env*`, raktai, `config/`, `app/config/`, `var/`), nuorodos (link'ai). Daugiausia `MEDIA_SET_MB` (numatyta 1024) MB, kitaip nieko neįrašoma. Server OPS backup sesijai (`--db=backup:stage`) naudoja aplinkos vardo media rinkinį (`stage`) ir jį pats atnaujina iš tos aplinkos (reikia setup su `media-set-v2`).
+
 Serveryje (setup-server testų sesija) nėra mkcert CA ir sudo hosts įrašui ar host Nginx. Tam `env/test.env`:
 
 ```dotenv

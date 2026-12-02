@@ -1,18 +1,22 @@
-"""The media set: the shop's own files a data set's pages show, which the shop repository does not hold.
+"""The media set: the shop's own files a test copy's pages show, which the shop repository does not hold.
 
 make media-set ENV=prod|stage|<extra> [set=dev] [file=PATH.tar.gz]
 A data set (database/data/<set>, kept in Git) holds the rows of a product sample; the pages of an ENV=test loaded
 with it miss the files those rows name: the sample's product images, the category and manufacturer images and
 flags, the language packs (translations/<locale>/), the files modules write on the server (DEPLOY_PROTECTED_PATHS).
-This copies exactly those from the Deploy target (read only, rsync, as make files-backup does) into a tar.gz: the
-image ids, categories, manufacturers and languages come from the data set's own files, the paths from this checkout's
-settings (MEDIA_SET_PATHS adds a project's own). Never copied: PHP and other executable or configuration files
+This copies exactly those from the Deploy target (read only, rsync, as make files-backup does; a files target's
+DEPLOY_PATH is the code root) into a tar.gz: the image ids, categories, manufacturers and languages come from the data
+set's own files, the paths from this checkout's settings (MEDIA_SET_PATHS adds a project's own).
+Without a data set of that name (a project whose test database is a server backup, e.g. set=stage for
+test-prepare backup=<a STAGE backup>) the set holds the paths alone: MEDIA_SET_PATHS (e.g. "img/p/ img/c/") and
+DEPLOY_PROTECTED_PATHS; with neither a data set nor a path it is refused.
+Never copied: PHP and other executable or configuration files
 (*.php, .htaccess, .env*, keys, config/, app/config/, var/), links, anything outside the named paths; no placeholder
 is made for a file the target lacks. At most MEDIA_SET_MB (1024) MB of files, else nothing is written. A mirror
 beside the archive (.media-<set>-<env>/) makes the next run transfer only what changed; the archive is renamed into
-place when complete, and <file>.json beside it says what it holds.
+place when complete, and <file>.json beside it says what it holds (data_set: whether a data set chose the sample).
 
-make test-prepare set=dev media=PATH.tar.gz
+make test-prepare set=dev|backup=FILE media=PATH.tar.gz
 Extracts such an archive's regular files into ENV=test's copy of the shop after the copy is refreshed (they replace
 what is there; the same exclusions apply again, nothing else is touched).
 """
@@ -92,20 +96,45 @@ def prestashop_patterns(project, directory):
     return patterns, counts
 
 
+def has_dataset(project, dataset):
+    """Whether the data set exists (database/data/<set>/ holds .sql files); a project without database as code has
+    none. The name is checked either way."""
+    from database_dataset import SET_NAME, dataset_directory
+    if not SET_NAME.fullmatch(dataset or ''):
+        raise ValueError('Name the media set with set=dev (letters, digits, _ and -)')
+    try:
+        directory = dataset_directory(project, dataset)
+    except ValueError:
+        return False  # DATABASE_AS_CODE=off: no data sets
+    return directory.is_dir() and any(directory.glob('*.sql'))
+
+
 def media_patterns(project, dataset):
-    """(rsync patterns anchored at the code root, counts) of a data set's media set."""
+    """(rsync patterns anchored at the code root, counts, the patterns the .json lists) of a media set: a data set's
+    media plus the named paths, or the named paths alone when there is no data set of that name."""
     from database_dataset import dataset_directory, dataset_files
     from project_deploy import code_tree_patterns
     from project_prestashop import is_prestashop
-    dataset_files(project, dataset)  # the set exists, its files are regular files
+    paths = code_tree_patterns(project, 'DEPLOY_PROTECTED_PATHS') + code_tree_patterns(project, SETTING)
     patterns, counts = [], {}
-    if is_prestashop(project):
-        patterns, counts = prestashop_patterns(project, dataset_directory(project, dataset))
-    patterns += code_tree_patterns(project, 'DEPLOY_PROTECTED_PATHS') + code_tree_patterns(project, SETTING)
+    if has_dataset(project, dataset):
+        dataset_files(project, dataset)  # its files are regular files
+        if is_prestashop(project):
+            patterns, counts = prestashop_patterns(project, dataset_directory(project, dataset))
+        counts['data_set'] = True
+    elif paths:
+        counts['data_set'] = False
+    else:
+        raise ValueError(f'Nothing to copy for media set {dataset}: there is no data set {dataset} '
+                         f'(database/data/{dataset}/, make db-dataset set={dataset}) and DEPLOY_PROTECTED_PATHS and '
+                         f'{SETTING} are empty (e.g. {SETTING}="img/p/ img/c/ img/m/" in env/common.env)')
+    sample = set(patterns) - {pattern for pattern in patterns if pattern.startswith('/translations/')}
+    patterns += paths
     if not patterns:
         raise ValueError(f'Nothing to copy: the data set names no media and DEPLOY_PROTECTED_PATHS and {SETTING} are '
                          f'empty (e.g. {SETTING}="var/uploads/" in env/common.env)')
-    return list(dict.fromkeys(patterns)), counts
+    patterns = list(dict.fromkeys(patterns))
+    return patterns, counts, [pattern for pattern in patterns if pattern not in sample]
 
 
 def filter_rules(patterns):
@@ -157,7 +186,7 @@ def build_media_set(project, dataset='dev', destination=None):
     environment = project.environment
     if not is_server(environment):
         raise ValueError('media-set copies a server environment\'s files: ENV=prod, stage or one STAGE_ENVIRONMENTS lists')
-    patterns, counts = media_patterns(project, dataset)
+    patterns, counts, listed = media_patterns(project, dataset)
     limit = limit_bytes(project)
     _, deploy_path = release_settings(project, remote=False)
     target = Path(destination).expanduser().absolute() if destination else (
@@ -174,9 +203,13 @@ def build_media_set(project, dataset='dev', destination=None):
     mirror.mkdir(mode=0o700, exist_ok=True)
     source = deploy_target(project)
     path = code_path(project, deploy_path)
-    print(f'==> media set {dataset} from {source.label}{path}: {counts.get("images", 0)} product images, '
-          f'{counts.get("categories", 0)} categories, {counts.get("manufacturers", 0)} manufacturers, '
-          f'languages {" ".join(counts.get("languages", [])) or "-"}, {len(patterns)} paths', flush=True)
+    if counts['data_set']:
+        print(f'==> media set {dataset} from {source.label}{path}: {counts.get("images", 0)} product images, '
+              f'{counts.get("categories", 0)} categories, {counts.get("manufacturers", 0)} manufacturers, '
+              f'languages {" ".join(counts.get("languages", [])) or "-"}, {len(patterns)} paths', flush=True)
+    else:
+        print(f'==> media set {dataset} from {source.label}{path}: no data set {dataset}, the named paths alone '
+              f'({SETTING}, DEPLOY_PROTECTED_PATHS): {" ".join(listed)}', flush=True)
     with tempfile.NamedTemporaryFile('w', dir=target.parent, prefix='.media-filter-', suffix='.txt') as rules:
         rules.write('\n'.join(filter_rules(patterns)) + '\n')
         rules.flush()
@@ -192,14 +225,15 @@ def build_media_set(project, dataset='dev', destination=None):
             os.chmod(mirror, 0o700)
     files, size = tree_size(mirror)
     if size > limit:
+        smaller = 'make the data set\'s sample smaller' if counts['data_set'] else f'name fewer paths in {SETTING}'
         raise ValueError(f'The media set would hold {size_text(size)}, over {LIMIT_SETTING} '
-                         f'({size_text(limit)}); nothing written. Raise it or make the data set\'s sample smaller')
+                         f'({size_text(limit)}); nothing written. Raise it or {smaller}')
     if not files:
         raise ValueError(f'None of the media set\'s {len(patterns)} paths matched a file on the target; nothing written')
     archived, archive_size = write_archive(mirror, target)
     meta = {'set': dataset, 'from': environment, 'created_at': datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'),
             'files': files, 'bytes': size, 'archive_bytes': archive_size, **counts,
-            'paths': [pattern for pattern in patterns if not pattern.startswith(('/img/p/', '/img/c/', '/img/m/', '/img/l/'))]}
+            'paths': listed}
     temporary = target.with_name(target.name + '.json.tmp')
     temporary.write_text(json.dumps(meta, indent=1, sort_keys=True) + '\n')
     os.chmod(temporary, 0o600)

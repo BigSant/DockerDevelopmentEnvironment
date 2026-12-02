@@ -534,7 +534,7 @@ removing the build hook's temporary file (relative to a held descriptor of their
 `shutil.rmtree` never follows a link), `release_built` (`lstat` of `.setup-release`, never followed) and the
 `composer.json` presence check (it only decides whether Composer runs, in its own container).
 `make -f docker/project.mk setup-capabilities` lists abilities (`deploy-attempt-v1`, `deploy-health-v1`,
-`deploy-status-v1`, `release-build-network-v1`, `test-from-backup-v1`: `test-prepare backup=` (a server backup, `TEST_ANONYMIZE`), `test-session-v1`: `test-prepare dump=`, `e2e-install`, the e2e
+`deploy-status-v1`, `release-build-network-v1`, `test-from-backup-v1`: `test-prepare backup=` (a server backup, `TEST_ANONYMIZE`), `media-set-v1`: `media-set` from a data set, `media-set-v2`: `media-set` without a data set of that name (the named paths alone), `test-session-v1`: `test-prepare dump=`, `e2e-install`, the e2e
 selection, JSON report, storage states and `url=`, `TEST_TLS` and `TEST_HOST_ROUTE`, which setup-server's test sessions use;
 `test-session-v2`: the specs' dependencies outside them (`.generated/e2e`, read-only), bounded non-root Playwright
 containers, no published port and an internal network with `TEST_HOST_ROUTE=off`, `--OPTION=VALUE` arguments); with `PROJECT_DOCKER_DIRECTORY=… ENV=…` it reads the settings that
@@ -602,7 +602,7 @@ ignores: for PrestaShop always the module, theme-module and language pack transl
 `BACKUP_FILE_PATHS` (only its entries warn when they match nothing),
 validated as `DEPLOY_PROTECTED_PATHS` by `code_tree_patterns`) from the target, read only: rsync with an anchored
 include chain into a mirror `.generated/backups/.files-<env>/`, then an atomic `files-<env>-<UTC>Z.tar.gz` (members named
-from the code root). The setup-server worker runs it nightly and rotates the series. `media-set` (`project_media`) copies the same way a data set's media: the image ids, categories, manufacturers and locales read from the set's own files, plus `DEPLOY_PROTECTED_PATHS` and `MEDIA_SET_PATHS`, code and configuration always excluded, bounded by `MEDIA_SET_MB`; `test-prepare media=` extracts it into ENV=test's copy. `project_translations` brings the module translations developers make as migrations in the environment repository
+from the code root). The setup-server worker runs it nightly and rotates the series. `media-set` (`project_media`) copies the same way a data set's media: the image ids, categories, manufacturers and locales read from the set's own files, plus `DEPLOY_PROTECTED_PATHS` and `MEDIA_SET_PATHS`, code and configuration always excluded, bounded by `MEDIA_SET_MB`; without a data set of the set's name (`database/data/<set>/` absent or `DATABASE_AS_CODE=off`: a project whose test database is a server backup, e.g. set `stage`) those paths alone, refused when there are none; `test-prepare media=` extracts it into ENV=test's copy (with `set=`, `dump=` or `backup=`). `project_translations` brings the module translations developers make as migrations in the environment repository
 (`translations/migrations/<14 digits>-<name>.json`: `legacy` $_MODULE files and $_LANGMAIL mail subject files by code-tree path, `database` translation
 table rows by locale and domain[@theme]). A PrestaShop deploy, after the setup migrations, applies each pending one once,
 in name order, writing its translations over the target's and recording it in `setup_migrations` as
