@@ -153,12 +153,24 @@ Projekte lieka tik tai, kas jo:
   `tests/shops/<raktas>/` kopijos tada praleidžiamos. Be projekto spec'ų – kaip anksčiau. STAGE/LIVE paleidimai
   (`url=`) projekto spec'ų neleidžia;
 - `tests/mocks/<paslauga>/` – projekto imitatoriaus rinkiniai (žr. žemiau);
-- `config/autotest/egress-allow.txt` (Server OPS jį skaito), `database/after-import/test/*.sql`, `config/after-load/test/*.php` ir savo patikros (pvz. `tests/autotest/check_after_import.py`).
+- `config/autotest/egress-allow.txt` (Server OPS jį skaito), `database/after-import/test/*.sql` (tik projekto: modulių išjungimas, raktai, `shop_url`), `config/after-load/test/*.php`. Projekte patikrų scriptų (`tests/autotest/`) nebėra – jas daro `make autotest-check`.
+
+**Bendras testinės DB SQL** (setup'o `docker/database-profile/prestashop/after-import/test/`, vykdomas tik `ENV=test` po profilio saugių numatytųjų – ir `make test-prepare`, ir Server OPS sesijoje): parduotuvė įjungta, geolokacija išjungta, pirmo tinkamo FO kliento pavardė – atsitiktinis žymeklis, jo privalomi `gdpr` sutikimai (jei yra `gdpr` modulio lentelės), pirmo aktyvaus SuperAdmin `gauthenticator` kodas išvalytas (jei yra `gatoken` stulpelis), skaitymo vartotojas `autotest_gate`. Projektas šių SQL nebekopijuoja.
+
+**`make autotest-check`** (be Docker, DB ir tinklo; `make test-prepare` jį paleidžia pirmą ir sustoja ties klaida):
+
+1. nustatymai: `shop.ts` eksportuoja `E2E_SHOP`, nėra senų paleidiklio kopijų (`bin/autotest-*`) ir `PLAYWRIGHT_COMMAND`, `boPath` = `PS_ADMIN_DIR/`, šalia `shop.ts` nėra katalogo parduotuvės vardu, spec'ai neimportuoja reikšmių iš `@playwright/test`, framework'as turi `data/shops/<raktas>.ts`, `SERVICES` su `playwright`, joks commit'intas env failas nevardija `AUTOTEST_WORKERS` / `AUTOTEST_EGRESS_*`;
+2. `config/autotest/egress-allow.txt` formatas (tos pačios taisyklės kaip framework'o `egressConfig`);
+3. modulių peržiūra: kiekvienas modulis, kurį rinkinys (`database/data/dev`) palieka veikiantį, arba išjungtas after-import SQL, arba aprašytas `isolatedModules` (be rinkinio – pastaba);
+4. after-import rezultatas: `ENV=test` after-import SQL (profilis, projekto `common/`, `test/`, visi `integrations/`) SQLite'e vykdomas ant lentelių, iš anksto užpildytų nesaugiomis reikšmėmis pagal pačius `shop.ts` žymeklius (ir rinkinio `shop_url`); po to kiekvienas žymeklis turi laikytis, išjungti moduliai – būti išjungti visose parduotuvėse (ir tik jie), kiekviena parduotuvė – atsakyti testiniu domenu. Projekto SQL, kurio SQLite negali įvykdyti, yra klaida.
+
+Projektas su savo `config/playwright/` paleidikliu ar be `tests/playwright/shop.ts` nieko netikrina (pastaba).
 
 `ENV=test` su `playwright` setup'as prideda `docker/docker/playwright/autotest.yml`: projekto tinklas tampa vidinis (išorės kelią turi tik nginx-proxy, per atskirą tinklą), o Playwright konteineris gauna `E2E_SHOP`, `AUTOTEST_SESSION`, Server OPS `AUTOTEST_WORKERS` / `AUTOTEST_EGRESS_*` ir `AUTOTEST_BO_PATH` (`PS_ADMIN_DIR`). Projekto `compose/test.yaml` jungiamas po jo.
 
 ```bash
-make test-prepare dump=/kelias/kopija.sql.gz   # arba set=dev
+make autotest-check                            # be Docker: nustatymai, egress, modulių peržiūra, after-import rezultatas
+make test-prepare dump=/kelias/kopija.sql.gz   # arba set=dev (pirma paleidžia autotest-check)
 make autotest-prepare                          # tikrina aplinką, sukuria paskyras ir žymeklį
 make autotest-e2e args=tests/sanity            # paleidimas; konteineriai tikrinami prieš ir po
 make autotest-egress-probe                     # veikiančios aplinkos patikra be rašymo

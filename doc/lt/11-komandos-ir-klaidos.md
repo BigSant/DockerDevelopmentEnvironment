@@ -80,6 +80,7 @@ Setup repozitorijoje yra dvi komandos be `make`:
 | `make phpunit [module=VARDAS] [filter=ŠABLONAS] [sync=0]` | PHPUnit tik `ENV=test`. |
 | `make e2e [cmd=…] [grep=…] [grep_invert=…] [files=…] [json=1] [storage_states=…] [container=…]` | Playwright tik `ENV=test`; `json=1` – ir `data/playwright/report.json`. |
 | `make e2e url=https://… [data=KATALOGAS] […]` | Tas pats Playwright prieš tikrą adresą (STAGE/LIVE), atskirame tinkle. |
+| `make autotest-check` | Be Docker, DB ir tinklo: projekto e2e nustatymai (`shop.ts`, `E2E_SHOP`, `boPath`), `egress-allow.txt`, modulių peržiūra pagal rinkinį ir after-import SQL rezultatas pagal `shop.ts` žymeklius. `make test-prepare` paleidžia pirmą. |
 | `make autotest-prepare` | Setup'o e2e paleidiklis: po `make test-prepare` įrodo, kad `ENV=test` neturi kelio į išorę, testinėje DB sukuria naujus BO/FO slaptažodžius ir žymeklį, įdiegia paleidiklio npm paketus. |
 | `make autotest-e2e [args='tests/sanity --read-only']` | Framework'o testai `ENV=test`; konteineriai patikrinami prieš ir po paleidimo (pasikeitę – `RUN INVALID`). |
 | `make autotest-egress-probe` | Veikiančios `ENV=test` aplinkos patikra be rašymo: niekas, išskyrus nginx-proxy, neturi kelio į išorę. |
