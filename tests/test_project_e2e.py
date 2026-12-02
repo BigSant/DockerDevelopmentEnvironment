@@ -244,7 +244,15 @@ class MakeArgumentsTest(unittest.TestCase):
 
 class TestPrepareDumpTest(unittest.TestCase):
     def test_a_dump_replaces_the_data_set(self):
-        local = SimpleNamespace(environment="local", directory=Path("/nonexistent"))
+        scratch = ROOT / ".test-work"
+        scratch.mkdir(exist_ok=True)
+        temporary = tempfile.TemporaryDirectory(dir=scratch)
+        self.addCleanup(temporary.cleanup)
+        directory = Path(temporary.name)
+        dump = directory / "prod.sql.gz"
+        dump.write_bytes(b"")
+        local = SimpleNamespace(environment="local", directory=directory, root=directory,
+                                settings={"PROJECT_NAME": "alpha", "PROFILE": "generic"})
         test = SimpleNamespace(settings={"DATABASE_NAME": "alpha_test", "DOMAIN": "alpha.test.local", "LOCALHOST_PORT_SSL": "3"},
                                run=lambda args: None, directory=Path("/nonexistent"), environment="test")
         planned = []
@@ -254,9 +262,11 @@ class TestPrepareDumpTest(unittest.TestCase):
                 patch("database_load.run_load", lambda project, plan: None), \
                 patch("project_health.start_project", lambda project, timeout: None), \
                 contextlib.redirect_stdout(io.StringIO()):
-            project_testing.prepare_tests(local, "dev", dump="/backups/prod.sql.gz")
+            project_testing.prepare_tests(local, "dev", dump=str(dump))
+            self.assertEqual(json.loads((directory / project_testing.SOURCE_FILE).read_text())["file"], "prod.sql.gz")
             project_testing.prepare_tests(local, "demo")
-        self.assertEqual(planned, [{"dump": "/backups/prod.sql.gz", "interactive": False}, {"dataset": "demo", "replace": True}])
+        self.assertEqual(planned, [{"dump": str(dump), "interactive": False}, {"dataset": "demo", "replace": True}])
+        self.assertEqual(json.loads((directory / project_testing.SOURCE_FILE).read_text())["name"], "demo")
         with self.assertRaisesRegex(ValueError, "dump= needs"):
             project_testing.prepare_tests(local, "dev", dump="")
 
