@@ -29,6 +29,16 @@ Projects also delete `tests/autotest/` (its checks are `make autotest-check`) an
 (`database/after-import/test/025-e2e-session-accounts.sql`, `030-e2e-session.sql`): setup runs it now from the
 PrestaShop profile's `after-import/test/`.
 
+- **ENV=test from a server backup (`test-from-backup-v1`).** `make test-prepare backup=FILE.sql.gz` loads a server DB
+  backup into ENV=test like `dump=`, the registry's skip tables' data left out, and records what was loaded
+  (`.generated/test/database-source.json`: file, its time, when, anonymisation) - no data set needs to live in Git.
+  `TEST_ANONYMIZE` (env/common.env) decides: `off` (default: as the server has it; isolation, the outside-service mock
+  and Mailpit keep it from reaching anyone, the project's after-import/integrations SQL clears keys), `contacts`
+  (e-mails, phones, passwords, and the registry's empty tables emptied) or `full` (the data set's faker rules). The two
+  e2e test accounts get `@example.test` addresses whatever the setting: `make autotest-prepare` writes them in its
+  transaction (no longer refuses a real address), and the profile's `after-import/test` session SQL does the same with
+  the dev password. The faker's `ip_address` now stays an IP (it matched the `*_address` rule), and in-place rewrites
+  are clipped to their column's length.
 - **`make autotest-check`.** Offline (no Docker, database or network) proof of what a project owns for setup's e2e
   runner: its settings (`shop.ts` exports `E2E_SHOP`, `boPath` = `PS_ADMIN_DIR/`, no runner copies, no
   `PLAYWRIGHT_COMMAND`, no committed `AUTOTEST_*` run values), `config/autotest/egress-allow.txt`, the module review

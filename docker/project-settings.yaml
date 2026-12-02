@@ -101,6 +101,11 @@ services:
       # ENV=test's outside-service simulator: on (default) or off, and the project's own stub sets (merged over setup's
       # docker/mocks; default tests/mocks).
       MOCKS: ${MOCKS-}
+      # make test-prepare backup=FILE: off (default, imported as is), contacts (e-mails, phones, passwords) or full
+      # (the registry's faker rules).
+      TEST_ANONYMIZE: ${TEST_ANONYMIZE-}
+      # Read by setup-server: a test session's database when its caller names none (dataset:<name> or backup:<env>).
+      TEST_DB_DEFAULT: ${TEST_DB_DEFAULT-}
       MOCKS_DIRECTORY: ${MOCKS_DIRECTORY-}
       CACHE_CLEAR_COMMAND: ${CACHE_CLEAR_COMMAND-}
       # The shop repository branch a pipeline deploys when REF is empty; empty: the branch origin/HEAD names.

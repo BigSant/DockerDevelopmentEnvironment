@@ -86,6 +86,9 @@ def anonymised(table, column, kind, nullable, key, legacy_key):
     numeric = kind in ('int', 'bigint', 'smallint', 'tinyint', 'mediumint', 'decimal', 'float', 'double')
     c = column.lower()
     person = 'employee' if table.endswith('employee') else 'customer'
+    if c in ('ip', 'ip_address', 'ip_registration_newsletter'):
+        # Before *_address: ip_address is an IP (varchar(16) in customer_message), not a postal address.
+        return keep_null('2130706433' if numeric else "'127.0.0.1'")
     if c.endswith('_address') and kind in ('text', 'mediumtext', 'longtext', 'varchar', 'tinytext'):
         return keep_null("'Anonymised address'")
     if 'phone' in c and not numeric:
@@ -107,8 +110,6 @@ def anonymised(table, column, kind, nullable, key, legacy_key):
         return keep_null("''")
     if c == 'birthday':
         return keep_null("'1970-01-01'")
-    if c in ('ip', 'ip_address', 'ip_registration_newsletter'):
-        return keep_null('2130706433' if numeric else "'127.0.0.1'")
     if c == 'secure_key':
         return keep_null(f"MD5(CONCAT('dev', {key}))")
     if c in ('reset_password_token', 'reset_password_validity'):
