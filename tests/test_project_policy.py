@@ -112,6 +112,7 @@ class PolicyTest(unittest.TestCase):
         model = {"services": {"metrics": {"volumes": [{"type": "bind", "source": str(missing)}, {"type": "bind", "source": str(kept)}]}}}
         project = SimpleNamespace(run=Mock(), root=root, directory=root / "app", model=lambda: model, active_model=lambda: model)
         with patch('project_policy.preflight_php'), patch('project_prestashop.ensure_htaccess'), \
+                patch('project_images.missing_images', return_value=[]), \
                 contextlib.redirect_stdout(io.StringIO()) as output:
             start_project(project)
         self.assertTrue(missing.is_dir())
@@ -126,6 +127,7 @@ class PolicyTest(unittest.TestCase):
             return SimpleNamespace(st_uid=0, st_mode=result.st_mode) if Path(path) == missing else result
         with patch.object(Path, 'stat', stat), patch('os.access', lambda path, mode: Path(path) != missing and real_access(path, mode)), \
                 patch('project_policy.preflight_php'), patch('project_prestashop.ensure_htaccess'), \
+                patch('project_images.missing_images', return_value=[]), \
                 contextlib.redirect_stdout(io.StringIO()) as output:
             start_project(project)
         self.assertTrue(missing.is_dir())

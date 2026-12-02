@@ -77,7 +77,9 @@ class ProjectFingerprintTest(unittest.TestCase):
                                                      "DATABASE_USER=t\nDATABASE_NAME=t\nDATABASE_ROOT_PASSWORD=root-test-only\nDATABASE_PASSWORD=t\n")
             project = Project(directory)
             suffixes = project.image_suffixes
-            self.assertEqual(set(suffixes), {"php-fpm-base", "php-fpm-core", "php-fpm", "webserver", "nginx-proxy", "database"})
+            # mock: ENV=test's simulator, built with ENV=local's images (build_only there).
+            self.assertEqual(set(suffixes), {"php-fpm-base", "php-fpm-core", "php-fpm", "webserver", "nginx-proxy", "database",
+                                             "mock"})
             self.assertEqual(len(set(suffixes.values())), len(suffixes))
             services = project.model()["services"]
             self.assertTrue(services["php-fpm"]["image"].endswith(suffixes["php-fpm"]))
@@ -159,7 +161,9 @@ class BuildOrderTest(unittest.TestCase):
 
 class RequiredImagesTest(unittest.TestCase):
     def project(self, environment, context=None):
-        services = {'php-fpm': {'build': {}, 'image': 'p-php-fpm-local'}, 'mock': {'build': {}, 'image': 'mock-local-x'},
+        # As docker compose config renders a built service: its build has a context (a pulled one has no build).
+        services = {'php-fpm': {'build': {'context': '.'}, 'image': 'p-php-fpm-local'},
+                    'mock': {'build': {'context': '.'}, 'image': 'mock-local-x'},
                     'mailpit': {'image': 'axllent/mailpit'}}
         return SimpleNamespace(environment=environment, process_env={'DOCKER_CONTEXT': context} if context else {},
                                active_model=lambda: {'services': services})
