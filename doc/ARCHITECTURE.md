@@ -787,6 +787,11 @@ checkout keeps its scoped credentials for publication; test checkouts use `persi
 
 ### Outside-service simulator (`project_mock`, `docker/docker/mock/`)
 
+Its image is ENV=local's like every image ENV=test starts (`IMAGE_ENV=local`, started with `--no-build`): ENV=local
+renders the `mock` service only in the `build_only` profile (`docker/mock/build-only.yml`) so `make build` builds it
+(`project_images.build_images`) under the same fingerprint and nothing starts it there; `start_project` refuses to
+start ENV=local/test while an image setup builds is missing on this machine (`project_images.require_images`).
+
 Always in ENV=test (`MOCKS=off` leaves it out: no container, CA or `AUTOTEST_MOCK_*`); it serves the whole ENV=test
 (PHP, cron, after-load, tests) with every stub set of setup's `docker/mocks/<service>/` (shared, e.g. everypay) and
 of the project's `MOCKS_DIRECTORY` (default `tests/mocks`, env repo root, so a session takes it from the trusted

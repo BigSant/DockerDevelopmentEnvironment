@@ -383,7 +383,14 @@ def overlay_text(project, definition, fingerprint, ca_directory, ca_hash):
 
 
 def compose_files(project, root_directory):
-    """ENV=test with the simulator on: prepare its files and return its -f arguments, else []."""
+    """ENV=test with the simulator on: prepare its files and return its -f arguments. ENV=local (whose images ENV=test
+    reuses, IMAGE_ENV=local): the service only in the build_only profile, so make build builds its image and nothing
+    starts it. Any other environment, or MOCKS=off: []."""
+    if project.environment == 'local':
+        if not (enabled(project) and service_names(project)):
+            return []
+        return ['-f', str(Path(root_directory) / 'docker/mock/docker-compose.yml'),
+                '-f', str(Path(root_directory) / 'docker/mock/build-only.yml')]
     if project.environment != 'test':
         return []
     definition = load(project)

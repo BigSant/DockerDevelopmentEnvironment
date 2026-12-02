@@ -145,6 +145,41 @@ class BuildOrderTest(unittest.TestCase):
         self.assertEqual(calls, [(["build", "php-fpm-base"], "build_only"), (["build", "php-fpm-core"], "build_only"),
                                  (["build"], None)])
 
+    def test_env_local_also_builds_the_env_test_simulator(self):
+        calls = []
+        project = SimpleNamespace(environment='local', run=lambda args, profiles=None: calls.append((args, profiles)),
+                                  model=lambda: {'services': {'php-fpm': {}, 'mock': {}}})
+        build_images(project)
+        self.assertEqual(calls[-1], (["build", "mock"], "build_only"))
+        calls.clear()
+        project.model = lambda: {'services': {'php-fpm': {}}}
+        build_images(project)
+        self.assertNotIn((["build", "mock"], "build_only"), calls, 'MOCKS=off: no simulator image')
+
+
+class RequiredImagesTest(unittest.TestCase):
+    def project(self, environment, context=None):
+        services = {'php-fpm': {'build': {}, 'image': 'p-php-fpm-local'}, 'mock': {'build': {}, 'image': 'mock-local-x'},
+                    'mailpit': {'image': 'axllent/mailpit'}}
+        return SimpleNamespace(environment=environment, process_env={'DOCKER_CONTEXT': context} if context else {},
+                               active_model=lambda: {'services': services})
+
+    def test_a_never_built_image_stops_before_up_and_says_make_build(self):
+        from project_images import require_images
+        inspected = []
+        def run(args, capture_output=True):
+            inspected.append(args[-1])
+            return SimpleNamespace(returncode=1 if args[-1] == 'mock-local-x' else 0)
+        with patch('project_images.subprocess.run', run):
+            with self.assertRaisesRegex(ValueError, r'mock-local-x.*make build'):
+                require_images(self.project('test'))
+        self.assertEqual(sorted(inspected), ['mock-local-x', 'p-php-fpm-local'], 'pulled images are not checked')
+
+    def test_remote_targets_are_not_checked_here(self):
+        from project_images import missing_images
+        self.assertEqual(missing_images(self.project('stage')), [])
+        self.assertEqual(missing_images(self.project('local', context='target')), [])
+
 
 if __name__ == "__main__":
     unittest.main()

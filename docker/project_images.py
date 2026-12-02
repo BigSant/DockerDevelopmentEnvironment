@@ -17,6 +17,31 @@ def build_images(project):
     project.run(['build', 'php-fpm-base'], profiles='build_only')
     project.run(['build', 'php-fpm-core'], profiles='build_only')
     project.run(['build'])
+    # ENV=test's outside-service simulator: built with ENV=local's images (ENV=test starts its images without
+    # building), only in the build_only profile there (project_mock.compose_files).
+    if getattr(project, 'environment', None) == 'local' and 'mock' in project.model()['services']:
+        project.run(['build', 'mock'], profiles='build_only')
+
+
+def missing_images(project):
+    """The images this command's active services are built as that this machine does not have (local Docker only:
+    a remote target's images are made by make deploy-images)."""
+    if project.environment not in ('local', 'test') or project.process_env.get('DOCKER_CONTEXT'):
+        return []
+    services = project.active_model()['services']
+    names = sorted({service['image'] for service in services.values() if service.get('build') and service.get('image')})
+    return [name for name in names
+            if subprocess.run(['docker', 'image', 'inspect', name], capture_output=True).returncode]
+
+
+def require_images(project):
+    """Stop before up --no-build when an image was never built, saying how to build it."""
+    missing = missing_images(project)
+    if missing:
+        hint = ("make build (ENV=local's make build builds the images ENV=test uses)" if project.environment == 'test'
+                else 'make build')
+        raise ValueError(f"ENV={project.environment}: image(s) not built on this machine: {', '.join(missing)}; "
+                         f"run {hint}")
 
 
 def _docker(*arguments):
