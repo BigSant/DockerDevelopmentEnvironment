@@ -26,6 +26,29 @@ A project that copied the framework autotest runner (FORSENA's files) deletes it
 `PLAYWRIGHT_COMMAND`; it sets `E2E_SHOP` when the framework's shop key is not `PROJECT_NAME`. A `config/playwright/`
 that keeps any file still replaces setup's runner as a whole.
 
+- **The outside-service simulator in ENV=test (`mock-v1`).** Code that talks to the outside (a payment gateway, a
+  courier's label or tracking API) can now be tested unchanged, by PHP, cron, after-load and tests alike. Every
+  ENV=test now runs the `mock` service (`MOCKS=off` leaves it out) with every stub set (`<service>/hosts.txt`,
+  `mappings/*.json`, `__files/`) of setup's `docker/mocks/` (shared; first: `everypay`, preverypay's sandbox flows) and
+  of the project's `MOCKS_DIRECTORY` (default `tests/mocks`; the same name in both is merged, the project's hosts added,
+  its stubs always winning — setup's get +1000 priority — and its bodies replacing same-named ones); the sets are checked (hostnames only, no proxying, no webhooks,
+  bounded) and served by the new `mock` service
+  (WireMock 3.13.2, pinned by digest) in the internal test network, every host a network alias: HTTPS 443, HTTP and
+  the admin API on 8080. Every `make test-prepare` makes a throwaway CA (its key deleted after signing) that only
+  ENV=test's PHP trusts (php-fpm, cron); Playwright gets `AUTOTEST_MOCK_ADMIN` (`mock:8080`), `AUTOTEST_MOCK_CA`,
+  `AUTOTEST_MOCK_HOSTS`, `AUTOTEST_MOCK_SERVICES` (the sets loaded) and `AUTOTEST_MOCK_ADDRESSES` (the mock container's attested address: `make autotest-prepare`'s
+  stack check, or a session's `session-env.cjs` proving every mocked host resolves to it), the contract of the
+  framework's `mocks/README.md`. With the simulator the project network is internal even without setup's e2e runner. After
+  `make e2e` the unmatched requests go to `.generated/test/results/mock-unmatched.json` with a one-line summary.
+  `make mock-status ENV=test`, `make mock-reset ENV=test`; `MOCK_MEMORY` / `MOCK_CPUS` (384m / 0.5).
+- **One shop per env repo in the e2e runner; the project's own specs.** `tests/playwright/shop.ts` is the shop overlay
+  (was `tests/playwright/<shop>/<shop>.ts`, still read when `shop.ts` is absent; `E2E_SHOP` stays the framework's
+  `data/shops` key) and `tests/playwright/specs/**/*.spec.ts` the project's own specs (importing the framework's
+  fixtures from `../framework`): they run in ENV=test together with the framework's suite, from the same read-only work
+  copy and with the same selection — `run-e2e.sh` sets the framework's `PROJECT_TEST_DIR` (its `project` Playwright
+  project; it then skips its own `tests/shops/<shop>/` copies) and points the framework's `SHOP_CONFIG_DIR` at the
+  work copy of `tests/playwright/` (the framework reads `shop.ts` there; the older layout keeps `<shop>/`). Without project specs nothing changes; STAGE/LIVE
+  runs (`url=`) do not take them.
 - **The framework e2e runner in setup (`autotest-v1`).** What every project with the shared Playwright framework
   copied now comes with setup: `make autotest-prepare` (after `make test-prepare`: the ENV=test stack proven to have no
   way out, fresh BO/FO accounts and a tie marker in the test database only, the runner's npm packages) and

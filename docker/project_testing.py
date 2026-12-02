@@ -41,6 +41,9 @@ def prepare_tests(project, dataset='dev', dump=None, media=None):
     if dump is not None and not dump:
         raise ValueError('dump= needs the path of a .sql or .sql.gz file')
     initialize_test(project, refresh=(project.directory / '.generated/test/initialized').is_file())
+    # Every prepare starts the outside-service simulator with a new throwaway CA (project_mock).
+    from project_mock import rotate as rotate_mock_ca
+    rotate_mock_ca(project)
     test = test_project(project)
     # A session's shop code comes from Git alone: the release layer (PS_RELEASE_PATHS) is added here, after each copy.
     from project_application import release_into_test

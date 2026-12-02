@@ -102,7 +102,8 @@ class CreateProjectTest(unittest.TestCase):
             self.assertEqual(other.settings['PROFILE'], '')
             self.assertEqual(other.profiles, '')
             active = json.loads(other.capture(['config', '--format', 'json']))['services']
-            self.assertEqual(set(active), {'nginx-proxy', 'webserver', 'php-fpm', 'database'})
+            # ENV=test always has the outside-service simulator (MOCKS=off leaves it out).
+            self.assertEqual(set(active), {'nginx-proxy', 'webserver', 'php-fpm', 'database', *(['mock'] if environment == 'test' else [])})
 
     def test_bootstrap_assigns_distinct_ports_and_preserves_credentials(self):
         first, second = Project(self.create('one')), Project(self.create('two'))

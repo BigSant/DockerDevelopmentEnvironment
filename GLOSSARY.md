@@ -25,8 +25,12 @@ A one-time shell script of the environment repository (`scripts/migrations/<YYYY
 _Avoid_: deploy script (runs every deploy), hook
 
 **E2e runner**:
-setup's way to run the shared Playwright framework of a project (`tests/playwright/framework`) in ENV=test: `make autotest-prepare` / `make autotest-e2e` on a developer machine, `run-e2e.sh --server-ops-session` in a Server OPS test session, `make e2e url=` against STAGE/LIVE. A project gets it by having no `config/playwright/` of its own; it keeps only its shop overlay, test data SQL and its own checks.
+setup's way to run the shared Playwright framework of a project (`tests/playwright/framework`) in ENV=test: `make autotest-prepare` / `make autotest-e2e` on a developer machine, `run-e2e.sh --server-ops-session` in a Server OPS test session, `make e2e url=` against STAGE/LIVE. A project gets it by having no `config/playwright/` of its own; it keeps only its shop overlay (`tests/playwright/shop.ts`), its own specs (`tests/playwright/specs/`), test data SQL and its own checks.
 _Avoid_: autotest scripts (the copies projects used to carry), bin/autotest-*
+
+**Outside-service simulator**:
+ENV=test's `mock` service (WireMock): always in ENV=test unless `MOCKS=off`: the outside hosts of every stub set of setup's `docker/mocks/` and the project's `tests/mocks/` (the same name merged, the project's winning) answer inside the test network, for PHP, cron, after-load and tests, with a throwaway CA only ENV=test's PHP trusts; what nobody stubbed is reported after `make e2e`.
+_Avoid_: mock server (too vague), fake gateway
 
 **Deploy target**:
 Where a release's files go: this machine, or a server reached over ssh (`DEPLOY_SSH`); the containers' Docker daemon is a separate setting (`DEPLOY_CONTEXT`). A files target (`DEPLOY_MODE=files`) takes the code files only: no container runs there and setup manages no database there.

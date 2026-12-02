@@ -292,6 +292,9 @@ class Project:
         # setup's e2e runner in ENV=test: the stack has no way out (the project's compose/test.yaml merges on top).
         if environment == 'test' and 'playwright' in services and self.e2e_runner == 'setup':
             self.command += ["-f", str(DOCKER_ROOT / "docker/playwright/autotest.yml")]
+        # ENV=test's outside-service simulator unless MOCKS=off (project_mock).
+        from project_mock import compose_files as mock_compose_files
+        self.command += mock_compose_files(self, DOCKER_ROOT)
         # The metrics service reads the cron history only when the project runs cron.
         if 'metrics' in services and 'cron' in services:
             self.command += ["-f", str(DOCKER_ROOT / "docker/metrics/cron.yml")]
@@ -444,7 +447,7 @@ def main():
                                            "phpstan", "phpstan-baseline", "phpcs", "e2e", "e2e-install", "doctrine", "doctrine-diff", "doctrine-build",
                                            "restart", "composer", "npm", "cache-clear", "db-backup-prune", "image-prune", "runtime-info",
                                            "db-import", "db-import-plan", "db-restrict-grants", "db-monitor-user", "db-fixtures-load", "db-fixtures-plan", "schema-export", "schema-check",
-                                           "schema-hook-install", "git-hooks", "schema-commit", "schema-resolve", "db-migrate", "db-rollback", "migration-draft", "db-dataset", "db-load", "test-prepare", "test-sync", "phpunit", "release", "deploy-images", "deploy", "deploy-health", "deploy-status", "setup-capabilities", "cron-reload", "tool-access", "pipeline-deploy", "pipeline-rollback", "deploy-variables", "module-pull", "init", "doctor", "pull", "shell", "app-prepare", "app-build", "setup", "ide-init", "ide-refresh", "db-backup", "files-backup", "media-set", "db-pull", "files-pull", "translations-migration", "translations-migrate", "translations-base", "script-migration", "script-migrate", "script-rollback", "ssh", "db-prepare", "bootstrap", "test-init", "setup-info", "db-after-load"])
+                                           "schema-hook-install", "git-hooks", "schema-commit", "schema-resolve", "db-migrate", "db-rollback", "migration-draft", "db-dataset", "db-load", "test-prepare", "test-sync", "phpunit", "release", "deploy-images", "deploy", "deploy-health", "deploy-status", "setup-capabilities", "cron-reload", "tool-access", "pipeline-deploy", "pipeline-rollback", "deploy-variables", "module-pull", "init", "doctor", "pull", "shell", "app-prepare", "app-build", "setup", "ide-init", "ide-refresh", "db-backup", "files-backup", "media-set", "db-pull", "files-pull", "translations-migration", "translations-migrate", "translations-base", "script-migration", "script-migrate", "script-rollback", "mock-status", "mock-reset", "ssh", "db-prepare", "bootstrap", "test-init", "setup-info", "db-after-load"])
     parser.add_argument("--docker-server", help="Existing PhpStorm Docker connection name for ide-init")
     parser.add_argument("--ide-config-directory", type=Path, help="PhpStorm configuration directory for Docker connection discovery")
     parser.add_argument("--command", help="QA command override, parsed as arguments (no shell); ssh: the command to run")
@@ -801,6 +804,12 @@ def main():
             run_e2e(project, args.command, grep=args.grep, grep_invert=args.grep_invert, files=args.files,
                     json_report=args.json, url=args.url, states=args.storage_states, data=args.data, name=args.container,
                     memory=args.memory, run_env=args.run_env)
+        elif args.action == "mock-status":
+            from project_mock import status as mock_status
+            mock_status(project)
+        elif args.action == "mock-reset":
+            from project_mock import reset as mock_reset
+            mock_reset(project)
         elif args.action == "e2e-install":
             from project_e2e import install as install_e2e
             install_e2e(project, container=args.container)

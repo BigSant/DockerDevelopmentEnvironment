@@ -1,0 +1,47 @@
+# ENV=test only, unless MOCKS=off (project_mock): WireMock answers the outside hosts the stub sets
+# list. setup's generated overlay (.generated/test-mock.yml) adds the hosts as network aliases, the fingerprint
+# of its configuration, and PHP's trust of the throwaway CA. It has no route out: the project network is internal.
+services:
+  mock:
+    image: mock-${IMAGE_ENV:-${ENV}}-${WIREMOCK_VERSION}${SETUP_IMAGE_SUFFIX_MOCK:-}
+    container_name: ${PROJECT_NAME}-${ENV}-mock
+    build:
+      labels:
+        setup.managed: "1"
+        setup.service: mock
+        setup.fingerprint: ${SETUP_IMAGE_SUFFIX_MOCK:-}
+      context: ${ROOT_DIRECTORY}
+      dockerfile: ${ROOT_DIRECTORY}/docker/mock/Dockerfile
+      target: env-${BUILD_ENV:-${ENV}}
+      args:
+        WIREMOCK_VERSION: ${WIREMOCK_VERSION}
+    # HTTP 8080 (the admin API, /__admin, and plain-HTTP stubs), HTTPS 443 with the leaf certificate of every listed
+    # host. Not root: the namespaced sysctl lets the account bind 443 without a capability.
+    command: ["--port", "8080", "--https-port", "443", "--https-keystore", "/opt/setup/mock-tls/mock.p12",
+              "--keystore-type", "PKCS12", "--keystore-password", "setup-mock", "--key-manager-password", "setup-mock",
+              "--root-dir", "/opt/setup/mock", "--disable-banner", "--max-request-journal-entries", "10000"]
+    user: ${HOST_UID}:${HOST_GID}
+    sysctls:
+      net.ipv4.ip_unprivileged_port_start: "0"
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 256
+    mem_limit: ${MOCK_MEMORY}
+    memswap_limit: ${MOCK_MEMORY}
+    cpus: ${MOCK_CPUS}
+    restart: unless-stopped
+    networks:
+      - network_app
+    logging:
+      driver: json-file
+      options:
+        max-size: ${CONTAINER_LOG_MAX_SIZE:-10m}
+        max-file: "${CONTAINER_LOG_MAX_FILES:-3}"
+    volumes:
+      - ${PROJECT_DOCKER_DIRECTORY}/.generated/test/mock/:/opt/setup/mock/:ro
+      - ${PROJECT_DOCKER_DIRECTORY}/.generated/test/mock-tls/:/opt/setup/mock-tls/:ro

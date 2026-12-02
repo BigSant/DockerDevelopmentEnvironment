@@ -195,9 +195,12 @@ Keliai `SCHEMA_DIRECTORY`, `POST_IMPORT_SQL_DIRECTORY`, `FIXTURES_DIRECTORY` ska
 | `TEST_TLS` | `mkcert` | `ENV=test` sertifikatas: `mkcert` arba `self-signed` (serveryje, be root diegimo). |
 | `TEST_HOST_ROUTE` | `on` | `ENV=test` domenas hoste: `on` (hosts įrašas ir host Nginx) arba `off` (tik projekto tinkle: jokių publikuotų portų, tinklas `internal`). |
 | `PLAYWRIGHT_MEMORY` / `PLAYWRIGHT_CPUS` | `2g` / `2` | Playwright konteinerio ribos (`make e2e`, ir `url=`). |
+| `MOCK_MEMORY` / `MOCK_CPUS` | `384m` / `0.5` | `ENV=test` imitatoriaus (`mock`, WireMock) konteinerio ribos. |
 | `PHPSTAN_BASELINE_FILE` | Tuščias | Konteinerio kelias, kur `make phpstan-baseline` rašo baseline. |
 | `PLAYWRIGHT_COMMAND` | `sh /e2e/config/run-e2e.sh --server-ops-session` (setup'o e2e paleidiklis) arba `npx playwright test` (projektas turi savo `config/playwright/`) | `make e2e` komanda. |
-| `E2E_SHOP` | `PROJECT_NAME` | Framework'o parduotuvės raktas setup'o e2e paleidikliui (`tests/playwright/<raktas>/<raktas>.ts`, `data/shops/<raktas>.ts`): mažosios raidės, skaitmenys, `_`. Rašyk, kai skiriasi nuo `PROJECT_NAME` (pvz. `gameroom-new` → `gameroom`). |
+| `E2E_SHOP` | `PROJECT_NAME` | Framework'o parduotuvės raktas setup'o e2e paleidikliui (`data/shops/<raktas>.ts`; senesnis išdėstymas – ir `tests/playwright/<raktas>/<raktas>.ts`, kai nėra `tests/playwright/shop.ts`): mažosios raidės, skaitmenys, `_`. Rašyk, kai skiriasi nuo `PROJECT_NAME` (pvz. `gameroom-new` → `gameroom`). |
+| `MOCKS` | `on` | `ENV=test` išorės paslaugų imitatorius (`mock`, visi setup'o `docker/mocks/` ir projekto rinkiniai); `off` – be jo (nėra konteinerio, CA, `AUTOTEST_MOCK_*`). [Imitatorius](08-kodo-kokybe.md#išorės-paslaugų-imitatorius). |
+| `MOCKS_DIRECTORY` | `tests/mocks` | Projekto imitatoriaus rinkiniai (`<paslauga>/hosts.txt`, `mappings/`, `__files/`), sujungiami su setup'o `docker/mocks/` (tas pats vardas – projekto laimi); kelias nuo aplinkos repo šaknies. |
 | `DOCTRINE_PHP_VERSION` | `8.3` | Doctrine migracijų įrankio PHP versija. |
 
 ## Serveriai, release ir deploy
