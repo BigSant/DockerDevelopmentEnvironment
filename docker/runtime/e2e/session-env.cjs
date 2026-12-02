@@ -1,0 +1,78 @@
+// Round 6: the environment a Server OPS test session gives the suite, built INSIDE the container,
+// because no host step (make autotest-prepare) runs there. Run by run-e2e.sh --server-ops-session:
+//   node session-env.cjs <mysql2 module directory ...>
+// Reads the ENV=test database as 'autotest_gate' (database/after-import/test/030-e2e-session.sql: read-only,
+// SELECT on the test schema only, no password) at the Compose service `database`, and prints KEY=VALUE
+// lines for load_autotest_env:
+//   AUTOTEST_DB_*        the gate account and the ONE *_test schema it can see;
+//   BO_USER / FO_USER    the first active SuperAdmin employee / active customer with an address, both
+//                        dev-set accounts (<x>@example.test); BO_PASSWORD / FO_PASSWORD = the dev data
+//                        set's documented password (setup database_dataset.DEV_PASSWORD, not a secret);
+//   AUTOTEST_TIE_MARKER  that customer's lastname, set to a fresh random marker by 025 on every load (which also
+//                        gives it the gdpr module's mandatory approvals and clears the employee's 2FA token);
+//   AUTOTEST_WEB_ADDRESSES  what the tested host resolves to from here (a measurement in this container,
+//                        NOT a host attestation - in a session the isolation is setup-server's).
+// Any doubt (no or two schemas, a non-dev account, no marker) => exit 1 with the reason; prints no password.
+'use strict';
+const dns = require('dns');
+const path = require('path');
+
+const DEV_PASSWORD = 'dev12345';
+const DEV_EMAIL = /^[A-Za-z0-9._%+-]+@example\.test$/;
+const MARKER = /^Autotest[a-p]{16}$/;
+
+function loadMysql(dirs) {
+  for (const d of dirs) {
+    try {
+      return require(require.resolve('mysql2/promise', { paths: [d] }));
+    } catch {
+      /* next */
+    }
+  }
+  throw new Error(`mysql2 is not installed in ${dirs.join(' or ')} (make e2e-install of tests/playwright/package-lock.json)`);
+}
+
+async function main(dirs) {
+  const base = process.env.BASE_URL || '';
+  const host = new URL(base).hostname;
+  if (!/^[a-z0-9-]+(\.[a-z0-9-]+)*\.test\.local$/.test(host)) throw new Error(`BASE_URL host "${host}" is not a *.test.local host`);
+  const mysql = loadMysql(dirs);
+  const conn = await mysql.createConnection({ host: 'database', port: 3306, user: 'autotest_gate', password: '', connectTimeout: 10000 });
+  try {
+    const [dbs] = await conn.query('SHOW DATABASES');
+    const names = dbs.map((r) => String(Object.values(r)[0])).filter((n) => !['information_schema', 'performance_schema'].includes(n));
+    if (names.length !== 1 || !/^[A-Za-z0-9_]+_test$/.test(names[0])) throw new Error(`the gate account sees ${JSON.stringify(names)}, not exactly one *_test schema`);
+    const db = names[0];
+    const q = async (sql) => (await conn.query(sql))[0];
+    const bo = await q(`SELECT email, gatoken FROM \`${db}\`.\`ps_employee\` WHERE active = 1 AND id_profile = 1 ORDER BY id_employee LIMIT 1`);
+    const fo = await q(`SELECT c.id_customer, c.email, c.lastname FROM \`${db}\`.\`ps_customer\` c WHERE c.active = 1 AND c.is_guest = 0 AND c.deleted = 0
+      AND EXISTS (SELECT 1 FROM \`${db}\`.\`ps_address\` a WHERE a.id_customer = c.id_customer AND a.deleted = 0) ORDER BY c.id_customer LIMIT 1`);
+    const boEmail = String(bo[0]?.email ?? '');
+    const foEmail = String(fo[0]?.email ?? '');
+    const marker = String(fo[0]?.lastname ?? '');
+    if (!DEV_EMAIL.test(boEmail) || !DEV_EMAIL.test(foEmail)) throw new Error('the BO or FO test account is not a dev-set @example.test account');
+    if (!MARKER.test(marker)) throw new Error('the FO test customer carries no tie marker - 025-e2e-session-accounts.sql did not run on this database');
+    // The same accounts 025 made usable (round 8): a 2FA token blocks the BO login; a missing mandatory gdpr
+    // approval redirects every page of the logged-in customer to module/gdpr/privacy (no identity form, no tie).
+    if (String(bo[0]?.gatoken ?? '') !== '') throw new Error('the BO test employee has a Google Authenticator token - 025-e2e-session-accounts.sql did not clear it');
+    const [{ missing }] = await q(`SELECT COUNT(*) AS missing FROM \`${db}\`.\`ps_gdpr_approval\` ga
+      JOIN \`${db}\`.\`ps_gdpr_approval_shop\` gas ON gas.id_gdpr_approval = ga.id_gdpr_approval
+      WHERE ga.is_mandatory = 1 AND ga.type = 'default' AND NOT EXISTS (SELECT 1 FROM \`${db}\`.\`ps_gdpr_approval_customer\` x
+        WHERE x.id_gdpr_approval = ga.id_gdpr_approval AND x.id_customer = ${Number(fo[0].id_customer)})`);
+    if (Number(missing) !== 0) throw new Error(`the FO test customer lacks ${missing} mandatory gdpr approval(s) - the shop would send it to module/gdpr/privacy (025-e2e-session-accounts.sql)`);
+    const addrs = (await dns.promises.lookup(host, { all: true })).map((a) => a.address);
+    const out = {
+      AUTOTEST_DB_HOST: 'database', AUTOTEST_DB_NAME: db, AUTOTEST_DB_USER: 'autotest_gate', AUTOTEST_DB_PASSWORD: '', AUTOTEST_DB_PREFIX: 'ps_',
+      BO_USER: boEmail, BO_PASSWORD: DEV_PASSWORD, FO_USER: foEmail, FO_PASSWORD: DEV_PASSWORD,
+      AUTOTEST_TIE_MARKER: marker, AUTOTEST_WEB_ADDRESSES: [...new Set(addrs)].join(','),
+    };
+    process.stdout.write(Object.entries(out).map(([k, v]) => `${k}=${v}`).join('\n') + '\n');
+  } finally {
+    await conn.end().catch(() => undefined);
+  }
+}
+
+main(process.argv.slice(2).length ? process.argv.slice(2) : [path.join('/e2e/tests', 'node_modules')]).catch((e) => {
+  process.stderr.write(`session-env: ${e.message}\n`);
+  process.exit(1);
+});

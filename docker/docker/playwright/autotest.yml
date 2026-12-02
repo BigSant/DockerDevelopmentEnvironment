@@ -1,0 +1,24 @@
+# setup's e2e runner in ENV=test (a project without its own config/playwright/, playwright in SERVICES): no way out of the
+# stack. The project network becomes internal; only nginx-proxy also joins an edge network for the published ports. The
+# Playwright container gets the shop key and Server OPS' per-run values (make autotest-prepare / autotest-e2e and
+# docker/runtime/e2e/run-e2e.sh check all of it). A project's compose/test.yaml still merges on top.
+networks:
+  network_app:
+    internal: true
+  autotest_edge:
+    driver: bridge
+    name: ${PROJECT_NAME}-${ENV}-edge
+
+services:
+  nginx-proxy:
+    networks:
+      autotest_edge: {}
+  playwright:
+    environment:
+      E2E_SHOP: ${E2E_SHOP:-${PROJECT_NAME}}
+      AUTOTEST_SESSION: ${TEST_SESSION:-off}
+      AUTOTEST_WORKERS: ${AUTOTEST_WORKERS:-}
+      AUTOTEST_WORKERS_DEFAULT: ${AUTOTEST_WORKERS_DEFAULT:-1}
+      AUTOTEST_EGRESS_PROXY: ${AUTOTEST_EGRESS_PROXY:-}
+      AUTOTEST_EGRESS_ALLOW: ${AUTOTEST_EGRESS_ALLOW:-}
+      AUTOTEST_BO_PATH: ${PS_ADMIN_DIR:-}

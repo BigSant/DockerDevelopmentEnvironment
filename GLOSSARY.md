@@ -24,6 +24,10 @@ _Avoid_: hook (the single `build.sh` / `after-rsync.sh` of earlier setups), migr
 A one-time shell script of the environment repository (`scripts/migrations/<YYYYMMDDHHMMSS>-<name>.sh`) that setup runs once per environment, on a deploy and after a database load, and records in `setup_script_migrations`; `<name>.rollback.sh` undoes it on a rollback.
 _Avoid_: deploy script (runs every deploy), hook
 
+**E2e runner**:
+setup's way to run the shared Playwright framework of a project (`tests/playwright/framework`) in ENV=test: `make autotest-prepare` / `make autotest-e2e` on a developer machine, `run-e2e.sh --server-ops-session` in a Server OPS test session, `make e2e url=` against STAGE/LIVE. A project gets it by having no `config/playwright/` of its own; it keeps only its shop overlay, test data SQL and its own checks.
+_Avoid_: autotest scripts (the copies projects used to carry), bin/autotest-*
+
 **Deploy target**:
 Where a release's files go: this machine, or a server reached over ssh (`DEPLOY_SSH`); the containers' Docker daemon is a separate setting (`DEPLOY_CONTEXT`). A files target (`DEPLOY_MODE=files`) takes the code files only: no container runs there and setup manages no database there.
 _Avoid_: remote (the git origin), server (when this machine is meant), Docker context

@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Fake curl: records its arguments, prints the HTTP code of FAKE_HTTP (200).
+printf '%s\n' "$*" >> "$FAKE_LOG.curl"
+printf '%s' "${FAKE_HTTP:-200}"

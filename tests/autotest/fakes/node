@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# Fake node for run-e2e.sh. `node <...>/e2e-probe.cjs egress ...` prints FAKE_PROBE (CLOSED => exit 0);
+# `node <...>/e2e-probe.cjs dns NAME ADDR` answers MATCH unless NAME is in FAKE_DNS_MISMATCH. Any other
+# call (run-target) is recorded with the variables that decide safety. The REAL e2e-probe.cjs is tested
+# with the real node against local listeners in test-scripts.sh.
+if [[ "${1:-}" == */e2e-probe.cjs ]]; then
+  printf 'probe %s\n' "${*:2}" >> "$FAKE_LOG.probe"
+  if [ "$2" = egress ]; then echo "${FAKE_PROBE:-CLOSED}"; [ "${FAKE_PROBE:-CLOSED}" = CLOSED ]; exit; fi
+  if [ "$2" = dns ]; then if [[ " ${FAKE_DNS_MISMATCH:-} " == *" $3 "* ]]; then echo "MISMATCH:10.9.9.9"; exit 1; fi; echo MATCH; exit 0; fi
+  exit 2
+fi
+# `node <...>/session-env.cjs ...` (a Server OPS session) prints FAKE_SESSION_ENV, or fails with FAKE_SESSION_FAIL.
+if [[ "${1:-}" == */session-env.cjs ]]; then
+  if [ -n "${FAKE_SESSION_FAIL:-}" ]; then echo "session-env: $FAKE_SESSION_FAIL" >&2; exit 1; fi
+  printf '%b' "${FAKE_SESSION_ENV:-AUTOTEST_DB_HOST=database\nAUTOTEST_DB_NAME=alpha_test\nAUTOTEST_DB_USER=autotest_gate\nAUTOTEST_DB_PASSWORD=\nBO_USER=employee1@example.test\nBO_PASSWORD=dev12345\nFO_USER=customer2@example.test\nFO_PASSWORD=dev12345\nAUTOTEST_TIE_MARKER=Autotestabcdefghijklmnop\nAUTOTEST_WEB_ADDRESSES=172.30.0.7\n}"
+  exit 0
+fi
+printf 'node %s|AUTOTEST_TARGET=%s|SHOP_CONFIG_DIR=%s|AUTOTEST_READ_ONLY=%s|PROJECT_TEST_DIR=%s|JSON=%s|PWD=%s\n' "$*" "${AUTOTEST_TARGET:-}" "${SHOP_CONFIG_DIR:-}" "${AUTOTEST_READ_ONLY:-}" "${PROJECT_TEST_DIR:-}" "${PLAYWRIGHT_JSON_OUTPUT_NAME:-}" "$PWD" >> "$FAKE_LOG"

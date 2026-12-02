@@ -1,0 +1,98 @@
+#!/usr/bin/env bash
+# Fake `docker` for tests/autotest/test-scripts.sh: records every call (arguments + the DOCKER_HOST /
+# DOCKER_CONTEXT it got) and answers like a running ENV=test stack. Behaviour switches (env):
+#   FAKE_LOG, FAKE_SQL (files), FAKE_SOCK (the local socket), FAKE_INTERNAL (true), FAKE_EGRESS (CLOSED),
+#   FAKE_WEB_IP (172.30.0.7), FAKE_BO_EMAIL, FAKE_FO_EMAIL, FAKE_SHOP_URL_BAD (active rows elsewhere),
+#   FAKE_PHP_ID / FAKE_PHP_IP / FAKE_PHP_NETS (names) / FAKE_PHP_HASH (the php-fpm container),
+#   FAKE_MODEL_PHP_HASH (php-fpm's hash in the compose model), FAKE_NO_PHP (php-fpm missing),
+#   FAKE_INSPECT_FAIL (a container id whose inspect fails), FAKE_EMPTY_NETS (an id with no network),
+#   FAKE_FOREIGN_MEMBER (a foreign container on the project network), FAKE_EDGE_EXTRA (a second member
+#   of the edge network), FAKE_APP_DB (the shop's parameters.php answer, "k=v" lines with \n).
+# A state file "$FAKE_LOG.state" (written by the fake `make e2e`) can override any of these mid-test.
+set -u
+[ -f "$FAKE_LOG.state" ] && . "$FAKE_LOG.state"
+printf '%s|DOCKER_HOST=%s|DOCKER_CONTEXT=%s\n' "$*" "${DOCKER_HOST:-}" "${DOCKER_CONTEXT:-}" >> "$FAKE_LOG"
+args=("$@")
+[ "${args[0]:-}" = -H ] && args=("${args[@]:2}")
+set -- "${args[@]}"
+h() { printf "$1%.0s" $(seq 64); }
+NET_ID="$(h 1)"; EDGE_ID="$(h 2)"
+DB_ID=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+PHP_ID="${FAKE_PHP_ID:-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb}"
+WEB_ID=cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+PROXY_ID=dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd
+hash_of() { case "$1" in database) h 5 ;; php-fpm) echo "${FAKE_PHP_HASH:-$(h 6)}" ;; webserver) h 7 ;; nginx-proxy) h 8 ;; esac; }
+model_hash() { case "$1" in php-fpm) echo "${FAKE_MODEL_PHP_HASH:-$(h 6)}" ;; *) hash_of "$1" ;; esac; }
+id_ip() { case "$1" in "$PHP_ID") echo "${FAKE_PHP_IP:-172.30.0.4}" ;; "$DB_ID") echo 172.30.0.3 ;; "$WEB_ID") echo 172.30.0.5 ;; "$PROXY_ID") echo "${FAKE_WEB_IP:-172.30.0.7}" ;; esac; }
+net_id() { case "$1" in alpha-test-network) echo "$NET_ID" ;; alpha-test-edge) echo "$EDGE_ID" ;; *) h e ;; esac; }
+case "$1 ${2:-}" in
+  "ps -a")
+    [[ "$*" == *'{{.ID}}|'* ]] || { echo "fake docker: ps -a must use the | separator" >&2; exit 64; }
+    echo "$DB_ID|database|$(hash_of database)|False|running"
+    [ -n "${FAKE_NO_PHP:-}" ] || echo "$PHP_ID|php-fpm|$(hash_of php-fpm)|False|running"
+    echo "$WEB_ID|webserver|$(hash_of webserver)|False|running"
+    echo "$PROXY_ID|nginx-proxy|$(hash_of nginx-proxy)|False|running"
+    # a stopped one-off run container: NO config-hash label (empty column), as real Docker prints it
+    [ -z "${FAKE_ONEOFF:-}" ] || echo "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee|playwright||True|exited" ;;
+  "context show") echo "${FAKE_CTX:-default}" ;;
+  "context inspect")
+    name="${*: -1}"
+    if [ "$name" = remote ]; then echo "tcp://10.9.9.9:2376"; else echo "unix://$FAKE_SOCK"; fi ;;
+  "ps --filter")
+    case "$*" in
+      *service=database*) echo alpha-test-database ;;
+      *service=php-fpm*) echo alpha-test-php-fpm ;;
+      *service=nginx-proxy*) echo alpha-test-nginx-proxy ;;
+      *) : ;;
+    esac ;;
+  "network inspect")
+    case "$*" in
+      *IPAM*) echo "172.30.0.0/16 " ;;
+      *".Id}}"*alpha-test-edge*) echo "$EDGE_ID" ;;
+      *".Id}}"*alpha-test-network*) echo "$NET_ID" ;;
+      *".Containers"*alpha-test-network*)
+        m="$DB_ID $WEB_ID $PROXY_ID "; [ -n "${FAKE_NO_PHP:-}" ] || m+="$PHP_ID "
+        echo "$m${FAKE_FOREIGN_MEMBER:-}" ;;
+      *".Containers"*alpha-test-edge*) echo "$PROXY_ID ${FAKE_EDGE_EXTRA:-}" ;;
+      *alpha-test-edge*) echo false ;;
+      *alpha-test-network*) echo "${FAKE_INTERNAL:-true}" ;;
+      *) echo true ;;
+    esac ;;
+  "inspect --format")
+    target="${*: -1}"
+    [ -n "${FAKE_INSPECT_FAIL:-}" ] && [ "$target" = "$FAKE_INSPECT_FAIL" ] && { echo "Error: No such object" >&2; exit 1; }
+    case "$*" in
+      *IPAddress*)
+        if [ "$target" = alpha-test-nginx-proxy ]; then echo "${FAKE_WEB_IP:-172.30.0.7}"; else id_ip "$target"; fi ;;
+      *NetworkID*)
+        if [ -n "${FAKE_EMPTY_NETS:-}" ] && [ "$target" = "$FAKE_EMPTY_NETS" ]; then echo " "
+        elif [ "$target" = "$PHP_ID" ]; then for n in ${FAKE_PHP_NETS:-alpha-test-network}; do printf '%s ' "$(net_id "$n")"; done; echo
+        elif [ "$target" = "$PROXY_ID" ]; then echo "$NET_ID $EDGE_ID "
+        else echo "$NET_ID "; fi ;;
+      *) echo "alpha-test-network " ;;
+    esac ;;
+  "compose -p")
+    if [[ "$*" == *"config --hash"* ]]; then for s in database php-fpm webserver nginx-proxy; do echo "$s $(model_hash "$s")"; done; else exit 64; fi ;;
+  "exec -i")
+    if [[ "$*" == *fsockopen* ]]; then echo "${FAKE_EGRESS:-CLOSED}"; exit 0; fi
+    if [[ "$*" == *password_hash* ]]; then cat > /dev/null; printf '$2y$10$%s' "$(printf 'a%.0s' $(seq 53))"; exit 0; fi
+    if [[ "$*" == *parameters.php* ]]; then printf "${FAKE_APP_DB:-database_host=database\ndatabase_port=\ndatabase_name=alpha_test\ndatabase_prefix=ps_\n}"; exit 0; fi
+    { IFS= read -r _pw; sql="$(cat)"; }
+    printf '%s\n---\n' "$sql" >> "$FAKE_SQL"
+    case "$sql" in
+      "SELECT DATABASE()") echo alpha_test ;;
+      *"shop_url"*"domain<>"*) echo "${FAKE_SHOP_URL_BAD:-0}" ;;
+      *"shop_url"*) echo 1 ;;
+      *"SELECT id_employee"*) echo 1 ;;
+      *"SELECT c.id_customer"*) echo 2 ;;
+      *"FROM \`ps_employee\` WHERE id_employee"*) echo "${FAKE_BO_EMAIL:-admin@example.test}" ;;
+      *"FROM \`ps_customer\` WHERE id_customer"*) echo "${FAKE_FO_EMAIL:-qa@example.test}" ;;
+      *) : ;;
+    esac ;;
+  "image ls") echo "playwright-1.61.1-abc123:latest" ;;
+  "run --rm")
+    for ((i = 1; i <= $#; i++)); do
+      if [ "${!i}" = -v ]; then j=$((i + 1)); m="${!j}"; [[ "$m" == *:/deps ]] && mkdir -p "${m%:/deps}/node_modules"; fi
+    done ;;
+  *) echo "fake docker: unexpected '$*'" >&2; exit 64 ;;
+esac

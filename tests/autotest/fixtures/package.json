@@ -1,0 +1,9 @@
+{
+  "name": "autotest-runner-deps",
+  "private": true,
+  "description": "Packages the setup Playwright image lacks; installed by run-e2e.sh with npm ci --ignore-scripts",
+  "dependencies": {
+    "dotenv": "16.6.1",
+    "mysql2": "3.24.6"
+  }
+}

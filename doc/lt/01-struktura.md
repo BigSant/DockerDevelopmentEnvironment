@@ -42,7 +42,8 @@ Dar keli žodžiai: **CLI** – programa terminale; **PHP-FPM** – PHP procesai
 │   │   ├── compatibility.json     # PS versija → tinkamos PHP / MySQL / MariaDB versijos
 │   │   ├── docker/<servisas>/     # Kiekvieno serviso Dockerfile ir docker-compose.yml
 │   │   ├── database-profile/      # PS lentelių registras, rinkinio receptas, saugūs after-import SQL
-│   │   └── runtime/               # Scriptai konteinerių viduje (startas, .template, cron, DB monitorius)
+│   │   ├── autotest/              # E2e paleidiklio host dalis (make autotest-prepare / autotest-e2e)
+│   │   └── runtime/               # Scriptai konteinerių viduje (startas, .template, cron, DB monitorius, e2e/ paleidiklis)
 │   ├── templates/                 # Naujo projekto šablonai
 │   ├── tests/                     # Paties setup testai
 │   └── doc/lt/                    # Šis vadovas
