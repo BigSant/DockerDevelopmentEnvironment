@@ -41,9 +41,10 @@ cannot pass on is refused before anything changes). CACHE, MEDIA_VERSION and SCR
 project does not declare are ignored with a note (Server OPS still sends CACHE=yes).
 make pipeline-rollback (kind rollback: the custom rollback-stage / rollback-production pipelines) returns to an earlier
 completed deploy: REF names its code commit (empty: the deploy before the last, as ROLLBACK=yes), IMAGES as above
-(auto: no). Before the checkout changes anything: make db-backup, then make db-rollback deployed=<commit> undoes the
-setup migrations the later deploys applied (refused before any change when one has no usable rollback part), then make
-deploy rollback=1 to=<commit> (the scripts get DEPLOY_ROLLBACK=1 and the undone names). Translation migrations stay (they have no way back). A files target
+(auto: no). Before the checkout changes anything: make db-backup, then make script-rollback deployed=<commit> runs the
+.rollback.sh of the script migrations the later deploys ran, newest first, and make db-rollback deployed=<commit> undoes
+the setup migrations they applied (refused before any change when one has no .rollback.sh or no usable rollback part),
+then make deploy rollback=1 to=<commit> (the scripts get DEPLOY_ROLLBACK=1 and the undone names). Translation migrations stay (they have no way back). A files target
 has no database there: no backup, no migrations. ROLLBACK=yes of pipeline-deploy still works as before.
 A files target (target.env DEPLOY_MODE=files: the code goes to a server without Docker) keeps all of this but what
 needs containers or a database there: IMAGES only builds the release images here (make release, which the release
@@ -697,8 +698,9 @@ def rollback_code(step, ref):
 
 
 def rollback_database(step, record, code):
-    """make pipeline-rollback, before the checkout: a backup of the target database, then the setup migrations the
-    deploys after code's applied undone (db-rollback checks every one before it changes anything). A files target
+    """make pipeline-rollback, before the checkout: a backup of the target database, then the script migrations and
+    the setup migrations the deploys after code's applied undone (script-rollback checks both before it changes
+    anything, db-rollback its own). A files target
     has no database setup manages there."""
     from project_deploy import migrations_after
     try:
@@ -709,14 +711,21 @@ def rollback_database(step, record, code):
         step.say(f'Note: ENV={step.environment} is a files deploy target: {NO_DATABASE}, no backup and no migrations to '
                  'undo.')
         return
-    names = migrations_after(read_history(step.directory, step.environment), code)
+    entries = read_history(step.directory, step.environment)
+    names = migrations_after(entries, code)
+    scripts = migrations_after(entries, code, 'script_migrations')
     step.make('db-backup')
     record.event('backup', 'ok')
+    if scripts:
+        # First, while the live checkout still has their files; it checks the setup migrations' rollback parts too.
+        step.make('script-rollback', f'deployed={code}')
+        record.event('script-migrations', 'ok', rolled_back=scripts)
     if names:
         step.make('db-rollback', f'deployed={code}')
         record.event('migrations', 'ok', rolled_back=names)
-    else:
-        print(f'==> No setup migrations to undo: the deploys after {code[:12]} applied none', file=step.out, flush=True)
+    elif not scripts:
+        print(f'==> No setup or script migrations to undo: the deploys after {code[:12]} applied none', file=step.out,
+              flush=True)
     step.say('Note: translation migrations are not undone (they have no way back); the back office keeps their texts.')
 
 

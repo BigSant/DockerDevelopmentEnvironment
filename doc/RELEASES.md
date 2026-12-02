@@ -62,10 +62,21 @@ otherwise). `DEPLOY_CACHE_CLEAR_PATHS`, `DEPLOY_MEDIA_PATHS` and `DEPLOY_PHP_REL
 - **Rollback pipelines (`rollback-pipeline-v1`).** `make pipeline-rollback` (templates: `rollback-stage`,
   `rollback-production`; GitHub: `operation: rollback`) returns to a completed deploy: `REF` names its code (empty: the
   deploy before the last). Before its checkout it backs the database up (`make db-backup`) and undoes the setup
-  migrations the later deploys applied (`make db-rollback deployed=COMMIT`, new: every rollback part is checked before
+  script and setup migrations the later deploys applied (`make script-rollback` / `db-rollback deployed=COMMIT`, new: every rollback part is checked before
   anything changes), then `make deploy rollback=1 to=COMMIT` (new `to=`: a named completed deploy, its release built
   again when pruned); its after-deploy scripts get `DEPLOY_ROLLBACK=1` and the undone names in `DEPLOY_MIGRATIONS`.
   Translation migrations are not undone.
+- **One-time scripts (`script-migrations-v1`).** `scripts/migrations/<YYYYMMDDHHMMSS>-<name>.sh` of the environment
+  repository run once per environment, like the SQL and translation migrations (e.g. installing a module the code just
+  brought): in php-fpm with `sh -e` from the code root and the deploy scripts' values, recorded in the main database's
+  `setup_script_migrations` (new setup table: out of the snapshot and the registry). A deploy runs them after the
+  migrations and the schema report, before the after-deploy scripts (`DEPLOY_SCRIPT_MIGRATIONS`, history
+  `script_migrations`; a failing one is recorded as `script-migrations/<file>`); `db-import`, `db-load` and
+  `test-prepare` run the pending ones once php-fpm runs. `<name>.rollback.sh` undoes one: `make script-rollback
+  [steps=N|to=NAME|deployed=COMMIT]`, and `make pipeline-rollback` runs it before `db-rollback` (refused before any
+  change when one lacks its rollback script). New commands `make script-migration name=NAME`, `make script-migrate`.
+  A rollback deploy now applies no setup, translation or script migration (with a separate shop repository it re-applied
+  what `db-rollback deployed=` had just undone).
 - **`REF` may stay empty with a separate shop repository**: the pipeline deploys the tip of the shop's deploy branch
   (`DEPLOY_BRANCH`, new setting, default the branch `origin/HEAD` names) and logs its commit.
 - **Templates without comments.** `templates/pipelines/bitbucket-pipelines.yml` and `github-deploy.yml` and the shared
