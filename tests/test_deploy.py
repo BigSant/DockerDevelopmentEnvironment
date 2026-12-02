@@ -18,8 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / "docker"), str(Path(__file__).resolve().parent)]
 from fake_database import FakeDatabase
 import project_deploy
-from project_deploy import (build_code, code_rsync_options, deploy_code, module_pull, module_versions, newer,
-                            protected_paths, upgrade_modules)
+from project_deploy import build_code, code_rsync_options, deploy_code, module_pull, protected_paths
 from project_target import LocalTarget, SshTarget
 
 
@@ -110,8 +109,7 @@ class DeployTest(unittest.TestCase):
         with patch("project_deploy.php_image", return_value="php:test"), \
                 patch("project_deploy.in_release_image", lambda project, release, command, cache=None: self.calls.append(["image", command])), \
                 patch("project_application.plan_application", return_value=plan), \
-                patch("database_backup.backup_database", lambda project, registry=False: self.calls.append(["backup", registry]) or "b.sql.gz"), \
-                patch("project_deploy.upgrade_modules", lambda project, release: self.calls.append(["upgrade"])):
+                patch("database_backup.backup_database", lambda project, registry=False: self.calls.append(["backup", registry]) or "b.sql.gz"):
             return deploy_code(self.project, **options)
 
     def test_the_backup_waits_until_the_restarted_database_answers_over_tcp(self):
@@ -124,15 +122,11 @@ class DeployTest(unittest.TestCase):
         self.project.database = database
         self.deploy(ref="v1", backup=True)
         self.assertLess(self.calls.index(["wait"]), self.calls.index(["backup", True]))
-        self.calls.clear()
-        self.deploy(ref="v1")
         self.assertEqual(self.calls.count(["wait"]), 1, "once per deploy")
-        self.assertLess(self.calls.index(["wait"]), self.calls.index(["upgrade"]), "PrestaShop's module upgrade reads it")
         self.calls.clear()
-        self.project.settings["PROFILE"] = ""
         self.deploy(ref="v1")
-        self.assertNotIn(["wait"], self.calls, "a generic deploy without backup or migrations asks nothing")
-        self.project.settings["PROFILE"] = "prestashop"
+        self.assertNotIn(["wait"], self.calls, "a deploy without backup or migrations asks nothing: module upgrades are the "
+                                               "project's scripts")
 
         def never(**options):
             raise DatabaseError("The database did not answer over TCP within 60 s: ERROR 2003 (HY000)")
@@ -206,23 +200,6 @@ class DeployTest(unittest.TestCase):
                          "the names on standard input, as the hex of their bytes")
         self.assertFalse((self.target / "app/public/index.php").exists(), "nothing is written to this machine's DEPLOY_PATH")
 
-    def test_module_versions_and_comparison(self):
-        release, _ = self.build("v1")
-        self.assertEqual(module_versions(release), {"shop": "1.0.0"})
-        self.assertTrue(newer("1.10.0", "1.9.3"))
-        self.assertFalse(newer("1.0.0", "1.0.0"))
-
-    def test_only_installed_modules_with_a_newer_code_version_are_upgraded(self):
-        release = self.root / "release"
-        ran = []
-        project = SimpleNamespace(settings={"PS_VERSION": "8.1.7", "PS_DATABASE_PREFIX": "fs_"}, run=ran.append,
-                                  database=FakeDatabase(answer=lambda sql: [("shop", "0.9.0"), ("blog", "2.0.0")]))
-        with patch("project_deploy.module_versions", return_value={"shop": "1.0.0", "blog": "2.0.0", "new": "1.0.0"}), \
-                contextlib.redirect_stdout(io.StringIO()):
-            self.assertEqual(upgrade_modules(project, release), ["shop"])
-        self.assertIn("FROM `fs_module`", project.database.queried[0])
-        self.assertEqual(ran, [["exec", "-T", "php-fpm", "php", "bin/console", "prestashop:module", "upgrade", "shop"]])
-
     def build(self, ref):
         with patch("project_deploy.php_image", return_value="php:test"), \
                 patch("project_deploy.in_release_image", lambda *args: None), \
@@ -247,66 +224,8 @@ class DeployTest(unittest.TestCase):
 
         with patch("project_release.check_project_root", foreign), self.assertRaisesRegex(ValueError, "/home/other/shop"):
             self.deploy(ref="v1", backup=True)
-        self.assertEqual(self.calls, [], "no backup, hook or upgrade in another project's containers")
+        self.assertEqual(self.calls, [], "no backup or script in another project's containers")
         self.assertFalse((self.target / "app/public/index.php").exists(), "no code reached the target")
-
-    def test_cache_auto_clears_only_when_the_deploy_changes_what_the_cache_holds(self):
-        cleared = lambda: ["exec", "-T", "php-fpm", "php", "/opt/setup/runtime/prestashop-command.php", "cache-clear"] in self.calls
-        self.deploy(ref="v1")
-        self.assertTrue(cleared(), "the first deploy clears")
-        self.assertIn("CACHE=auto: yes (the first deploy)", self.output.getvalue())
-        steps = [
-            ("v2", {"index.php": "<?php // v2\n"}, (), False, "nothing cache-related changed"),
-            ("v3", {"modules/shop/config/services.yml": "services: {}\n"}, (), True, "modules/shop/config/services.yml"),
-            ("v4", {"themes/t/templates/a.twig": "x\n"}, (), True, "themes/t/templates/a.twig"),
-            ("v5", {"modules/shop/translations/lt-LT/Shop.lt-LT.xlf": "<xliff/>\n"}, (), True, ".xlf"),
-            ("v6", {"override/classes/Cart.php": "<?php // new\n"}, (), True, "override/classes/Cart.php"),
-            ("v7", {"override/classes/Cart.php": "<?php // changed\n"}, (), False, "nothing cache-related changed"),
-            ("v8", {"index.php": "<?php // v8\n"}, ("override/classes/Cart.php",), True, "override/classes/Cart.php"),
-        ]
-        for tag, files, removed, expected, reason in steps:
-            with self.subTest(tag=tag):
-                self.commit(tag, files, removed=removed)
-                self.calls.clear()
-                self.output.truncate(0)
-                self.output.seek(0)
-                self.deploy(ref=tag)
-                self.assertEqual(cleared(), expected, self.output.getvalue())
-                self.assertIn(f"CACHE=auto: {'yes' if expected else 'no'} (", self.output.getvalue())
-                self.assertIn(reason, self.output.getvalue())
-                self.assertEqual(project_deploy.history(self.project)[-1]["cache"], expected)
-        # A project's own paths; cache=yes and cache=no whatever changed.
-        self.project.settings["DEPLOY_CACHE_CLEAR_PATHS"] = "config/*.php"
-        self.commit("v9", {"config/local.php": "<?php\n"})
-        self.calls.clear()
-        self.deploy(ref="v9")
-        self.assertTrue(cleared())
-        self.commit("v10", {"modules/shop/config/routes.yml": "x: {}\n"})
-        self.calls.clear()
-        self.deploy(ref="v10", cache="no")
-        self.assertFalse(cleared(), "cache=no leaves it")
-        self.assertIn("CACHE=no", self.output.getvalue())
-        self.commit("v11", {"index.php": "<?php // v11\n"})
-        self.calls.clear()
-        self.deploy(ref="v11", cache="yes")
-        self.assertTrue(cleared(), "cache=yes clears it")
-        with self.assertRaisesRegex(ValueError, "cache must be auto, yes or no"):
-            self.deploy(ref="v11", cache="maybe")
-
-    def test_cache_auto_reasons_beyond_the_code(self):
-        entries = [{"commit": "a" * 40, "ps_version": "9.0.2"}]
-        needed = lambda **options: project_deploy.cache_needed(self.project, options.pop("entries", entries), "b" * 40, **options)
-        self.assertEqual(needed(rollback=True), (True, "a rollback"))
-        self.assertEqual(needed(entries=[{**entries[0], "failed": "after-rsync"}])[0], True)
-        self.assertEqual(needed(translations=["20261028-a.json"]), (True, "translation migrations applied: 20261028-a.json"))
-        self.project.settings["PS_VERSION"] = "9.1.4"
-        self.assertEqual(needed(), (True, "PrestaShop 9.0.2 -> 9.1.4"))
-        self.assertEqual(needed(entries=[{"commit": "a" * 40}]), (True, "the previous deploy recorded no PrestaShop version"))
-        self.project.settings["PS_VERSION"] = "9.0.2"
-        self.assertTrue(needed()[1].startswith("the shop repository cannot compare"), "unknown commits clear, to be safe")
-        self.project.settings["PROFILE"] = ""
-        self.assertEqual(needed(), (True, "no DEPLOY_CACHE_CLEAR_PATHS: every deploy clears the cache"),
-                         "a generic project without paths clears as before")
 
     def test_deploy_updates_code_keeps_server_files_and_rolls_back(self):
         self.deploy(ref="v1", backup=True)
@@ -316,10 +235,12 @@ class DeployTest(unittest.TestCase):
         self.assertEqual((public / "index.php").read_text(), "<?php // v1\n")
         self.assertIn("First deploy: nothing removed", self.output.getvalue())
         self.assertEqual(self.calls[0], ["backup", True], "the backup follows the registry and comes first")
-        self.assertIn(["upgrade"], self.calls)
-        self.assertEqual(self.calls[-3][-1], "cache-clear")
-        self.assertEqual(self.calls[-2][:5], ["exec", "-T", "php-fpm", "sh", "-e"], "MEDIA_VERSION=auto: the first deploy")
-        self.assertEqual(self.calls[-1], ["exec", "-T", "php-fpm", "sh", "-c", "kill -USR2 1"], "OPcache must not keep serving the old code")
+        flat = json.dumps(self.calls)
+        for gone in ("prestashop:module", "cache-clear", "PS_CCCJS_VERSION"):
+            self.assertNotIn(gone, flat, "module upgrades, the cache and the CSS/JS versions are the project's scripts")
+        self.assertNotIn(["exec", "-T", "php-fpm", "sh", "-c", "kill -USR2 1"], self.calls,
+                         "OPcache is the project's: its after-deploy script reloads php-fpm")
+        self.assertEqual(project_deploy.history(self.project)[-1]["ps_version"], self.project.settings["PS_VERSION"])
         self.assertIn("module serveronly exists only on the target", self.output.getvalue())
         self.commit("v2", {"index.php": "<?php // v2\n"}, removed=["old.php"])
         self.deploy(ref="v2")
@@ -340,7 +261,7 @@ class DeployTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "ref=TAG"):
             self.deploy()
 
-    def test_translation_migrations_follow_the_module_upgrades_and_are_recorded_with_the_deploy(self):
+    def test_translation_migrations_follow_the_after_rsync_scripts_and_are_recorded_with_the_deploy(self):
         ran = []
 
         def migrate(project, dry=False):
@@ -353,8 +274,6 @@ class DeployTest(unittest.TestCase):
             self.calls.clear()
             self.deploy(ref="v1")
         self.assertEqual(len(ran), 1)
-        self.assertIn(["upgrade"], ran[0], "after the module upgrades")
-        self.assertFalse([call for call in ran[0] if call[-1:] == ["cache-clear"]], "before the cache is cleared")
         entries = json.loads((self.root / "app/.generated/release/stage/deployments.json").read_text())
         self.assertEqual(entries[-1]["translations"], ["translations:20261027100000-cart.json"])
 
@@ -469,21 +388,15 @@ class GenericDeployTest(unittest.TestCase):
         self.assertNotIn("exists only on the target", self.output.getvalue(), "modules/ means nothing to a generic project")
         self.assertNotIn(["migrate"], self.calls, "setup SQL migrations run only when the project has them")
         self.assertNotIn(["schema-report"], self.calls)
-        self.assertIn("No CACHE_CLEAR_COMMAND", self.output.getvalue())
+        self.assertNotIn("CACHE_CLEAR_COMMAND", self.output.getvalue(), "a deploy clears no cache: the project's scripts do")
 
-    def test_every_profile_reloads_php_fpm_last_unless_the_project_opts_out(self):
+    def test_a_deploy_runs_no_cache_clear_and_no_php_fpm_reload(self):
         self.generic(CACHE_CLEAR_COMMAND="php bin/console cache:clear")
         self.deploy(ref="g1")
-        self.assertEqual(self.calls[-2:], [["exec", "-T", "php-fpm", "php", "bin/console", "cache:clear"], ["exec", "-T", "php-fpm", "sh", "-c", "kill -USR2 1"]])
-        self.assertIn("php-fpm reloaded", self.output.getvalue())
-        self.calls.clear()
-        self.project.settings["DEPLOY_PHP_RELOAD"] = "off"
-        self.deploy(ref="g1")
-        self.assertNotIn(["exec", "-T", "php-fpm", "sh", "-c", "kill -USR2 1"], self.calls)
-        self.assertIn("DEPLOY_PHP_RELOAD=off", self.output.getvalue())
-        self.project.settings["DEPLOY_PHP_RELOAD"] = "maybe"
-        with self.assertRaisesRegex(ValueError, "DEPLOY_PHP_RELOAD must be on or off"):
-            self.deploy(ref="g1")
+        for call in (["exec", "-T", "php-fpm", "php", "bin/console", "cache:clear"],
+                     ["exec", "-T", "php-fpm", "sh", "-c", "kill -USR2 1"]):
+            self.assertNotIn(call, self.calls, "CACHE_CLEAR_COMMAND and OPcache are the project's after-deploy scripts")
+        self.assertNotIn("php-fpm reloaded", self.output.getvalue())
 
     def test_cron_reload_runs_in_the_cron_container_only_when_the_project_has_cron(self):
         from project_deploy import CRON_RELOAD, reload_cron
@@ -545,9 +458,7 @@ class GenericDeployTest(unittest.TestCase):
         hook = [args for _, args in seen if "doctrine:migrations:migrate" in " ".join(args)]
         self.assertEqual(hook, [["exec", "-T", "php-fpm", "sh", "-e", "-c", "php bin/console doctrine:migrations:migrate -n\n"]])
         self.assertEqual(seen[0][0], "<?php // g1\n", "the hook sees the rsynced code")
-        self.assertEqual([call for _, call in seen[-2:]], [["exec", "-T", "php-fpm", "php", "bin/console", "cache:clear"],
-                                                          ["exec", "-T", "php-fpm", "sh", "-c", "kill -USR2 1"]],
-                         "cache clear, then the php-fpm reload, come last")
+        self.assertNotIn(["exec", "-T", "php-fpm", "sh", "-c", "kill -USR2 1"], [call for _, call in seen])
 
     def test_a_failing_after_rsync_hook_stops_the_deploy(self):
         self.generic(CACHE_CLEAR_COMMAND="php bin/console cache:clear", SCHEMA_DIRECTORY="schema")
@@ -602,9 +513,8 @@ class GenericDeployTest(unittest.TestCase):
                 deploy_code(self.project, ref="g1", backup=True, attempt=attempt)
         events = json.loads((self.root / f"app/.generated/release/stage/attempts/{attempt}.json").read_text())["events"]
         self.assertEqual([(event["stage"], event["state"]) for event in events],
-                         [("backup", "ok"), ("code", "ok"), ("hook", "ok"), ("cache", "ok"), ("reload", "ok")])
+                         [("backup", "ok"), ("code", "ok"), ("hook", "ok")])
         self.assertEqual((events[0]["file"], events[0]["bytes"]), ("shop-stage-1.sql.gz", 4), "a file name, not a path")
-        self.assertEqual((events[3]["cleared"], events[3]["reason"]), (True, "the first deploy"))
         self.assertTrue(all(event["at"] for event in events))
         hook.write_text("exit 3\n")
 
@@ -655,7 +565,7 @@ class GenericDeployTest(unittest.TestCase):
         last = json.loads(history.read_text())[-1]
         self.assertEqual((last["ref"], last["failed"], last["attempt"]), ("g2", "migrations", attempt))
         self.commit("g3", {"src/Kernel.php": "<?php // g3\n"})
-        with patch("project_deploy.reload_php", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
+        with patch("project_deploy.after_deploy", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
             self.deploy(ref="g3")
         self.assertEqual((json.loads(history.read_text())[-1]["ref"], json.loads(history.read_text())[-1]["failed"]),
                          ("g3", "incomplete"), "a deploy killed after the copy leaves its release marked")
@@ -680,7 +590,7 @@ class GenericDeployTest(unittest.TestCase):
         self.deploy(ref="g1")
         for name in ("g2", "g3", "g4", "g5"):
             self.commit(name, {"src/Kernel.php": f"<?php // {name}\n"})
-            with patch("project_deploy.reload_php", side_effect=ValueError("reload failed")), \
+            with patch("project_deploy.after_deploy", side_effect=ValueError("reload failed")), \
                     self.assertRaisesRegex(ValueError, "reload failed"):
                 self.deploy(ref=name)
         self.deploy(rollback=True)
@@ -805,7 +715,6 @@ class GenericDeployTest(unittest.TestCase):
 
         with patch("project_deploy.php_image", return_value="php:test"), patch("project_deploy.in_release_image", plant), \
                 patch("project_application.plan_application", return_value=(["true"], False)), \
-                patch("project_deploy.upgrade_modules", lambda project, release: []), \
                 self.assertRaisesRegex(ValueError, "release build left a link at img"):
             deploy_code(self.project, ref="v1")
         self.assertFalse((self.target / "app/public/index.php").exists(), "refused before the code was copied")
@@ -873,7 +782,7 @@ class GenericDeployTest(unittest.TestCase):
             self.deploy(ref="g2")
         for name in ("g3", "g4", "g5"):
             self.commit(name, {"src/Kernel.php": f"<?php // {name}\n"})
-            with patch("project_deploy.reload_php", side_effect=ValueError("reload failed")), \
+            with patch("project_deploy.after_deploy", side_effect=ValueError("reload failed")), \
                     self.assertRaisesRegex(ValueError, "reload failed"):
                 self.deploy(ref=name)
         public = self.target / "app/public"
@@ -1242,7 +1151,6 @@ class FilesDeployTest(unittest.TestCase):
         with patch("project_deploy.php_image", return_value="php:test"), \
                 patch("project_deploy.in_release_image", lambda project, release, command, cache=None: self.calls.append(["image", command])), \
                 patch("database_backup.backup_database", lambda project, registry=False: self.calls.append(["backup", registry]) or "b.sql.gz"), \
-                patch("project_deploy.upgrade_modules", lambda project, release, versions=None: self.calls.append(["upgrade"])), \
                 patch("database_migrations_guarded.migrate", lambda project: self.calls.append(["migrate"])), \
                 patch("database_schema.schema_report", lambda project: self.calls.append(["schema-report"])), \
                 patch("project_application.plan_application", return_value=([], False)), \
@@ -1264,8 +1172,8 @@ class FilesDeployTest(unittest.TestCase):
         self.assertEqual((public / "src/Kernel.php").read_text(), "<?php // g1\n")
         self.assertEqual((public / "var/data/seed.json").read_text(), '{"live": true}\n', "protected paths stay")
         self.assertEqual((public / "config/local.php").read_text(), "<?php // server copy\n")
-        self.assertTrue((public / ".cache-cleared").is_file(), "CACHE_CLEAR_COMMAND ran in the code tree on the target")
-        self.assertEqual(self.calls, [], "no wait for a database, no migration, schema report or module upgrade")
+        self.assertFalse((public / ".cache-cleared").exists(), "a deploy never runs CACHE_CLEAR_COMMAND")
+        self.assertEqual(self.calls, [], "no wait for a database, no migration or schema report")
         self.assertEqual(self.root_checks, [], "no Docker context to ask whose containers run there")
         self.assertFalse((self.target / "app/config").exists(), "no environment files: no container mounts them")
         self.assertFalse((self.target / "data").exists(), "no release information for a metrics service")
@@ -1274,7 +1182,7 @@ class FilesDeployTest(unittest.TestCase):
         self.assertIn("DEPLOY_MODE=files: no container or database on the target", output)
         self.assertIn("(files only)", output)
         entry = self.history()[-1]
-        self.assertEqual((entry["ref"], entry.get("failed"), entry["cache"]), ("g1", None, True))
+        self.assertEqual((entry["ref"], entry.get("failed")), ("g1", None))
         # Removals, history and rollback as with containers.
         self.commit("g2", {"src/Kernel.php": "<?php // g2\n"}, removed=["robots.txt"])
         self.deploy(ref="g2")
@@ -1292,7 +1200,7 @@ class FilesDeployTest(unittest.TestCase):
         self.assertEqual((fresh / "app/public/src/Kernel.php").read_text(), "<?php // g1\n")
 
     def test_the_files_hook_runs_on_the_target_and_its_failure_stops_the_deploy(self):
-        public = self.generic(CACHE_CLEAR_COMMAND="touch .cache-cleared")
+        public = self.generic()
         self.files()
         hook = self.root / "app/config/deploy/after-rsync-files.sh"
         hook.parent.mkdir(parents=True)
@@ -1300,12 +1208,14 @@ class FilesDeployTest(unittest.TestCase):
         self.deploy(ref="g1")
         self.assertEqual((public / "hook-saw.txt").read_text(), "<?php // g1\n", "in the code tree, once the code is there")
         self.assertIn("==> config/deploy/after-rsync-files.sh on this machine ", self.output.getvalue())
-        (public / ".cache-cleared").unlink()
+        after = self.root / "app/config/deploy/after-deploy/common/010-mark.sh"
+        after.parent.mkdir(parents=True)
+        after.write_text("touch after-deploy-ran\n")
         hook.write_text("exit 4\n")
         self.commit("g2", {"src/Kernel.php": "<?php // g2\n"})
         with self.assertRaisesRegex(ValueError, "after-rsync-files.sh failed .exit 4.*recorded as failed.*rollback=1"):
             self.deploy(ref="g2")
-        self.assertFalse((public / ".cache-cleared").exists(), "the cache clear does not run after a failed hook")
+        self.assertFalse((public / "after-deploy-ran").exists(), "the after-deploy scripts do not run after a failed hook")
         self.assertEqual([(entry["ref"], entry.get("failed")) for entry in self.history()], [("g1", None), ("g2", "after-rsync")])
 
     def test_a_backup_is_refused_before_anything_changes(self):
@@ -1319,39 +1229,15 @@ class FilesDeployTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "^files deploy target: no database managed here"):
             backup_database(self.project)
 
-    def test_prestashop_clears_its_cache_directories_on_the_target_and_upgrades_nothing(self):
+    def test_prestashop_on_a_files_target_records_its_version_and_touches_no_cache(self):
         self.files()
         public = self.target / "app/public"
-        for name in ("var/cache/prod/appProdProjectContainer.php", "var/cache/dev/x.php"):
-            (public / name).parent.mkdir(parents=True, exist_ok=True)
-            (public / name).write_text("<?php\n")
-        self.deploy(ref="v1", cache="yes")
-        self.assertFalse((public / "var/cache/prod").exists())
-        self.assertFalse((public / "var/cache/dev").exists())
-        self.assertEqual((public / "var/cache/keep.txt").read_text(), "cache", "only the cache directories")
-        self.assertNotIn(["upgrade"], self.calls)
+        (public / "var/cache/prod").mkdir(parents=True)
+        (public / "var/cache/prod/appProdProjectContainer.php").write_text("<?php\n")
+        self.deploy(ref="v1")
+        self.assertTrue((public / "var/cache/prod/appProdProjectContainer.php").is_file(), "the cache is the project's")
         self.assertNotIn(["wait"], self.calls)
         self.assertEqual(self.history()[-1]["ps_version"], "9.0.2")
-        # A link on the way is refused, never followed.
-        elsewhere = self.root / "elsewhere"
-        (elsewhere / "keep").mkdir(parents=True)
-        (public / "var/cache/prod").symlink_to(elsewhere)
-        with self.assertRaises(subprocess.CalledProcessError):
-            self.deploy(ref="v1", cache="yes")
-        self.assertTrue((elsewhere / "keep").is_dir())
-        self.assertEqual(self.history()[-1].get("failed"), "cache")
-
-    def test_prestashop_16_keeps_the_guards_of_its_cache_directories(self):
-        self.files(PS_VERSION="1.6.1.24")
-        public = self.target / "app/public"
-        for name in ("cache/smarty/compile/a/b.tpl.php", "cache/smarty/compile/index.php", "cache/smarty/cache/c.php",
-                     "cache/cachefs/.htaccess", "cache/cachefs/1/2.cache", "cache/class_index.php"):
-            (public / name).parent.mkdir(parents=True, exist_ok=True)
-            (public / name).write_text("x")
-        self.deploy(ref="v1", cache="yes")
-        left = sorted(path.relative_to(public / "cache").as_posix() for path in (public / "cache").rglob("*")
-                      if path.is_file())
-        self.assertEqual(left, ["cachefs/.htaccess", "smarty/compile/index.php"])
 
     def test_no_cron_to_reload_and_the_server_target_runs_the_hook_over_ssh(self):
         from project_deploy import reload_cron
@@ -1369,13 +1255,17 @@ class FilesDeployTest(unittest.TestCase):
         self.files(DEPLOY_SSH="shop@client.example")
         (self.root / "app/config/deploy").mkdir(parents=True)
         (self.root / "app/config/deploy/after-rsync-files.sh").write_text("php bin/console doctrine:migrations:migrate -n\n")
+        (self.root / "app/config/deploy/after-deploy/common").mkdir(parents=True)
+        (self.root / "app/config/deploy/after-deploy/common/010-cache.sh").write_text("php bin/console cache:clear --env=prod\n")
         server = SshTarget("shop@client.example", run=record)
         with patch("project_deploy.deploy_target", lambda project: server):
             self.deploy(ref="g1")
         code = f"{self.target}/app/public"
         scripts = [(command[-1], kwargs["input"]) for command, kwargs in calls if command[-1].endswith("sh -e -s")]
-        self.assertEqual(scripts, [(f"cd {code} && sh -e -s", b"php bin/console doctrine:migrations:migrate -n\n"),
-                                   (f"cd {code} && sh -e -s", b"php bin/console cache:clear --env=prod\n")])
+        self.assertEqual(scripts[0], (f"cd {code} && sh -e -s", b"php bin/console doctrine:migrations:migrate -n\n"))
+        self.assertEqual(len(scripts), 2)
+        self.assertIn(b"php bin/console cache:clear --env=prod", scripts[1][1], "the after-deploy script, on the target")
+        self.assertIn(b"export DEPLOY_ENV=stage", scripts[1][1])
         self.assertEqual(calls[0][0][-1], f"mkdir -p -- {code}", "the code tree is created before the copy")
         self.assertEqual([command[-1] for command, _ in calls if command[0] == "rsync"], [f"shop@client.example:{code}/"])
 

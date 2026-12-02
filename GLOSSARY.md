@@ -17,7 +17,7 @@ One deploy as its caller (AI OS) names it with `DEPLOY_ATTEMPT`: refused when th
 _Avoid_: deploy run (the CI job), request (the caller's dispatch)
 
 **Deploy script**:
-A project's shell script that a deploy runs at a fixed phase (`config/deploy/build|after-rsync|after-deploy/<common or ENV>/NNN-name.sh`, in name order, every deploy) or only when named (`config/deploy/scripts/<name>.sh`); it must be safe to run again.
+A project's shell script that a deploy runs at a fixed phase (`config/deploy/build|after-rsync|after-deploy/<common or ENV>/NNN-name.sh`, in name order, every deploy); it must be safe to run again. What the code needs on a deploy (the application cache, module upgrades, CSS/JS versions) is done by these scripts, never by setup; they decide from the `DEPLOY_*` values and the project variables.
 _Avoid_: hook (the single `build.sh` / `after-rsync.sh` of earlier setups), migration (runs once, recorded)
 
 **Deploy target**:

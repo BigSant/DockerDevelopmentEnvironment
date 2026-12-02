@@ -167,10 +167,10 @@ class AttemptTest(AttemptFixture):
         c = self.commits
         self.run_step(0, REF=c["A"])
         self.run_step(0, REF=c["B"])
-        self.assertEqual(self.heads(), [f"make deploy ENV=prod ref={c['B']} backup=0 cache=auto"])
+        self.assertEqual(self.heads(), [f"make deploy ENV=prod ref={c['B']} backup=0"])
         self.run_step(0, ROLLBACK="yes")
         self.run_step(3, FAIL="after-rsync")
-        self.assertEqual(self.heads(), [f"make deploy ENV=prod ref={c['C']} backup=0 cache=auto"])
+        self.assertEqual(self.heads(), [f"make deploy ENV=prod ref={c['C']} backup=0"])
         release = self.app / ".generated/release/prod"
         self.assertEqual(sorted(path.name for path in release.iterdir()), ["deploy.lock", "deployments.json"],
                          "no attempts and no run marker left behind; only the environment's lock, empty, which every run "
@@ -183,7 +183,7 @@ class AttemptTest(AttemptFixture):
     def test_an_attempt_is_recorded_and_a_repeated_one_changes_nothing(self):
         c = self.commits
         self.run_step(0, REF=c["B"], DEPLOY_ATTEMPT=U(1), GITHUB_RUN_ID="")
-        self.assert_log(f"make deploy ENV=prod ref={c['B']} backup=0 cache=auto attempt={U(1)} | head=B")
+        self.assert_log(f"make deploy ENV=prod ref={c['B']} backup=0 attempt={U(1)} | head=B")
         record = self.attempt(U(1))
         self.assertEqual((record["outcome"], record["reason"], record["sha"]), ("live", None, c["B"]))
         self.assertEqual(self.stages(U(1)), [("accepted", "ok"), ("settings", "ok"), ("images", "skipped")])
@@ -433,7 +433,7 @@ class HealthPipelineTest(AttemptFixture):
     def test_a_healthy_deploy_is_live(self):
         c = self.commits
         self.run_step(0, REF=c["B"], DEPLOY_ATTEMPT=U(20))
-        self.assertEqual(self.heads(), [f"make deploy ENV=prod ref={c['B']} backup=0 cache=auto attempt={U(20)}",
+        self.assertEqual(self.heads(), [f"make deploy ENV=prod ref={c['B']} backup=0 attempt={U(20)}",
                                         f"make deploy-health ENV=prod attempt={U(20)}"])
         self.assertEqual(self.attempt(U(20))["outcome"], "live")
         health = self.attempt(U(20))["events"][-1]
@@ -449,12 +449,12 @@ class HealthPipelineTest(AttemptFixture):
         self.run_step(0, REF=c["A"], DEPLOY_ATTEMPT=U(21))
         self.site.broken.add(c["B"])
         self.run_step(1, REF=c["B"], DEPLOY_ATTEMPT=U(22), CRON="yes")
-        self.assertEqual(self.heads(), [f"make deploy ENV=prod ref={c['B']} backup=0 cache=auto attempt={U(22)}",
+        self.assertEqual(self.heads(), [f"make deploy ENV=prod ref={c['B']} backup=0 attempt={U(22)}",
                                         f"make deploy-health ENV=prod attempt={U(22)}",
-                                        f"make deploy ENV=prod rollback=1 cache=auto attempt={U(22)}",
+                                        f"make deploy ENV=prod rollback=1 attempt={U(22)}",
                                         f"make deploy-health ENV=prod attempt={U(22)} rollback=1",
                                         "make cron-reload ENV=prod"])
-        self.assert_log(f"make deploy ENV=prod rollback=1 cache=auto attempt={U(22)} | head=A")
+        self.assert_log(f"make deploy ENV=prod rollback=1 attempt={U(22)} | head=A")
         record = self.attempt(U(22))
         self.assertEqual((record["outcome"], record["reason"]), ("rolled_back", "health"))
         self.assertEqual(self.stages(U(22))[-3:], [("health", "failed"), ("rollback", "ok"), ("health_after_rollback", "ok")])
@@ -474,7 +474,7 @@ class HealthPipelineTest(AttemptFixture):
         c = self.commits
         self.run_step(0, REF=c["A"])
         self.run_step(3, REF=c["B"], DEPLOY_ATTEMPT=U(24), FAIL="after-rsync")
-        self.assertEqual(self.heads()[1:], [f"make deploy ENV=prod rollback=1 cache=auto attempt={U(24)}",
+        self.assertEqual(self.heads()[1:], [f"make deploy ENV=prod rollback=1 attempt={U(24)}",
                                             f"make deploy-health ENV=prod attempt={U(24)} rollback=1"])
         self.assertEqual((self.attempt(U(24))["outcome"], self.attempt(U(24))["reason"]), ("rolled_back", "hook"))
         self.assert_root("A")
@@ -484,7 +484,7 @@ class HealthPipelineTest(AttemptFixture):
         c = self.commits
         self.run_step(0, REF=c["A"])
         self.run_step(2, REF=c["B"], DEPLOY_ATTEMPT=U(29), FAIL="migrations")
-        self.assertEqual(self.heads()[1:], [f"make deploy ENV=prod rollback=1 cache=auto attempt={U(29)}",
+        self.assertEqual(self.heads()[1:], [f"make deploy ENV=prod rollback=1 attempt={U(29)}",
                                             f"make deploy-health ENV=prod attempt={U(29)} rollback=1"])
         self.assertEqual((self.attempt(U(29))["outcome"], self.attempt(U(29))["reason"]), ("rolled_back", "migrations"))
 
@@ -525,7 +525,7 @@ class HealthPipelineTest(AttemptFixture):
         self.run_step(0, REF=c["A"])
         self.site.broken.add(c["B"])
         self.run_step(1, REF=c["B"])
-        self.assertEqual(self.heads()[-2:], ["make deploy ENV=prod rollback=1 cache=auto", "make deploy-health ENV=prod rollback=1"])
+        self.assertEqual(self.heads()[-2:], ["make deploy ENV=prod rollback=1", "make deploy-health ENV=prod rollback=1"])
         self.assertEqual(self.history()[1].get("failed"), "health")
         self.assertFalse(list((self.app / ".generated/release/prod").glob("attempts/*.json")))
 
@@ -598,7 +598,7 @@ class MonorepoTest(pipeline.Fixture):
         self.run_step(64, REF=c["T"])  # without an attempt too: it applies to every monorepo deploy
         self.assert_root("A")
         self.run_step(0, REF=c["B"])
-        self.assert_log(f"make deploy ENV=prod ref={c['B']} backup=0 cache=auto | head=B")
+        self.assert_log(f"make deploy ENV=prod ref={c['B']} backup=0 | head=B")
         self.assertEqual(pipeline.parse_dotenv((self.app / "env/prod.env").read_text())["DEPLOY_PATH"], "/srv/mono")
         self.assert_root("B")
 

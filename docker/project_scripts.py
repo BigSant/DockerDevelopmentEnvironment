@@ -4,16 +4,19 @@ then config/deploy/<phase>/<ENV>/*.sh, each group in the order of its file names
   build/        the release build (make deploy, in the release PHP image, before the copy) and ENV=local / ENV=test
                 (project_build: make setup, app-prepare, test-prepare, app-build); groups common, local, test and the
                 server environments
-  after-rsync/  the new code is on the target: before module upgrades, migrations, the cache clear (php-fpm container;
-                DEPLOY_MODE=files: sh on the target itself, in the code tree)
-  after-deploy/ last: after migrations, translation migrations, the cache clear, MEDIA_VERSION and the php-fpm reload
-  scripts/      never automatic: make deploy scripts="a b" (pipeline SCRIPTS) runs scripts/<name>.sh after after-deploy
+  after-rsync/  the new code is on the target: before setup's migrations (php-fpm container; DEPLOY_MODE=files: sh on
+                the target itself, in the code tree)
+  after-deploy/ last: after the migrations, translation migrations and schema report (the cache, OPcache: the
+                project clears them here; setup reloads no php-fpm)
 
+What a deploy does to the code (the application cache, OPcache, module upgrades, CSS/JS versions) is the project's: its
+scripts decide it from what they get (script_environment) and from the project's own pipeline variables (variables).
 Every script runs with sh -e from the code root; the first failing one stops the deploy and names itself in the
 history ("failed": "after-rsync/common/010-x.sh"). The single hooks of earlier setups (config/deploy/build.sh,
 after-rsync.sh, after-rsync-files.sh) still run first in their phase, with a note to move them. Everything is checked
 before a deploy changes anything: a file name that is not NNN-name.sh, a group that is not common or an environment
-of that phase, an unknown script name.
+of that phase, a config/deploy/scripts/ directory (asked-for scripts are gone: a phase script reads a project
+variable instead), a project variable setup cannot pass on.
 """
 
 from pathlib import Path
@@ -23,11 +26,15 @@ import shlex
 
 DIRECTORY = 'config/deploy'
 PHASES = ('build', 'after-rsync', 'after-deploy')
-MANUAL = 'scripts'
+RETIRED = 'scripts'
 LEGACY = {'build': 'config/deploy/build.sh', 'after-rsync': 'config/deploy/after-rsync.sh'}
 LEGACY_FILES = 'config/deploy/after-rsync-files.sh'
 FILE = re.compile(r'[0-9]+-[A-Za-z0-9][A-Za-z0-9._-]*\.sh')
-NAME = re.compile(r'[A-Za-z0-9][A-Za-z0-9._-]*')
+# Project variables: a pipeline variable the project's pipeline file declares, passed on to the after-copy scripts.
+VARIABLE = re.compile(r'[A-Z][A-Z0-9_]*')
+SETUP_VARIABLES = ('REF', 'APP_REF', 'SHOP_REF', 'IMAGES', 'CRON', 'BACKUP', 'ROLLBACK', 'HEALTH')
+RESERVED_PREFIXES = ('DEPLOY_', 'SETUP_', 'BITBUCKET_', 'GITHUB_')
+VALUE_LIMIT = 1024
 
 
 class Script:
@@ -111,41 +118,111 @@ def phase_scripts(directory, phase, environment, files=False, say=print):
     return scripts
 
 
-def manual_scripts(directory, names):
-    """scripts/<name>.sh for each name, in the given order; ValueError for a name without a script."""
-    directory = Path(directory)
-    root = directory / DIRECTORY / MANUAL
-    scripts, missing = [], []
-    for name in names:
-        name = name.removesuffix('.sh')
-        path = root / f'{name}.sh'
-        if not NAME.fullmatch(name) or path.is_symlink() or not path.is_file():
-            missing.append(name)
-            continue
-        scripts.append(Script(f'{MANUAL}/{name}.sh', path))
-    if missing:
-        known = sorted(path.stem for path in root.glob('*.sh')) if root.is_dir() else []
-        raise ValueError(f'No deploy script {", ".join(missing)} in {DIRECTORY}/{MANUAL}/ (it has: '
-                         f'{", ".join(known) or "none"}); nothing was changed')
-    return scripts
-
-
-def parse_names(value):
-    return [name for name in str(value or '').replace(',', ' ').split() if name]
-
-
-def check_all(directory, names=()):
-    """Before a deploy changes anything: every phase directory and the requested manual scripts."""
+def check_all(directory):
+    """Before a deploy changes anything: every phase directory, and no config/deploy/scripts/ left."""
+    retired = Path(directory) / DIRECTORY / RETIRED
+    if retired.exists() and any(not entry.name.startswith('.') for entry in retired.iterdir()):
+        raise ValueError(f'{DIRECTORY}/{RETIRED}/ is no longer run: setup runs only the phase directories. Move each '
+                         f'script into {DIRECTORY}/after-deploy/common/ (or after-rsync/) as NNN-name.sh and let it '
+                         'decide from a project pipeline variable (e.g. MEDIA_VERSION=yes) when it acts; nothing was '
+                         'changed')
     for phase in PHASES:
         check_phase(directory, phase)
-    return manual_scripts(directory, names)
 
 
-def environment_values(environment, commit, previous):
-    values = {'DEPLOY_ENV': environment, 'DEPLOY_COMMIT': commit or ''}
-    if previous is not None:
-        values['DEPLOY_PREVIOUS_COMMIT'] = previous or ''
+def check_variable(name, value):
+    """A project variable setup passes on: ValueError for a name or value it cannot."""
+    if not VARIABLE.fullmatch(name or '') or name in SETUP_VARIABLES or name.startswith(RESERVED_PREFIXES):
+        raise ValueError(f'{name!r} cannot be a project variable: capital letters, digits and _, starting with a letter, '
+                         f'not one of setup\'s ({" ".join(SETUP_VARIABLES)}) and not starting with '
+                         f'{", ".join(RESERVED_PREFIXES)}')
+    if '\n' in value or '\r' in value or '\0' in value or len(value) > VALUE_LIMIT:
+        raise ValueError(f'The project variable {name} must be one line of at most {VALUE_LIMIT} characters')
+
+
+def parse_variables(value, environ):
+    """make deploy vars="NAME=value NAME ..." -> {name: value}: NAME=value sets the value, a bare NAME takes it from
+    the environment (the pipeline passes names, the values stay in its process environment); a bare name the
+    environment lacks is left out."""
+    import shlex as shell
+    found = {}
+    for word in shell.split(value or ''):
+        name, given, text = word.partition('=')
+        if not given:
+            if name not in environ:
+                check_variable(name, '')
+                continue
+            text = environ[name]
+        check_variable(name, text)
+        found[name] = text
+    return found
+
+
+def _blocks(text, key):
+    """The lines of each block a key opens (key: alone or after '- ', an anchor allowed), by indentation: a light
+    reading of the YAML a pipeline file is written in, no YAML library (setup runs on a plain Python)."""
+    lines = text.splitlines()
+    opener = re.compile(rf'^(\s*)(?:-\s+)?{key}:\s*(?:&\S+)?\s*$')
+    for index, line in enumerate(lines):
+        match = opener.match(line)
+        if not match:
+            continue
+        indent, block = len(match[1]), []
+        for following in lines[index + 1:]:
+            if not following.strip() or following.lstrip().startswith('#'):
+                continue
+            if len(following) - len(following.lstrip()) <= indent:
+                break
+            block.append(following)
+        yield block
+
+
+def declared_variables(directory):
+    """The variable names the project's own pipeline files declare, setup's own and reserved ones left out: every
+    `- name: X` of a variables: list in bitbucket-pipelines.yml, and every workflow_dispatch input of
+    .github/workflows/*.yml (upper-cased, - as _: the job passes it so by the template's convention)."""
+    directory = Path(directory)
+    names = []
+    bitbucket = directory / 'bitbucket-pipelines.yml'
+    if bitbucket.is_file():
+        for block in _blocks(bitbucket.read_text(errors='replace'), 'variables'):
+            names += [match[1] for line in block
+                      if (match := re.match(r'^\s*-\s+name:\s*["\']?([A-Za-z_][A-Za-z0-9_]*)["\']?\s*$', line))]
+    workflows = directory / '.github' / 'workflows'
+    for workflow in sorted(workflows.glob('*.y*ml')) if workflows.is_dir() else ():
+        text = workflow.read_text(errors='replace')
+        for dispatch in _blocks(text, 'workflow_dispatch'):
+            for block in _blocks('\n'.join(dispatch), 'inputs'):
+                if not block:
+                    continue
+                child = len(block[0]) - len(block[0].lstrip())
+                names += [match[1].upper().replace('-', '_') for line in block
+                          if len(line) - len(line.lstrip()) == child
+                          and (match := re.match(r'^\s*([A-Za-z_][A-Za-z0-9_-]*):', line))]
+    setup = set(SETUP_VARIABLES) | {'OPERATION', 'ENVIRONMENT'}
+    return [name for name in dict.fromkeys(names) if name not in setup and VARIABLE.fullmatch(name)
+            and not name.startswith(RESERVED_PREFIXES)]
+
+
+def script_environment(environment, commit, previous, rollback, ps_version=None, variables=None):
+    """What a script after the copy gets: DEPLOY_ENV, DEPLOY_COMMIT, DEPLOY_PREVIOUS_COMMIT (the history's last entry,
+    empty on the first deploy), DEPLOY_PREVIOUS_FAILED (1 when that entry failed), DEPLOY_ROLLBACK (1/0), on a
+    PrestaShop project DEPLOY_PS_VERSION and DEPLOY_PREVIOUS_PS_VERSION (the last entry's, empty when unknown), and the
+    project variables. DEPLOY_CHANGED_FILES, DEPLOY_MIGRATIONS and DEPLOY_TRANSLATIONS come with the run (wrapper)."""
+    values = dict(variables or {})
+    values.update({'DEPLOY_ENV': environment, 'DEPLOY_COMMIT': commit or '',
+                   'DEPLOY_PREVIOUS_COMMIT': (previous or {}).get('commit') or '',
+                   'DEPLOY_PREVIOUS_FAILED': '1' if previous and previous.get('failed') else '0',
+                   'DEPLOY_ROLLBACK': '1' if rollback else '0'})
+    if ps_version is not None:
+        values['DEPLOY_PS_VERSION'] = ps_version or ''
+        values['DEPLOY_PREVIOUS_PS_VERSION'] = (previous or {}).get('ps_version') or ''
     return values
+
+
+def environment_values(environment, commit):
+    """What a build script gets: DEPLOY_ENV and DEPLOY_COMMIT (empty in ENV=local / ENV=test)."""
+    return {'DEPLOY_ENV': environment, 'DEPLOY_COMMIT': commit or ''}
 
 
 def wrapper(script, values, changed=None):

@@ -11,7 +11,16 @@ Every merge to `master` is released by itself once its CI passed (`.github/workf
 `## Unreleased (minor)` something new with nothing to change in projects, `## Unreleased (major)` projects must
 change (say how). An empty section still releases a patch.
 
-## Unreleased (minor)
+## Unreleased (major)
+
+**Projects must change before taking this version:** a deploy no longer clears the application cache, reloads
+php-fpm (OPcache), upgrades PrestaShop modules or raises CSS/JS versions. Add your own scripts first, or new code may not
+be served (an old Symfony container, OPcache with `validate_timestamps=0` on prod): at least
+`config/deploy/after-deploy/common/010-cache.sh` (the cache) and `020-opcache.sh` (`kill -USR2 1` in php-fpm, guarded by
+`/proc/1/comm` being `php-fpm*` so a files target never signals the host's PID 1), and for PrestaShop
+`config/deploy/after-rsync/common/010-modules.sh` (module upgrades). `doc/lt/09-aplinkos.md` (Deploy scriptai) has an
+example of each. A project with `config/deploy/scripts/` must move those scripts into a phase directory (refused
+otherwise). `DEPLOY_CACHE_CLEAR_PATHS`, `DEPLOY_MEDIA_PATHS` and `DEPLOY_PHP_RELOAD` are gone.
 
 - **The build step in ENV=local and ENV=test (`app-build-v1`).** A project's `config/deploy/build.sh` (front-end
   assets: `npm ci && npm run build` in `_dev` folders, with `SETUP_BUILD_CACHE`) ran only in a deploy's release copy, so
@@ -28,36 +37,40 @@ change (say how). An empty section still releases a patch.
   package not from `https://registry.npmjs.org/` is refused), then `build.sh` in a container with `--network none`, the
   session's confinement and npm offline on that cache, read-only. A session's ENV=local builds nothing. Nothing changes
   for a project without `config/deploy/build.sh`.
-- **Deploy scripts by phase and environment (`deploy-scripts-v1`).** A project's deploy steps live in
+- **The deployed code is the project's (`deploy-scripts-v2`).** A project's deploy steps live in
   `config/deploy/<phase>/common/*.sh`, then `config/deploy/<phase>/<ENV>/*.sh`, each group in file name order
   (`NNN-name.sh`), like the after-import SQL: `build/` (the release build, and ENV=local/test, which may have `local/`
-  and `test/` groups), `after-rsync/` (php-fpm on the target, before module upgrades and migrations) and the new
-  `after-deploy/` (last, after migrations, the cache clear, the CSS/JS versions and the php-fpm reload). Scripts in
-  `config/deploy/scripts/<name>.sh` run only when asked: `make deploy scripts="a b"`, the pipeline's `SCRIPTS`. Every
-  script runs with `sh -e` from the code root (a files target: on the server itself) and gets `DEPLOY_ENV`,
-  `DEPLOY_COMMIT` and, after the copy, `DEPLOY_PREVIOUS_COMMIT` and `DEPLOY_CHANGED_FILES` (a file listing the code
-  paths changed since the previous deploy). A failing one stops the deploy and names itself in the history. A wrong
-  group or file name and an unknown script name are refused before anything changes. The single `build.sh`,
-  `after-rsync.sh` and `after-rsync-files.sh` keep working as before (first in their phase, with a note to move them).
-- **CSS/JS versions on deploy (`media-version-v1`).** `make deploy media=auto|yes|no` (pipeline `MEDIA_VERSION`,
-  default `auto`) does what PrestaShop's `Media::clearCache()` does after the cache clear: empties
-  `themes/*/assets/cache/` and `themes/*/cache/` (`index.php` stays) and raises `PS_CCCJS_VERSION` and
-  `PS_CCCCSS_VERSION` in every shop, so combined files and browsers take the new CSS/JS. `auto` raises them when the
-  deployed shop commits change `*.js`, `*.css` or `*.scss` (`DEPLOY_MEDIA_PATHS` replaces the list), on a rollback,
-  the first deploy, after a failed one and on another `PS_VERSION`; the reason is logged and the history records
-  `media`. A files target only empties the theme caches (no database there).
+  and `test/` groups), `after-rsync/` (php-fpm on the target, before setup's migrations) and `after-deploy/` (last,
+  after the migrations, translation migrations and the schema report; also on a rollback). Setup keeps what every
+  project shares: images (`IMAGES`), cron (`CRON`), the database backup (`BACKUP`), the copy, setup and translation
+  migrations; the application cache, the php-fpm reload, module upgrades and CSS/JS versions are the project's scripts.
+  Every script runs with `sh -e` from the code root (a files target: on the server itself); a failing one stops the
+  deploy and names itself in the history; a wrong group or file name is refused before anything changes. Build scripts
+  get `DEPLOY_ENV` and `DEPLOY_COMMIT`; after the copy the scripts also get `DEPLOY_PREVIOUS_COMMIT`,
+  `DEPLOY_PREVIOUS_FAILED`, `DEPLOY_ROLLBACK`, `DEPLOY_PS_VERSION` / `DEPLOY_PREVIOUS_PS_VERSION` (PrestaShop; the
+  history records `ps_version`), `DEPLOY_CHANGED_FILES` (a file listing the code paths changed since the previous
+  deploy, set only when Git can tell), and the after-deploy scripts `DEPLOY_MIGRATIONS` / `DEPLOY_TRANSLATIONS`. The
+  single `build.sh`, `after-rsync.sh` and `after-rsync-files.sh` keep working as before (first in their phase, with a
+  note to move them).
+- **Project pipeline variables.** Every variable a project's own `bitbucket-pipelines.yml` declares in a `variables:`
+  list (GitHub: `workflow_dispatch` inputs) besides setup's own (`REF`, `IMAGES`, `CRON`, `BACKUP`, `ROLLBACK`,
+  `HEALTH`) goes, when set, to `make deploy vars=…` and unchanged to its after-rsync and after-deploy scripts, e.g.
+  `MEDIA_VERSION=yes` for a CSS/JS script; `make deploy ENV=stage ref=v1 vars="MEDIA_VERSION=yes"` by hand. Names
+  `[A-Z][A-Z0-9_]*` (not `DEPLOY_`, `SETUP_`, `BITBUCKET_`, `GITHUB_`), one-line values up to 1024 characters; the
+  history records them. Deployment variables are never passed on. `CACHE`, `MEDIA_VERSION` and `SCRIPTS` a project does
+  not declare are ignored with a note (Server OPS still sends `CACHE=yes`).
 - **Rollback pipelines (`rollback-pipeline-v1`).** `make pipeline-rollback` (templates: `rollback-stage`,
   `rollback-production`; GitHub: `operation: rollback`) returns to a completed deploy: `REF` names its code (empty: the
   deploy before the last). Before its checkout it backs the database up (`make db-backup`) and undoes the setup
   migrations the later deploys applied (`make db-rollback deployed=COMMIT`, new: every rollback part is checked before
-  anything changes), then `make deploy rollback=1 to=COMMIT cache=yes media=yes` (new `to=`: a named completed deploy,
-  its release built again when pruned). Translation migrations are not undone.
+  anything changes), then `make deploy rollback=1 to=COMMIT` (new `to=`: a named completed deploy, its release built
+  again when pruned); its after-deploy scripts get `DEPLOY_ROLLBACK=1` and the undone names in `DEPLOY_MIGRATIONS`.
+  Translation migrations are not undone.
 - **`REF` may stay empty with a separate shop repository**: the pipeline deploys the tip of the shop's deploy branch
   (`DEPLOY_BRANCH`, new setting, default the branch `origin/HEAD` names) and logs its commit.
 - **Templates without comments.** `templates/pipelines/bitbucket-pipelines.yml` and `github-deploy.yml` and the shared
   `Makefile` carry no comments (the Bitbucket `description:` fields stay: the Run pipeline dialog shows them). The deploy
-  pipelines drop `ROLLBACK` (an old `ROLLBACK=yes` still works) and gain `MEDIA_VERSION` and `SCRIPTS`; the
-  documentation in `doc/lt/09-aplinkos.md` says what each one does.
+  pipelines have only `REF`, `IMAGES`, `CRON` and `BACKUP` (an old `ROLLBACK=yes` still works); a project adds its own.
 
 ## 5.16.0
 

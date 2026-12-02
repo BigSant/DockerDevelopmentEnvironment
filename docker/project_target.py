@@ -97,7 +97,7 @@ class LocalTarget:
 
     def script(self, path, text):
         """Runs a shell script (sh -e, read from standard input) in the directory path; its failure raises
-        CalledProcessError. DEPLOY_MODE=files: what a container would run otherwise (the hook, the cache clear)."""
+        CalledProcessError. DEPLOY_MODE=files: what a container would run otherwise (the deploy scripts)."""
         self.run(['sh', '-e', '-s'], cwd=path, input=text.encode(), check=True)
 
     def listening(self):
