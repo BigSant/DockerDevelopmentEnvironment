@@ -11,7 +11,19 @@ Every merge to `master` is released by itself once its CI passed (`.github/workf
 `## Unreleased (minor)` something new with nothing to change in projects, `## Unreleased (major)` projects must
 change (say how). An empty section still releases a patch.
 
-## Unreleased
+## Unreleased (major)
+
+**A files target's DEPLOY_PATH is the shop's code root.** For `DEPLOY_MODE=files` setup now uses `DEPLOY_PATH` itself for
+the code (deploy rsync, removals against the manifests, protected files, the scripts over SSH, `files-backup`,
+`media-set`, translations, `module-pull`) instead of `DEPLOY_PATH/app/<env>/public`, and creates nothing else there; Docker
+targets are unchanged. **An already-deployed files target must be re-pointed before its next deploy**, or the code would
+land in its parent: set its `DEPLOY_PATH` to the old code directory (setup-server: `bin/add-project --target
+ENV=files:ssh://USER@HOST/<old DEPLOY_PATH>/app/<env>/public`); no file moves, the history and manifests stay valid. An
+unsafe `DEPLOY_PATH` is refused (relative or with `..`, `/`, system and shared directories such as `/home`, `/var/www`,
+`/srv`, a home directory itself, and for `files:local` the build root, a directory holding it or the environment
+repository). A first deploy to a non-empty code root lists the existing files it replaces (content differs) and the ones
+it adds; it still deletes nothing (no `--delete`; removals only against an earlier release's manifest).
+`DEPLOY_PROTECTED_PATHS` must cover everything the target has outside Git that a deploy must not overwrite.
 
 ## 6.0.0
 

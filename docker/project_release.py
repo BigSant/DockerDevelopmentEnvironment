@@ -58,19 +58,56 @@ def release_settings(project, remote=True):
     required = ('DEPLOY_PATH',) if files else ('APP_UID', 'APP_GID', 'DEPLOY_PATH') + (('DEPLOY_CONTEXT',) if remote else ())
     missing = [name for name in required if not settings.get(name)]
     if missing and files:
-        raise ValueError(f'ENV={project.environment} (DEPLOY_MODE=files) needs DEPLOY_PATH, the project root on the '
+        raise ValueError(f'ENV={project.environment} (DEPLOY_MODE=files) needs DEPLOY_PATH, the shop\'s code root on the '
                          'target (setup-server: target.env)')
     if missing:
         raise ValueError(f'ENV={project.environment} release needs {", ".join(missing)} in env/{project.environment}.env '
                          '(APP_UID/APP_GID: the hosting account on the server)')
     path = settings['DEPLOY_PATH']
+    if files:
+        return None, files_code_root(project, path)
     if not path.startswith('/') or '..' in path.split('/'):
         raise ValueError('DEPLOY_PATH must be the absolute project root on the target (the directory holding app/ and data/)')
-    if files:
-        return None, path.rstrip('/') or '/'
     if remote and not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]*', settings['DEPLOY_CONTEXT']):
         raise ValueError('DEPLOY_CONTEXT must name a Docker context (docker context create NAME --docker host=ssh://...)')
     return settings.get('DEPLOY_CONTEXT'), path.rstrip('/') or '/'
+
+
+# Directories a files target's code root must never be: the system's own and the parents every account shares.
+UNSAFE_CODE_ROOTS = {'/', '/bin', '/boot', '/dev', '/etc', '/home', '/lib', '/lib64', '/media', '/mnt', '/opt', '/proc',
+                     '/root', '/run', '/sbin', '/srv', '/sys', '/tmp', '/usr', '/var', '/var/www', '/var/lib', '/var/tmp',
+                     '/usr/local', '/usr/share'}
+
+
+def files_code_root(project, path):
+    """A files target's DEPLOY_PATH, which is the shop's code root itself (nothing else of setup's is put there): an
+    absolute, plain path that is no system directory, no home directory itself (/home/<user>, the SSH account's ~),
+    and not this build root or anything holding it."""
+    parts = path.rstrip('/').split('/')
+    root = '/'.join(parts) or '/'
+    problem = None
+    if not path.startswith('/') or any(part in ('.', '..') for part in parts[1:]) or '//' in path or \
+            not re.fullmatch(r'[A-Za-z0-9._/@+-]+', path):
+        problem = 'must be an absolute plain path'
+    elif root in UNSAFE_CODE_ROOTS or len(parts) < 3:
+        problem = f'{root} is a system or shared directory'
+    elif len(parts) == 3 and parts[1] == 'home':
+        problem = f'{root} is a home directory itself; give the shop\'s directory below it'
+    else:
+        user = (project.settings.get('DEPLOY_SSH') or '').partition('@')[0] if '@' in (project.settings.get('DEPLOY_SSH') or '') \
+            else ''
+        if user and root in (f'/home/{user}', f'/usr/home/{user}'):
+            problem = f'{root} is the home directory of {user}, the SSH account; give the shop\'s directory below it'
+        elif not project.settings.get('DEPLOY_SSH'):
+            # On this machine: never the build root, a directory holding it, or anything in its environment repository.
+            local, own = Path(root).resolve(), Path(project.root).resolve()
+            if own.is_relative_to(local) or local.is_relative_to(Path(project.directory).resolve()) or \
+                    local.is_relative_to(own / 'app'):
+                problem = f'{root} is this build root, holds it or lies in its environment repository'
+    if problem:
+        raise ValueError(f'ENV={project.environment} (DEPLOY_MODE=files): DEPLOY_PATH is the shop\'s code root on the '
+                         f'target and {problem} (setup-server: bin/add-project --target {project.environment}=files:…)')
+    return root
 
 
 def release_model(project, deploy_path):
