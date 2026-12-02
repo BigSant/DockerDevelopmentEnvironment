@@ -156,20 +156,20 @@ make deploy ENV=prod ref=v1.4.0
 `ref` – kodo (parduotuvės ar kitos aplikacijos) repozitorijos tag'as arba commit'as. Žingsniai, kurie skaito ar keičia aplikacijos specifinius dalykus, priklauso nuo `PROFILE`: PrestaShop dalykai vykdomi tik su `PROFILE=prestashop`, tuščias (generic) profilis jų neliečia. Eiga:
 
 1. **Release'as:** `git archive` iš kodo repozitorijos, `composer install --no-dev` release PHP image'e, `PS_RELEASE_PATHS` (PrestaShop), projekto build scriptai `config/deploy/build/` (pvz. frontend'o `npm ci && npm run build`, žr. [deploy scriptai](#deploy-scriptai-configdeploy)). Build'o konteineris pagal nutylėjimą naudoja build serverio tinklą (`--network host`). Projekto kodas (Composer scriptai, build scriptai) ten vykdomas, todėl, jei jį gali keisti agento šaka, nustatyk `RELEASE_BUILD_NETWORK=bridge` (internetas be serverio tinklo) arba `none` (be tinklo, kai nieko nereikia siųstis).
-2. **DB kopija (tik su `backup=1`):** taikinio DB kopija į šį kompiuterį pagal registrą (`.generated/backups/`). Prieš pirmą setup'o DB naudojimą (kopiją, migracijas) deploy'us iki 60 s laukia, kol DB atsakys per TCP (`SELECT 1`): ką tik `make deploy-images` perkrautas MySQL atsako į healthcheck'ą anksčiau, nei klauso TCP. Pagal nutylėjimą nedaroma; rinkis `backup=1`, kai deploy'us keičia duomenis (migracijos, projekto scriptų modulių upgrade'ai).
+2. **DB kopija (tik su `backup=1`):** taikinio DB kopija į šį kompiuterį pagal registrą (`.generated/backups/`). Prieš pirmą setup'o DB naudojimą (kopiją, migracijas) deploy'us iki 60 s laukia, kol DB atsakys per TCP (`SELECT 1`): ką tik `make deploy-images` perkrautas MySQL atsako į healthcheck'ą anksčiau, nei klauso TCP. Pagal nutylėjimą nedaroma; rinkis `backup=1`, kai deploy'us keičia duomenis (migracijos, projekto scriptai).
 3. **rsync** į `DEPLOY_SSH:DEPLOY_PATH/app/prod/public`:
    - saugomi keliai niekada neperrašomi ir netrinami. PrestaShop profilio: `var/`, `img/`, `upload/`, `download/`, `cache/`, `config/themes/`, konfigūracijos failas, `.htaccess`, `robots.txt`, `sitemap*.xml`, modulių ir temos modulių vertimai (`modules/*/translations/`, `themes/*/modules/*/translations/`), laiškų temos (`mails/<iso>/lang.php`, `themes/*/mails/<iso>/lang.php`), kalbų paketai (`translations/<locale>/`, pvz. `translations/lt-LT/`) ir vertimų eksportai (`translations/export/`) ir kt. Vertimus redaguoja BO serveryje, o kalbų paketus serveryje rašo paketų diegimas ar atnaujinimas BO ir vertimo moduliai (pvz. `ets_translate` papildo `*.xlf`), todėl jie yra turinys: parduotuvės repo jų nelaiko (ignoruoja), o rsync jų neliečia; programuotojo vertimus atveža 7 žingsnis ([Vertimai](#vertimai-translations)). Laiškų šablonai `mails/` (`*.html`, `*.txt`) yra kodas. Generic profilis jų nesaugo: `.htaccess` (maršrutai, Basic auth), `robots.txt` ir kiti sekami failai keliauja kaip kodas. Visiems profiliams papildomai – `DEPLOY_PROTECTED_PATHS` (pvz. duomenų ir log'ų katalogai kodo medyje) ir įrankių katalogai (`.git/`, `.idea/`, …);
    - release'o failai saugomuose keliuose atvežami atskirai: saugomi katalogai gauna tik tuos release failus, kurių taikinys neturi (`cache/.htaccess`, apsauginiai `index.php`), o `PS_RELEASE_PATHS` keliai saugomų katalogų viduje (pvz. `img/admin`) – visus release failus, be `--delete`;
    - failas taikinyje pašalinamas tik tada, kai jį atvežė ankstesnis release'as, o naujasis nebe. Pirmas deploy'us nieko netrina. Release'o failų sąrašas saugomas JSON (`manifests/<sha12>.json`), todėl failo vardas su eilutės lūžiu neįterpia kito kelio. Vardas, kuris išeina iš kodo medžio (absoliutus, su `..`) ar turi valdymo simbolių, nešalinamas. Nuoroda kodo medžio viduje (pvz. `public -> actual`) sekama, bet failas paliekamas, jei per ją pasiekiamas failas ar katalogas, kurį atveža naujas release'as, saugomas kelias arba vieta už kodo medžio (pvz. `legacy -> actual`, o naujas release'as atveža `actual/old.php`). Visi vardai ir keliai lyginami kaip baitai, todėl serverio locale (pvz. `LC_ALL=C`) nieko nekeičia. Serveryje šalinama tik su `python3` 3.3+; be jo nešalinama nieko, o visi failai lieka laukti. Failas, kurio pašalinti nepavyko, istorijoje pažymimas `pending_removals`, ir kitas deploy'us bando dar kartą. Jei šalinimo žingsnis nepavyko visas, kitas deploy'us (net to paties release'o) šalina pagal visus taikinyje likusius release'us. **Grėsmių modelis:** šalinama tik patikimas turinys. Apsauga nuo priešiško medžio (nuorodų, sukeistų šalinimo metu) – būsimas darbas izoliuotame konteineryje, kurį paskelbs `release-hardened-v1`;
    - PrestaShop moduliai, kurie yra tik serveryje (pvz. įdiegti kliento), paliekami ir parodomi įspėjime.
    - **Aplinkos failai.** Konteineriai iš `DEPLOY_PATH` prijungia ir aplinkos repo dalis (`config/`, schemos katalogą ir pan.). Kai `DEPLOY_PATH` nėra pats šio checkout'o projekto šaknis (kitas katalogas ar serveris), jos kopijuojamos ten pagal deploy'inamą commit'ą (`rsync --delete`: iš repo pašalintas failas dingsta ir taikinyje). `.generated/` (kopijos, build būsena) niekada nekopijuojamas. Tą patį daro `make deploy-images` prieš paleisdamas konteinerius.
-4. **Projekto `after-rsync` scriptai** (`config/deploy/after-rsync/`, [deploy scriptai](#deploy-scriptai-configdeploy)): vykdomi taikinio `php-fpm` konteineryje (`sh -e`, kodo šaknyje), kai naujas kodas jau ten, pvz. PrestaShop modulių upgrade'ai ar `php bin/console doctrine:migrations:migrate --no-interaction`. Kuriam nors nepavykus deploy'us sustoja: migracijos ir `after-deploy` scriptai nevykdomi, o deploy'us įrašomas į istoriją kaip nepavykęs su to scripto vardu (`"failed": "after-rsync/common/010-modules.sh"`), nes naujas kodas jau taikinyje. Pataisęs deploy'ink iš naujo arba grįžk `rollback=1` į ankstesnį release'ą; kitas deploy'us failus šalina lyginant su tuo, kas iš tikrųjų taikinyje.
+4. **Projekto `after-rsync` scriptai** (`config/deploy/after-rsync/`, [deploy scriptai](#deploy-scriptai-configdeploy)): vykdomi taikinio `php-fpm` konteineryje (`sh -e`, kodo šaknyje), kai naujas kodas jau ten, pvz. `php bin/console doctrine:migrations:migrate --no-interaction`. Kuriam nors nepavykus deploy'us sustoja: migracijos ir `after-deploy` scriptai nevykdomi, o deploy'us įrašomas į istoriją kaip nepavykęs su to scripto vardu (`"failed": "after-rsync/common/010-migrate.sh"`), nes naujas kodas jau taikinyje. Pataisęs deploy'ink iš naujo arba grįžk `rollback=1` į ankstesnį release'ą; kitas deploy'us failus šalina lyginant su tuo, kas iš tikrųjų taikinyje.
 5. **Setup SQL migracijos**, jei projektas jas turi (`database/migrations/`, be `DATABASE_AS_CODE=off`), ir schemos ataskaita.
 6. **Vertimų migracijos** – tik PrestaShop, kai aplinkos repo turi `translations/migrations/`: kiekviena dar nepritaikyta,
    po vieną kartą ([Vertimai](#vertimai-translations)).
 7. **Projekto `after-deploy` scriptai** (`config/deploy/after-deploy/`): paskutiniai, po migracijų – čia projektas išvalo aplikacijos cache, perkrauna php-fpm (OPcache), pakelia CSS/JS versijas, atnaujina indeksus. Gauna ir `DEPLOY_MIGRATIONS` bei `DEPLOY_TRANSLATIONS` (ką šis deploy'us pritaikė). Vykdomi ir rollback'e (`DEPLOY_ROLLBACK=1`). Nepavykus deploy'us įrašomas kaip nepavykęs su scripto vardu.
 
-**Ką deploy'us daro su kodu, sprendžia projektas.** Setup deploy'aus metu nevalo aplikacijos cache, neperkrauna php-fpm (OPcache), nedaro PrestaShop modulių upgrade'ų ir nekelia CSS/JS versijų: tai daro projekto scriptai, kurie patys sprendžia, kada (pagal `DEPLOY_*` reikšmes ir projekto pipeline kintamuosius). Setup'ui lieka tai, kas bendra visiems: image'ai (`IMAGES`), cron (`CRON`), DB kopija (`BACKUP`), kodo kopijavimas ir setup migracijos. **Be projekto cache ir OPcache scriptų** naujas kodas gali būti nematomas (senas Symfony konteineris, OPcache su `validate_timestamps=0` prod'e), todėl juos pridėk prieš pereidamas į šią setup versiją (pavyzdžiai žemiau). `CACHE_CLEAR_COMMAND` lieka tik `make cache-clear` ir `make translations-migrate` serveryje.
+**Ką deploy'us daro su kodu, sprendžia projektas.** Setup deploy'aus metu nevalo aplikacijos cache, neperkrauna php-fpm (OPcache) ir nekelia CSS/JS versijų: tai daro projekto scriptai, kurie patys sprendžia, kada (pagal `DEPLOY_*` reikšmes ir projekto pipeline kintamuosius). Setup'ui lieka tai, kas bendra visiems: image'ai (`IMAGES`), cron (`CRON`), DB kopija (`BACKUP`), kodo kopijavimas ir setup migracijos. **Be projekto cache ir OPcache scriptų** naujas kodas gali būti nematomas (senas Symfony konteineris, OPcache su `validate_timestamps=0` prod'e), todėl juos pridėk prieš pereidamas į šią setup versiją (pavyzdžiai žemiau). `CACHE_CLEAR_COMMAND` lieka tik `make cache-clear` ir `make translations-migrate` serveryje.
 
 ### Deploy scriptai (`config/deploy/`)
 
@@ -179,7 +179,7 @@ Projekto scriptai deploy'aus metu laikomi aplinkos repozitorijoje, kaip [after-i
 config/deploy/
   build/common/010-assets.sh       release'o build'as prieš kopijavimą (ir ENV=local / ENV=test: make setup, test-prepare)
   build/stage/020-….sh
-  after-rsync/common/010-modules.sh  kodas jau taikinyje, prieš setup migracijas
+  after-rsync/common/010-migrate.sh  kodas jau taikinyje, prieš setup migracijas
   after-rsync/prod/020-….sh
   after-deploy/common/010-cache.sh   paskutiniai, po migracijų
   after-deploy/common/020-opcache.sh
@@ -216,7 +216,7 @@ config/deploy/
 
 **Pavyzdžiai** (PrestaShop 8/9; pritaikyk projektui).
 
-Aplikacijos cache (`after-deploy/common/010-cache.sh`), kaip anksčiau darė setup:
+Aplikacijos cache (`after-deploy/common/010-cache.sh`):
 
 ```sh
 changed() { [ -z "${DEPLOY_CHANGED_FILES:-}" ] || grep -Eq "$1" "$DEPLOY_CHANGED_FILES"; }
@@ -232,28 +232,21 @@ esac
 for path in var var/cache var/cache/prod var/cache/dev; do
     [ ! -L "$path" ] || { echo "refusing a symlink: $path" >&2; exit 1; }
 done
-rm -rf -- var/cache/prod var/cache/dev
-echo "Cache cleared"
-```
-
-Modulių upgrade'ai (`after-rsync/common/010-modules.sh`): kodo `$this->version` lyginama su DB `ps_module.version`:
-
-```sh
-php <<'PHP' | while read -r module; do
-<?php
-require 'config/config.inc.php';
-foreach (Db::getInstance()->executeS('SELECT name, version FROM ' . _DB_PREFIX_ . 'module') as $row) {
-    $file = "modules/{$row['name']}/{$row['name']}.php";
-    if (is_file($file) && preg_match('/\$this->version\s*=\s*[\'"]([^\'"]+)/', file_get_contents($file), $m)
-        && version_compare($m[1], $row['version'], '>')) {
-        echo $row['name'], "\n";
-    }
-}
-PHP
-    echo "Upgrading $module"
-    php bin/console prestashop:module upgrade "$module"
+old=var/cache/.old-$(date +%Y%m%d%H%M%S)-$$
+mkdir "$old"
+for environment in prod dev; do
+    [ ! -d "var/cache/$environment" ] || mv "var/cache/$environment" "$old/$environment"
 done
+for app in front admin; do
+    php bin/console cache:warmup --env=prod --no-debug --app-id="$app"
+done
+rm -rf -- var/cache/.old-*
+echo "Cache cleared and warmed up"
 ```
+
+Senas cache pirma pervadinamas (vienas `mv`), kad užklausos nerašytų į trinamą katalogą, tada `cache:warmup` (PS 9: `front` ir `admin` kernel'iai), kad pirmos užklausos nekompiliuotų container'io lygiagrečiai, ir tik tada senas ištrinamas.
+
+PrestaShop modulių upgrade'ai nėra deploy'aus žingsnis: juos paleidžia žmogus (BO ar `php bin/console prestashop:module upgrade <modulis>`), kai modulį atnaujina.
 
 OPcache (`after-deploy/common/020-opcache.sh`): `USR2` php-fpm master procesui (PID 1 konteineryje) – nauji worker'iai pradeda su tuščiu OPcache, vykdomos užklausos gauna iki 30 s pabaigti (`process_control_timeout` CORE image'e). Apsauga: signalas siunčiamas tik tada, kai PID 1 tikrai php-fpm, todėl taikinyje tik failams (scriptas vykdomas serveryje) serverio PID 1 niekada negauna signalo.
 
