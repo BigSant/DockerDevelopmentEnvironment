@@ -175,8 +175,12 @@ eq "the committed .env.example is not a credential" "$rc" "0"
 refused "an active shop_url row on another domain (item 5)" "is not alpha.test.local - not the test copy" FAKE_SHOP_URL_BAD=1
 refused "php-fpm can connect out" "can open a connection to the internet" FAKE_EGRESS=OPEN
 refused "web container without a private address" "no private address" FAKE_WEB_IP=8.8.8.8
-refused "BO account not a dev-set account" "BO account is not a dev-set" FAKE_BO_EMAIL=x@example.test.other.lt
-refused "FO account not a dev-set account" "FO account is not a dev-set" FAKE_FO_EMAIL=jonas@alpha.lt
+# A server backup loaded as is keeps real addresses: the runner gives its two accounts @example.test ones itself.
+prepare FAKE_BO_EMAIL=x@example.test.other.lt FAKE_FO_EMAIL=jonas@alpha.lt
+eq "real account addresses are not a refusal" "$rc" "0"
+check "the BO account gets employee<id>@example.test in the transaction" grep -q "SET email='employee1@example.test', passwd=" "$T/sql"
+check "the FO account gets customer<id>@example.test in the transaction" grep -q "SET email='customer2@example.test', passwd=" "$T/sql"
+check "the framework signs in with those addresses" grep -qx 'BO_USER=employee1@example.test' "$P/.generated/test/data/playwright/autotest.env"
 refused "INTEGRATIONS_ENABLED in the environment" "INTEGRATIONS_ENABLED is set" INTEGRATIONS_ENABLED=couriers
 write_test_env 'INTEGRATIONS_ENABLED="couriers"'
 refused "INTEGRATIONS_ENABLED in env/test.env" 'INTEGRATIONS_ENABLED="couriers"'
