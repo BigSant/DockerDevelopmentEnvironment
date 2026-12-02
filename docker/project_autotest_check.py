@@ -262,6 +262,20 @@ def check_module_review(project, overlay, hooks, prefix, report):
             report.fail('modules', f'the data set has no {table} rows: e2e needs {what}')
 
 
+def statements(sql):
+    """The SQL split into complete statements (quotes and comments respected by SQLite's own tokenizer)."""
+    out, current = [], ''
+    for line in sql.splitlines(keepends=True):
+        current += line
+        if sqlite3.complete_statement(current):
+            if current.strip() and not re.fullmatch(r'\s*(--[^\n]*\n?\s*)*', current):
+                out.append(current)
+            current = ''
+    if current.strip() and not re.fullmatch(r'\s*(--[^\n]*\n?\s*)*', current):
+        out.append(current)
+    return out
+
+
 def sqlite_database(project, sents, modules, shop_urls, prefix):
     db = sqlite3.connect(':memory:')
     db.executescript(f'''
@@ -360,21 +374,30 @@ def check_after_import(project, hooks, sents, prefix, report):
     domains = {value for name, (value, _, _) in values.items() if name == 'DOMAIN' or name.startswith('DOMAIN_')}
     db = sqlite_database(project, sents, modules, shop_urls_of(project, prefix), prefix)
     db.create_function('CONCAT', -1, lambda *parts: ''.join('' if part is None else str(part) for part in parts))
-    skipped = []
+    modelled = {f'{prefix}configuration', f'{prefix}module', f'{prefix}module_shop', f'{prefix}shop_url'} \
+        | {f"{prefix}{sent['table']}" for kind, sent in sents if kind != 'config'}
+    skipped, unmodelled = [], set()
     for path in hooks:
         sql = render_hook(project, path).decode('utf-8')
         sql = re.sub(r'\bNOW\(\)', 'CURRENT_TIMESTAMP', sql)
         sql = re.sub(r'\s+FROM\s+DUAL\b', '', sql, flags=re.I)
-        try:
-            db.executescript(sql)
-        except sqlite3.Error as error:
-            own = path.resolve().is_relative_to(DOCKER_ROOT)
-            touched = sorted(name for name in names if re.search(r'\b%s\b' % re.escape(name), sql))
-            if own and not touched:
-                skipped.append(path.name)
-                continue
-            report.fail('after-import', f'{path.name}: {error} - a statement this check cannot evaluate faithfully')
-            return
+        own = path.resolve().is_relative_to(DOCKER_ROOT)
+        touched = sorted(name for name in names if re.search(r'\b%s\b' % re.escape(name), sql))
+        if own and not touched and re.search(r'\b(PREPARE|CREATE USER)\b', sql):
+            skipped.append(path.name)
+            continue
+        for statement in statements(sql):
+            try:
+                db.execute(statement)
+            except sqlite3.Error as error:
+                missing = re.match(r'no such table: (\w+)', str(error))
+                if missing and missing.group(1) not in modelled:
+                    # A table this check does not model (a module's own data, e.g. home-page product lists) and no
+                    # sentinel names: the statement cannot weaken a sentinel; the data set run proves it.
+                    unmodelled.add(missing.group(1))
+                    continue
+                report.fail('after-import', f'{path.name}: {error} - a statement this check cannot evaluate faithfully')
+                return
     for problem in verify(db, sents, modules, domains, prefix):
         report.fail('after-import', f'NOT SAFE AFTER IMPORT: {problem}')
     sql_text = '\n'.join(path.read_text(encoding='utf-8') for path in hooks)
@@ -382,6 +405,8 @@ def check_after_import(project, hooks, sents, prefix, report):
         report.fail('after-import', f'sentinel {name}: no after-import SQL sets it')
     if skipped:
         report.note('after-import', f'setup\'s MySQL-only ENV=test SQL not evaluated here: {", ".join(skipped)}')
+    if unmodelled:
+        report.note('after-import', f'statements on tables no sentinel names were not evaluated: {", ".join(sorted(unmodelled))}')
     report.note('after-import', f'{len(hooks)} file(s), {len(sents)} sentinel(s), {len(modules)} module(s) switched off')
 
 

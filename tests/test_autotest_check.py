@@ -129,6 +129,15 @@ class AutotestCheckTest(unittest.TestCase):
                 self.assertTrue(self.problems(), f'not caught: {label}')
                 path.write_text(text)
 
+    def test_statement_on_an_unmodelled_table_is_left_to_the_data_set(self):
+        (self.root / 'database/after-import/test/026-home-products.sql').write_text(
+            "INSERT INTO `${DB_PREFIX}pr_popular_product` (`id_product`) SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM `${DB_PREFIX}pr_popular_product`);\n")
+        report = check.run_checks(self.project())
+        self.assertEqual(report.problems, [])
+        self.assertTrue(any('ps_pr_popular_product' in note for note in report.notes))
+        (self.root / 'database/after-import/test/027-broken.sql').write_text('UPDATE `${DB_PREFIX}configuration` SET;\n')
+        self.assertTrue(self.problems())
+
     def test_shop_named_folder_beside_shop_ts_is_refused(self):
         (self.root / 'tests/playwright/fixture').mkdir()
         self.assertTrue(any('shop-named folder' in problem for problem in self.problems()))
