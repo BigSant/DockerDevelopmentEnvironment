@@ -3,6 +3,7 @@
 import contextlib
 import io
 import os
+import shutil
 from pathlib import Path
 import subprocess
 import sys
@@ -50,6 +51,16 @@ class FilesBackupTest(unittest.TestCase):
     def members(self, path):
         with tarfile.open(path) as archive:
             return {member.name: member for member in archive.getmembers()}
+
+    def test_a_files_targets_code_root_is_deploy_path_itself(self):
+        """DEPLOY_MODE=files: DEPLOY_PATH is the shop's code root (delta stage: its public_html/delta holds the
+        live PrestaShop), not DEPLOY_PATH/app/<env>/public."""
+        code_root = self.root / "live-shop"
+        shutil.copytree(self.public, code_root)
+        self.project.settings.update({"DEPLOY_MODE": "files", "DEPLOY_PATH": str(code_root)})
+        path, output = self.backup("files.tar.gz")
+        self.assertIn(f"from {code_root}", output)
+        self.assertIn("modules/shop/translations/lt.php", self.members(path))
 
     def test_patterns_share_the_protected_paths_validation(self):
         self.assertEqual(code_tree_patterns(self.project, "BACKUP_FILE_PATHS"),

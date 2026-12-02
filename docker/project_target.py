@@ -79,6 +79,12 @@ class LocalTarget:
         """rsync source (a local path; a trailing / copies a directory's contents) to path on the target."""
         self.run(['rsync', *options, str(source), path], check=True)
 
+    def changes(self, source, path, *options):
+        """What push would change, nothing changed: rsync --dry-run --itemize-changes lines."""
+        result = self.run(['rsync', '--dry-run', '--itemize-changes', *options, str(source), path], capture_output=True,
+                          text=True)
+        return result.stdout.splitlines() if result.returncode == 0 else None
+
     def pull(self, path, local, *options):
         self.run(['rsync', *options, path, str(local)], check=True)
 
@@ -127,6 +133,11 @@ class SshTarget:
 
     def push(self, source, path, *options):
         self.run(['rsync', *RSYNC_SSH, *options, str(source), f'{self.host}:{path}'], check=True)
+
+    def changes(self, source, path, *options):
+        result = self.run(['rsync', *RSYNC_SSH, '--dry-run', '--itemize-changes', *options, str(source),
+                           f'{self.host}:{path}'], capture_output=True, text=True)
+        return result.stdout.splitlines() if result.returncode == 0 else None
 
     def pull(self, path, local, *options):
         self.run(['rsync', *RSYNC_SSH, *options, f'{self.host}:{path}', str(local)], check=True)
