@@ -484,7 +484,10 @@ JSON
   cat > "$FM/node_modules/mysql2/promise.js" <<'JS'
 // A fake mysql2 for test-scripts.sh: answers from FAKE_DB (JSON); names resolve by FAKE_DB's FAKE_DNS map, else to 172.30.0.7.
 const dnsMap = JSON.parse(process.env.FAKE_DNS || '{}');
-require('dns').promises.lookup = async (name) => (dnsMap[name] || ['172.30.0.7']).map((address) => ({ address, family: 4 }));
+require('dns').promises.lookup = async (name) => {
+  if (dnsMap[name] === null) { const e = new Error(`getaddrinfo EAI_AGAIN ${name}`); e.code = 'EAI_AGAIN'; throw e; }
+  return (dnsMap[name] || ['172.30.0.7']).map((address) => ({ address, family: 4 }));
+};
 const db = JSON.parse(process.env.FAKE_DB);
 exports.createConnection = async (o) => {
   if (o.user !== 'autotest_gate' || o.password !== '' || o.host !== 'database') throw new Error('unexpected connection ' + JSON.stringify(o));
@@ -518,6 +521,11 @@ JS
     senv "$bad"
     if [ "$rc" = 1 ] && [ -z "$(grep 'PASSWORD=' <<<"$out")" ]; then ok; else no "session-env accepted $bad: $out"; fi
   done
+  # the shop's host not resolving (nginx-proxy not running or off the network): the reason, not a database complaint
+  out="$(env -i PATH="$PATH" BASE_URL=https://alpha.test.local FAKE_DB="$GOOD" FAKE_DNS='{"alpha.test.local":null}' \
+    AUTOTEST_SESSION_DNS_WAIT=0 node "$RT/session-env.cjs" "$FM" 2>&1)"; rc=$?
+  check "session-env: an unresolved shop host => refused" test "$rc" = 1
+  check "session-env: says the shop's host and nginx-proxy, not the database" grep -q "the shop's host alpha.test.local does not resolve in this container (EAI_AGAIN) after 0s: nginx-proxy" <<<"$out"
   out="$(env -i PATH="$PATH" BASE_URL=https://alpha.lt FAKE_DB="$GOOD" node "$RT/session-env.cjs" "$FM" 2>&1)"; rc=$?
   check "session-env: a BASE_URL that is not *.test.local => refused" test "$rc" = 1
   # the outside-service simulator: the mock's address, attested by every mocked host resolving to exactly it
