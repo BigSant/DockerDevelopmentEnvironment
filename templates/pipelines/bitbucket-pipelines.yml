@@ -33,20 +33,10 @@ pipelines:
           description: Reload the crontab after the deploy (auto = when config/cron changed)
           default: "auto"
           allowed-values: ["auto", "no", "yes"]
-        - name: CACHE
-          description: Clear the application cache (auto = when the deploy changes what it holds)
-          default: "auto"
-          allowed-values: ["auto", "no", "yes"]
-        - name: MEDIA_VERSION
-          description: Raise the CSS/JS versions (auto = when .js, .css or .scss files changed)
-          default: "auto"
-          allowed-values: ["auto", "no", "yes"]
         - name: BACKUP
-          description: Back up the database before the scripts, upgrades and migrations
+          description: Back up the database before the scripts and migrations
           default: "no"
           allowed-values: ["no", "yes"]
-        - name: SCRIPTS
-          description: Scripts of config/deploy/scripts/ to run after the deploy (space-separated names)
       - step:
           <<: *deploy
           name: Deploy to stage

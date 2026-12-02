@@ -67,7 +67,6 @@ class SandboxDeployTest(unittest.TestCase):
         with patch("project_deploy.php_image", return_value="php:test"), patch("project_deploy.in_release_image", build), \
                 patch("database_backup.backup_database", lambda project, registry=False: None), \
                 patch("database_schema.schema_report", lambda project: None), \
-                patch("project_deploy.upgrade_modules", lambda project, release: []), \
                 patch("project_application.plan_application", return_value=([], False)):
             return deploy_code(self.project, **options)
 
@@ -378,9 +377,9 @@ class SandboxDeployTest(unittest.TestCase):
         self.assertEqual((secret.read_text(), secret.stat().st_mode & 0o777), ("<?php // host secret\n", 0o600))
         self.assertEqual((public / "src/generated/file7.php").stat().st_mode & 0o777, 0o644)
 
-    def test_module_versions_are_read_in_the_sandbox_never_through_a_link_or_a_fifo(self):
-        """Review 4: PrestaShop's module versions come from the sandbox; a module file linked to a host secret or a
-        FIFO yields nothing (and does not hang)."""
+    def test_module_directories_are_listed_in_the_sandbox_never_through_a_link_or_a_fifo(self):
+        """Review 4: the release's module directories come from the sandbox; a module file linked to a host secret or a
+        FIFO is never read (and does not hang)."""
         from release_sandbox import Sandbox
         secret = self.root / "secret.php"
         secret.write_text("<?php $this->version = 'SECRET-9.9.9';\n")
@@ -392,9 +391,8 @@ class SandboxDeployTest(unittest.TestCase):
         os.mkfifo(release / "modules/fifo/fifo.php")
         self.isolate()
         started = time.monotonic()
-        self.assertEqual(Sandbox(self.project, release).module_versions(), {"good": "1.2.3"})
-        self.assertLess(time.monotonic() - started, 60)
         self.assertEqual(Sandbox(self.project, release).release_directories("modules"), {"good", "evil", "fifo"})
+        self.assertLess(time.monotonic() - started, 60)
 
     def test_a_leftover_container_mounting_the_code_trees_parent_refuses_the_deploy(self):
         """Re-check 1, against this machine's Docker: a container that is not running (created, never started; as one

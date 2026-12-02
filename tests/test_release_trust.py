@@ -151,9 +151,6 @@ class TrustTest(unittest.TestCase):
             def release_directories(self, path):
                 return set()
 
-            def module_versions(self):
-                return {}
-
             def push(self, *arguments):
                 raise RuntimeError("stop after the sandbox was made")
 

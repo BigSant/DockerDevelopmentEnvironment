@@ -12,7 +12,7 @@ PROJECT_RUNNER := $(SETUP_DIRECTORY)/docker/project.py
 #   make -s -f <setup>/docker/project.mk setup-capabilities PROJECT_DOCKER_DIRECTORY=<root>/app ENV=stage
 # The second also says release-hardened-v1 when that environment isolates its deploys (RELEASE_ISOLATION=container,
 # a target on this machine, Docker here); it reads the project's env files as data and runs none of its code.
-SETUP_CAPABILITIES := deploy-attempt-v1 deploy-health-v1 deploy-status-v1 release-build-network-v1 test-session-v1 test-session-v2 test-session-v3 test-session-v4 test-session-v5 test-session-v6 test-session-v7 media-set-v1 e2e-shop-source-v1 app-build-v1 deploy-scripts-v1 media-version-v1 rollback-pipeline-v1
+SETUP_CAPABILITIES := deploy-attempt-v1 deploy-health-v1 deploy-status-v1 release-build-network-v1 test-session-v1 test-session-v2 test-session-v3 test-session-v4 test-session-v5 test-session-v6 test-session-v7 media-set-v1 e2e-shop-source-v1 app-build-v1 deploy-scripts-v2 rollback-pipeline-v1
 setup-capabilities:
 	@$(if $(PROJECT_DOCKER_DIRECTORY),$(RUN_PROJECT) $@,echo '$(SETUP_CAPABILITIES)')
 
@@ -86,13 +86,13 @@ help:
 	@echo 'phpunit [module=NAME] [filter=PATTERN] [sync=0]: run PHPUnit suites in ENV=test only (e2e also runs there)'
 	@echo 'release ENV=stage|prod|<extra>: build images here from committed setup, write the image lock and release compose'
 	@echo 'deploy-images ENV=stage|prod|<extra> [transfer=0]: load the release images into DEPLOY_CONTEXT and start them there'
-	@echo 'deploy ENV=stage|prod|<extra> ref=TAG [backup=1] | rollback=1 [to=COMMIT] [cache=auto|yes|no] [media=auto|yes|no] [scripts="a b"]: release the code, (back up), rsync, scripts, upgrade, migrate, clear the cache and raise the CSS/JS versions when needed'
+	@echo 'deploy ENV=stage|prod|<extra> ref=TAG [backup=1] | rollback=1 [to=COMMIT] [vars="NAME=value ..."]: release the code, (back up), rsync, the after-rsync scripts, migrate, the after-deploy scripts (cache, OPcache: the project'"'"'s)'
 	@echo 'deploy-health ENV=stage|prod|<extra> [attempt=ID] [rollback=1]: HTTP check of the deployed release (DEPLOY_HEALTH_*); a failure marks it failed'
 	@echo 'deploy-status ENV=stage|prod|<extra> [attempt=ID] [field=live|code_reached|outcome] [fetch=1]: the deploy status JSON (read only)'
 	@echo 'cron-reload [ENV=stage|prod|<extra>]: the running cron container takes config/cron/ now (checked, no restart)'
 	@echo 'tool-access ENV=stage|prod|<extra>: the tool users and addresses setup-server keeps (tool-access/<env>/) to the server now'
 	@echo 'module-pull ENV=stage|prod|<extra> name=MODULE: copy a module that exists only on the target into the shop checkout'
-	@echo 'pipeline-deploy [ENV=stage|prod|<extra>]: the Bitbucket / GitHub Actions deploy step in the build root (REF, IMAGES, CRON, CACHE, MEDIA_VERSION, BACKUP, SCRIPTS, HEALTH, DEPLOY_ATTEMPT, DEPLOY_EXPECTED_LIVE)'
+	@echo 'pipeline-deploy [ENV=stage|prod|<extra>]: the Bitbucket / GitHub Actions deploy step in the build root (REF, IMAGES, CRON, BACKUP, HEALTH, DEPLOY_ATTEMPT, DEPLOY_EXPECTED_LIVE; the project's own pipeline variables go to its scripts)'
 	@echo 'pipeline-rollback [ENV=stage|prod|<extra>]: the rollback step: DB backup, the setup migrations of the later deploys undone, the code of REF (empty: the deploy before the last) again (REF, IMAGES)'
 	@echo 'deploy-variables [ENV=stage|prod|<extra>] [from=FILE [replace=1]] [token=PATH] [names=1]: check / fill Bitbucket Deployment variables or GitHub environment secrets'
 
@@ -146,7 +146,7 @@ release:
 	@$(RUN_PROJECT) $@ $(if $(filter 1,$(allow_dirty)),--allow-dirty,)
 
 deploy:
-	@$(RUN_PROJECT) $@ $(if $(ref),--release-ref $(call quote,$(ref)),) $(if $(filter 1,$(backup)),--backup,) $(if $(filter 1,$(rollback)),--rollback,) $(if $(cache),--deploy-cache $(call quote,$(cache)),) $(if $(media),--deploy-media $(call quote,$(media)),) $(if $(scripts),--deploy-scripts $(call quote,$(scripts)),) $(if $(to),--rollback-to $(call quote,$(to)),) $(if $(attempt),--attempt $(call quote,$(attempt)),)
+	@$(RUN_PROJECT) $@ $(if $(ref),--release-ref $(call quote,$(ref)),) $(if $(filter 1,$(backup)),--backup,) $(if $(filter 1,$(rollback)),--rollback,) $(if $(filter command line,$(origin vars)),--deploy-variables $(call quote,$(vars)),) $(if $(to),--rollback-to $(call quote,$(to)),) $(if $(attempt),--attempt $(call quote,$(attempt)),)
 
 deploy-health:
 	@$(RUN_PROJECT) $@ $(if $(attempt),--attempt $(call quote,$(attempt)),) $(if $(filter 1,$(rollback)),--rollback,)

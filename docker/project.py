@@ -487,11 +487,8 @@ def main():
     parser.add_argument('--run-attempt', help='deploy-status: the CI run attempt for the document\'s run')
     parser.add_argument('--request-id', help='deploy-status: the caller\'s request id for the document\'s run')
     parser.add_argument('--operation', help='deploy-status: the caller\'s operation (deploy, status) for the document\'s run')
-    parser.add_argument('--deploy-cache', default='auto', choices=('auto', 'yes', 'no'),
-                        help='deploy: clear the application cache (auto = when the deploy changes what it holds)')
-    parser.add_argument('--deploy-media', default='auto', choices=('auto', 'yes', 'no'),
-                        help='deploy: MEDIA_VERSION, raise the CSS/JS versions (auto = when the deploy changes them)')
-    parser.add_argument('--deploy-scripts', help='deploy: config/deploy/scripts/<name>.sh to run last, space-separated')
+    parser.add_argument('--deploy-variables', help='deploy: project variables for the scripts after the copy, '
+                        '"NAME=value NAME ..." (a bare NAME takes its value from the environment)')
     parser.add_argument('--rollback-to', help='deploy: with --rollback, the completed deploy\'s commit to return to')
     parser.add_argument('--name', help='module-pull: module directory name; migration-draft, translations-migration: file name after the time '
                         '(default schema)')
@@ -670,9 +667,8 @@ def main():
             deploy_images(project, transfer=not args.no_transfer)
         elif args.action == "deploy":
             from project_deploy import deploy_code
-            deploy_code(project, args.release_ref, backup=args.backup, rollback=args.rollback, cache=args.deploy_cache,
-                        attempt=args.attempt, media=args.deploy_media, scripts=args.deploy_scripts or '',
-                        to=args.rollback_to)
+            deploy_code(project, args.release_ref, backup=args.backup, rollback=args.rollback, attempt=args.attempt,
+                        to=args.rollback_to, variables=args.deploy_variables or '')
         elif args.action == "cron-reload":
             from project_deploy import reload_cron
             reload_cron(project)

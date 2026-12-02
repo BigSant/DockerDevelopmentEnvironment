@@ -17,7 +17,7 @@ office stays. A module or language the target lacks gets nothing (noted). Nothin
 
   make translations-migration name=NAME      (ENV=local) a migration of what changed in the local shop since the base
   make translations-migrate [ENV=…] [dry=1]  the pending ones: locally (a teammate's), or on a target (every PrestaShop
-                                             deploy runs it after the module upgrades)
+                                             deploy runs it after the setup migrations)
   make translations-base                     take the base again
 
 The base is .generated/translations/base.json: every local translation (files and table rows) as it was when the

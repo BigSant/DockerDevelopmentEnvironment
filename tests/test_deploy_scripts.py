@@ -1,5 +1,5 @@
-"""The project's deploy scripts (config/deploy/<phase>/common|<ENV>/NNN-name.sh, scripts/<name>.sh), MEDIA_VERSION and
-the rollback to a named deploy (make deploy rollback=1 to=COMMIT)."""
+"""The project's deploy scripts (config/deploy/<phase>/common|<ENV>/NNN-name.sh), what they get (DEPLOY_* and the
+project's own pipeline variables) and the rollback to a named deploy (make deploy rollback=1 to=COMMIT)."""
 
 import json
 import os
@@ -16,7 +16,7 @@ sys.path[:0] = [str(ROOT), str(ROOT / "docker"), str(Path(__file__).resolve().pa
 from fake_database import FakeDatabase
 import project_deploy
 import project_scripts
-from project_deploy import (MEDIA_CACHE_CLEAR, deploy_code, deployed_entry, media_needed, media_sql, migrations_after)
+from project_deploy import deploy_code, deployed_entry, migrations_after
 import test_deploy as base
 
 
@@ -73,7 +73,7 @@ class ScriptsTest(unittest.TestCase):
                                                        say=lambda message: None)[0].path.name, "after-rsync-files.sh")
         self.assertTrue(any("runs in a php-fpm container, which this target has not" in note for note in notes))
 
-    def test_unknown_groups_file_names_and_scripts_are_refused(self):
+    def test_unknown_groups_file_names_and_a_scripts_directory_are_refused(self):
         self.write("build/local/010-ok.sh")
         self.write("build/test/010-ok.sh")
         project_scripts.check_all(self.app)
@@ -85,11 +85,11 @@ class ScriptsTest(unittest.TestCase):
             with self.subTest(name=name), self.assertRaisesRegex(ValueError, message):
                 project_scripts.check_all(self.app)
             shutil.rmtree(path.parent)
+        self.write("scripts/.gitkeep", "")
+        project_scripts.check_all(self.app)
         self.write("scripts/reindex.sh")
-        self.assertEqual([script.label for script in project_scripts.check_all(self.app, ["reindex.sh"])],
-                         ["scripts/reindex.sh"])
-        with self.assertRaisesRegex(ValueError, r"No deploy script sitemap, \.\./x in config/deploy/scripts/ \(it has: reindex\)"):
-            project_scripts.check_all(self.app, ["reindex", "sitemap", "../x"])
+        with self.assertRaisesRegex(ValueError, "config/deploy/scripts/ is no longer run.*MEDIA_VERSION=yes"):
+            project_scripts.check_all(self.app)
 
     def test_the_wrapper_exports_the_values_and_lists_the_changes(self):
         script = project_scripts.Script("after-rsync/common/010-x.sh", self.write(
@@ -107,6 +107,39 @@ class ScriptsTest(unittest.TestCase):
         self.assertNotIn("export DEPLOY_CHANGED_FILES", project_scripts.wrapper(script, {}, None))
         script.legacy = True
         self.assertTrue(project_scripts.wrapper(script, {}).rstrip().endswith('sh "$setup_script"'))
+
+    def test_project_variables_are_checked_and_read_from_the_pipeline_files(self):
+        self.assertEqual(project_scripts.parse_variables('MEDIA_VERSION=yes CACHE "NOTE=a b" GONE', {"CACHE": "no"}),
+                         {"MEDIA_VERSION": "yes", "CACHE": "no", "NOTE": "a b"}, "a bare name the environment lacks is left out")
+        for name, value, message in (("media", "x", "cannot be a project variable"), ("REF", "x", "setup's"),
+                                     ("DEPLOY_ENV", "x", "DEPLOY_"), ("BITBUCKET_X", "x", "BITBUCKET_"),
+                                     ("NOTE", "a\nb", "one line"), ("NOTE", "x" * 1025, "at most 1024")):
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, message):
+                project_scripts.check_variable(name, value)
+        (self.app / "bitbucket-pipelines.yml").write_text(
+            "pipelines:\n  custom:\n    deploy-stage:\n      - variables: &variables\n        - name: REF\n"
+            "        - name: MEDIA_VERSION\n          default: \"auto\"\n          allowed-values: [\"auto\", \"yes\"]\n"
+            "        - name: IMAGES\n      - step:\n          name: x\n    other:\n      - variables:\n"
+            "          - name: \"REINDEX\"\n          - name: DEPLOY_X\n")
+        workflows = self.app / ".github/workflows"
+        workflows.mkdir(parents=True)
+        (workflows / "deploy.yml").write_text(
+            "on:\n  workflow_dispatch:\n    inputs:\n      environment:\n        type: choice\n      ref:\n"
+            "        type: string\n      media-version:\n        description: x\n        default: auto\n"
+            "jobs:\n  deploy:\n    steps:\n      - name: x\n        with:\n          inputs: nothing\n")
+        self.assertEqual(project_scripts.declared_variables(self.app), ["MEDIA_VERSION", "REINDEX"])
+
+    def test_the_script_environment_names_the_previous_deploy(self):
+        values = project_scripts.script_environment("stage", "b" * 40, {"commit": "a" * 40, "failed": "migrations",
+                                                                        "ps_version": "9.0.2"}, True, "9.1.0",
+                                                    {"MEDIA_VERSION": "yes"})
+        self.assertEqual(values, {"MEDIA_VERSION": "yes", "DEPLOY_ENV": "stage", "DEPLOY_COMMIT": "b" * 40,
+                                  "DEPLOY_PREVIOUS_COMMIT": "a" * 40, "DEPLOY_PREVIOUS_FAILED": "1", "DEPLOY_ROLLBACK": "1",
+                                  "DEPLOY_PS_VERSION": "9.1.0", "DEPLOY_PREVIOUS_PS_VERSION": "9.0.2"})
+        first = project_scripts.script_environment("prod", "b" * 40, None, False)
+        self.assertEqual((first["DEPLOY_PREVIOUS_COMMIT"], first["DEPLOY_PREVIOUS_FAILED"], first["DEPLOY_ROLLBACK"]),
+                         ("", "0", "0"))
+        self.assertNotIn("DEPLOY_PS_VERSION", first, "a generic project has no PrestaShop version")
 
 
 class DeployScriptsTest(unittest.TestCase):
@@ -144,31 +177,33 @@ class DeployScriptsTest(unittest.TestCase):
         self.write("after-rsync/common/010-a.sh", record.format("after-rsync") +
                    '[ -z "${DEPLOY_CHANGED_FILES:-}" ] || sed "s/^/changed /" "$DEPLOY_CHANGED_FILES" >> ../order.log\n')
         self.write("after-rsync/stage/020-b.sh", record.format("after-rsync-stage"))
-        self.write("after-deploy/common/010-c.sh", record.format("after-deploy") + "cat index.php >> ../order.log\n")
-        self.write("scripts/reindex.sh", record.format("reindex"))
-        self.write("scripts/sitemap.sh", record.format("sitemap"))
+        self.write("after-deploy/common/010-c.sh", record.format("after-deploy") + "cat index.php >> ../order.log\n"
+                   'echo "vars ${MEDIA_VERSION:-unset} $DEPLOY_ROLLBACK $DEPLOY_PREVIOUS_FAILED $DEPLOY_PS_VERSION'
+                   ' [$DEPLOY_MIGRATIONS] [$DEPLOY_TRANSLATIONS]" >> ../order.log\n')
         self.container()
         v1 = git(self.shop, "rev-parse", "v1")
-        self.deploy(ref="v1", scripts="sitemap reindex")
+        self.deploy(ref="v1", variables="MEDIA_VERSION=yes")
         builds = [call for call in self.calls if call[0] == "image" and ".setup-build.sh" in call[1]]
         self.assertEqual(builds, [["image", f"DEPLOY_ENV=stage DEPLOY_COMMIT={v1} sh -e /var/www/html/.setup-build.sh"]] * 2,
                          "build/common and build/stage, not build/prod; sh -e")
         self.assertEqual(self.log(), ["after-rsync stage none", "after-rsync-stage stage none", "after-deploy stage none",
-                                      "<?php // v1", "sitemap stage none", "reindex stage none"])
-        reload = self.calls.index(["exec", "-T", "php-fpm", "sh", "-c", "kill -USR2 1"])
+                                      "<?php // v1", "vars yes 0 0 9.0.2 [] []"])
+        self.assertNotIn(["exec", "-T", "php-fpm", "sh", "-c", "kill -USR2 1"], self.calls, "OPcache is the project's")
         scripts = [index for index, call in enumerate(self.calls) if call == ["exec", "-T", "php-fpm", "sh", "-s"]]
-        self.assertEqual(len(scripts), 5)
-        self.assertLess(scripts[1], reload, "after-rsync before the reload")
-        self.assertGreater(scripts[2], reload, "after-deploy after it")
+        self.assertEqual(len(scripts), 3)
+        self.assertEqual(scripts[2], len(self.calls) - 1, "the after-deploy scripts come last")
         output = self.output.getvalue()
         self.assertIn("==> after-deploy/common/010-c.sh in php-fpm", output)
+        self.assertIn("==> project variables for the scripts: MEDIA_VERSION=yes", output)
+        self.assertEqual(json.loads((self.root / "app/.generated/release/stage/deployments.json").read_text())[-1]["variables"],
+                         {"MEDIA_VERSION": "yes"})
         (self.target / "app/order.log").unlink()
         self.commit("v2", {"index.php": "<?php // v2\n", "themes/shop/_dev/css/a.scss": "a{}\n"})
         self.deploy(ref="v2")
         self.assertEqual(self.log(), [f"after-rsync stage {v1}", "changed index.php", "changed themes/shop/_dev/css/a.scss",
-                                      f"after-rsync-stage stage {v1}", f"after-deploy stage {v1}", "<?php // v2"],
-                         "scripts= runs only when asked")
-        self.assertIn("==> MEDIA_VERSION=auto: yes (changed since", self.output.getvalue())
+                                      f"after-rsync-stage stage {v1}", f"after-deploy stage {v1}", "<?php // v2",
+                                      "vars unset 0 0 9.0.2 [] []"])
+        self.assertNotIn("MEDIA_VERSION=auto", self.output.getvalue(), "setup decides nothing about CSS/JS")
 
     def test_a_failing_script_stops_the_deploy_and_names_itself(self):
         self.write("after-deploy/common/010-ok.sh", "true\n")
@@ -184,36 +219,26 @@ class DeployScriptsTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "files named NNN-name.sh"):
             self.deploy(ref="v1")
         (self.root / "app/config/deploy/after-rsync/common/setup.sh").unlink()
-        with self.assertRaisesRegex(ValueError, "No deploy script reindex"):
-            self.deploy(ref="v1", scripts=["reindex"])
+        self.write("scripts/reindex.sh", "true\n")
+        with self.assertRaisesRegex(ValueError, "config/deploy/scripts/ is no longer run"):
+            self.deploy(ref="v1")
+        (self.root / "app/config/deploy/scripts/reindex.sh").unlink()
+        with self.assertRaisesRegex(ValueError, "DEPLOY_ENV.*cannot be a project variable"):
+            self.deploy(ref="v1", variables="DEPLOY_ENV=prod")
         self.assertFalse((self.target / "app/public/index.php").exists(), "nothing was copied")
         self.assertEqual(self.calls, [])
-        with self.assertRaisesRegex(ValueError, "media must be auto, yes or no"):
-            self.deploy(ref="v1", media="maybe")
-
-    def test_media_version_empties_the_theme_cache_and_raises_the_versions(self):
-        self.project.settings["PS_DATABASE_PREFIX"] = "gr_"
-        self.container()
-        self.deploy(ref="v1")
-        self.assertIn(["exec", "-T", "php-fpm", "sh", "-e", "-c", MEDIA_CACHE_CLEAR], self.calls)
-        [sql] = [sql for sql in self.project.database.executed if "PS_CCCJS_VERSION" in sql]
-        self.assertIn("UPDATE `gr_configuration` SET value = CAST(COALESCE(NULLIF(value, ''), '0') AS UNSIGNED) + 1", sql)
-        self.assertIn("INSERT INTO `gr_configuration`", sql)
-        self.calls.clear()
-        self.project.database.executed.clear()
-        self.deploy(ref="v1", media="no")
-        self.assertNotIn(["exec", "-T", "php-fpm", "sh", "-e", "-c", MEDIA_CACHE_CLEAR], self.calls)
-        self.assertEqual([sql for sql in self.project.database.executed if "PS_CCCJS_VERSION" in sql], [])
-        self.assertIn("==> MEDIA_VERSION=no", self.output.getvalue())
-        entries = json.loads((self.root / "app/.generated/release/stage/deployments.json").read_text())
-        self.assertEqual([entry["media"] for entry in entries], [True, False])
 
     def test_rollback_to_a_named_deploy_builds_its_release_again_when_needed(self):
+        self.write("after-deploy/common/010-r.sh", 'echo "$DEPLOY_ROLLBACK [$DEPLOY_MIGRATIONS]" >> ../order.log\n')
         self.container()
         self.deploy(ref="v1")
         v1 = git(self.shop, "rev-parse", "v1")
         self.commit("v2", {"index.php": "<?php // v2\n"})
-        self.deploy(ref="v2")
+        history = self.root / "app/.generated/release/stage/deployments.json"
+        with patch("database_migrations_guarded.migrations_enabled", return_value=True), \
+                patch("database_migrations_guarded.migrations_directory", return_value=self.root), \
+                patch("database_migrations_guarded.migrate", lambda project: ["20261202-a.sql"]):
+            self.deploy(ref="v2")
         with self.assertRaisesRegex(ValueError, "is the code live now"):
             self.deploy(rollback=True, to=git(self.shop, "rev-parse", "v2"))
         with self.assertRaisesRegex(ValueError, "No completed deploy of 0000000 to roll back to; recent ones: "):
@@ -223,61 +248,13 @@ class DeployScriptsTest(unittest.TestCase):
         shutil.rmtree(self.root / "app/.generated/release/stage/code" / v1[:12])
         self.deploy(rollback=True, to=v1[:9])
         self.assertEqual((self.target / "app/public/index.php").read_text(), "<?php // v1\n")
-        entries = json.loads((self.root / "app/.generated/release/stage/deployments.json").read_text())
-        self.assertEqual((entries[-1]["commit"], entries[-1]["rollback"], entries[-1]["media"]), (v1, True, True))
-
-
-class MediaNeededTest(unittest.TestCase):
-    setUp = base.DeployTest.setUp
-    commit = base.DeployTest.commit
-
-    def test_auto_follows_the_changed_css_and_js(self):
-        v1 = git(self.shop, "rev-parse", "v1")
-        self.commit("v2", {"modules/shop/views/js/front.js": "x\n", "index.php": "<?php // v2\n"})
-        v2 = git(self.shop, "rev-parse", "v2")
-        entries = [{"commit": v1, "ps_version": "9.0.2"}]
-        needed = lambda **options: media_needed(self.project, options.get("entries", entries), v2,
-                                                options.get("rollback", False))
-        self.assertEqual(needed(), (True, f"changed since {v1[:12]}: modules/shop/views/js/front.js"))
-        self.assertEqual(needed(entries=[]), (True, "the first deploy"))
-        self.assertEqual(needed(rollback=True), (True, "a rollback"))
-        self.assertEqual(needed(entries=[{**entries[0], "failed": "after-rsync"}])[0], True)
-        self.project.settings["DEPLOY_MEDIA_PATHS"] = "*.scss"
-        self.assertEqual(needed(), (False, f"no *.scss changed since {v1[:12]}"))
-        self.assertEqual(media_needed(self.project, entries, v2, changed={"a/b.scss": "M"})[0], True,
-                         "the deploy's own diff, when it was read already")
-
-    def test_the_sql_keeps_the_prefix_and_both_keys(self):
-        sql = media_sql(self.project)
-        self.assertEqual(sql.count("`ps_configuration`"), 3)
-        self.assertIn("WHERE name IN ('PS_CCCJS_VERSION', 'PS_CCCCSS_VERSION')", sql)
-
-
-class MediaCacheClearTest(unittest.TestCase):
-    def test_every_theme_cache_is_emptied_but_its_index_php(self):
-        (ROOT / ".test-work").mkdir(exist_ok=True)
-        with tempfile.TemporaryDirectory(dir=ROOT / ".test-work") as directory:
-            root = Path(directory)
-            for name in ("themes/a/assets/cache/index.php", "themes/a/assets/cache/x.css", "themes/a/assets/cache/sub/y.js",
-                         "themes/b/cache/z.js", "themes/b/assets/css/theme.css"):
-                (root / name).parent.mkdir(parents=True, exist_ok=True)
-                (root / name).write_text("x")
-            subprocess.run(["sh", "-e", "-c", MEDIA_CACHE_CLEAR], cwd=root, check=True, capture_output=True)
-            self.assertEqual(sorted(str(path.relative_to(root)) for path in root.rglob("*") if path.is_file()),
-                             ["themes/a/assets/cache/index.php", "themes/b/assets/css/theme.css"])
-            outside = root / "outside"
-            outside.mkdir()
-            (outside / "keep.txt").write_text("x")
-            (root / "themes/c/assets").mkdir(parents=True)
-            (root / "themes/c/assets/cache").symlink_to(outside)
-            result = subprocess.run(["sh", "-e", "-c", MEDIA_CACHE_CLEAR], cwd=root, capture_output=True, text=True)
-            self.assertEqual(result.returncode, 1)
-            self.assertIn("refusing themes/c/assets/cache", result.stderr)
-            self.assertTrue((outside / "keep.txt").is_file())
+        entries = json.loads(history.read_text())
+        self.assertEqual((entries[-1]["commit"], entries[-1]["rollback"]), (v1, True))
+        self.assertEqual(self.log()[-1], "1 [20261202-a.sql]", "the after-deploy scripts get the migrations the rollback undid")
 
 
 class FilesDeployScriptsTest(unittest.TestCase):
-    """DEPLOY_MODE=files: the same scripts run on the target itself; MEDIA_VERSION empties the cache only."""
+    """DEPLOY_MODE=files: the same scripts run on the target itself."""
 
     setUp = base.DeployTest.setUp
     commit = base.DeployTest.commit
@@ -289,19 +266,13 @@ class FilesDeployScriptsTest(unittest.TestCase):
     def test_scripts_run_in_the_target_code_tree(self):
         self.files()
         for name, text in (("after-rsync/common/010-a.sh", 'echo "a $DEPLOY_ENV" >> ../files.log\n'),
-                           ("after-deploy/stage/010-b.sh", 'cat index.php >> ../files.log\n'),
-                           ("scripts/once.sh", 'echo once >> ../files.log\n')):
+                           ("after-deploy/stage/010-b.sh", 'cat index.php >> ../files.log\n'
+                                                           'echo "$NOTE" >> ../files.log\n')):
             path = self.root / "app/config/deploy" / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(text)
-        cache = self.target / "app/public/themes/shop/assets/cache"
-        cache.mkdir(parents=True)
-        (cache / "old.css").write_text("x")
-        self.deploy(ref="v1", scripts="once")
-        self.assertEqual((self.target / "app/files.log").read_text(), "a stage\n<?php // v1\nonce\n")
-        self.assertFalse((cache / "old.css").exists(), "MEDIA_VERSION empties the theme cache on the target")
-        self.assertIn("PS_CCCJS_VERSION and PS_CCCCSS_VERSION stay as they are", self.output.getvalue())
-        self.assertEqual(self.history()[-1]["media"], True)
+        self.deploy(ref="v1", variables={"NOTE": "it's here"})
+        self.assertEqual((self.target / "app/files.log").read_text(), "a stage\n<?php // v1\nit's here\n")
 
 
 class HistoryHelpersTest(unittest.TestCase):
