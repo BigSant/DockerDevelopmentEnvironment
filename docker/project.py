@@ -374,10 +374,11 @@ class Project:
             raise ValueError(f"Compose {args[0]} failed (exit {result.returncode}); check the source YAML and env files")
         return result.stdout
 
-    def run(self, args, profiles=None):
+    def run(self, args, profiles=None, input=None):
+        """docker compose with args; input: bytes for its standard input (a deploy script for exec … sh -s)."""
         if self.environment == 'test' and profiles is not None:
             self.validate_test_isolation(profiles)
-        subprocess.run(self.command + args, env=self.compose_env(args, profiles), check=True)
+        subprocess.run(self.command + args, env=self.compose_env(args, profiles), check=True, input=input)
 
     @functools.cached_property
     def database(self):
@@ -423,7 +424,7 @@ def main():
                                            "phpstan", "phpstan-baseline", "phpcs", "e2e", "e2e-install", "doctrine", "doctrine-diff", "doctrine-build",
                                            "restart", "composer", "npm", "cache-clear", "db-backup-prune", "image-prune", "runtime-info",
                                            "db-import", "db-import-plan", "db-restrict-grants", "db-monitor-user", "db-fixtures-load", "db-fixtures-plan", "schema-export", "schema-check",
-                                           "schema-hook-install", "git-hooks", "schema-commit", "schema-resolve", "db-migrate", "db-rollback", "migration-draft", "db-dataset", "db-load", "test-prepare", "test-sync", "phpunit", "release", "deploy-images", "deploy", "deploy-health", "deploy-status", "setup-capabilities", "cron-reload", "tool-access", "pipeline-deploy", "deploy-variables", "module-pull", "init", "doctor", "pull", "shell", "app-prepare", "app-build", "setup", "ide-init", "ide-refresh", "db-backup", "files-backup", "media-set", "db-pull", "files-pull", "translations-migration", "translations-migrate", "translations-base", "ssh", "db-prepare", "bootstrap", "test-init", "setup-info", "db-after-load"])
+                                           "schema-hook-install", "git-hooks", "schema-commit", "schema-resolve", "db-migrate", "db-rollback", "migration-draft", "db-dataset", "db-load", "test-prepare", "test-sync", "phpunit", "release", "deploy-images", "deploy", "deploy-health", "deploy-status", "setup-capabilities", "cron-reload", "tool-access", "pipeline-deploy", "pipeline-rollback", "deploy-variables", "module-pull", "init", "doctor", "pull", "shell", "app-prepare", "app-build", "setup", "ide-init", "ide-refresh", "db-backup", "files-backup", "media-set", "db-pull", "files-pull", "translations-migration", "translations-migrate", "translations-base", "ssh", "db-prepare", "bootstrap", "test-init", "setup-info", "db-after-load"])
     parser.add_argument("--docker-server", help="Existing PhpStorm Docker connection name for ide-init")
     parser.add_argument("--ide-config-directory", type=Path, help="PhpStorm configuration directory for Docker connection discovery")
     parser.add_argument("--command", help="QA command override, parsed as arguments (no shell); ssh: the command to run")
@@ -437,6 +438,8 @@ def main():
                         'translations-migrate: show what would be written')
     parser.add_argument('--steps', type=int, default=1, help='db-rollback: how many applied migrations to roll back (default 1)')
     parser.add_argument('--to', help='db-rollback: roll back every migration applied after this one')
+    parser.add_argument('--deployed', help='db-rollback: roll back the setup migrations the deploys after this deployed '
+                        'commit applied (a completed deploy of ENV)')
     parser.add_argument('--full', action='store_true', help='db-backup: dump the data of every table, ignoring registry skip rules; '
                         'db-pull: the newest full backup (every table\'s data) instead of the registry one')
     parser.add_argument('--fresh', action='store_true', help='db-pull, files-pull: have the server make a new backup now and '
@@ -486,6 +489,10 @@ def main():
     parser.add_argument('--operation', help='deploy-status: the caller\'s operation (deploy, status) for the document\'s run')
     parser.add_argument('--deploy-cache', default='auto', choices=('auto', 'yes', 'no'),
                         help='deploy: clear the application cache (auto = when the deploy changes what it holds)')
+    parser.add_argument('--deploy-media', default='auto', choices=('auto', 'yes', 'no'),
+                        help='deploy: MEDIA_VERSION, raise the CSS/JS versions (auto = when the deploy changes them)')
+    parser.add_argument('--deploy-scripts', help='deploy: config/deploy/scripts/<name>.sh to run last, space-separated')
+    parser.add_argument('--rollback-to', help='deploy: with --rollback, the completed deploy\'s commit to return to')
     parser.add_argument('--name', help='module-pull: module directory name; migration-draft, translations-migration: file name after the time '
                         '(default schema)')
     parser.add_argument('--refresh-test', action='store_true', help='Stop and refresh the isolated test application checkout')
@@ -508,10 +515,11 @@ def main():
         from project_env_files import require_setup_version
         require_setup_version(args.docker_directory)
         require_environment(args.docker_directory, args.env)
-        if args.action == 'pipeline-deploy':
+        if args.action in ('pipeline-deploy', 'pipeline-rollback'):
             # Before Project: the step writes env/<env>.env itself and runs each make step afresh.
             from project_pipeline import pipeline_deploy
-            return pipeline_deploy(args.docker_directory, args.env, args.project_directory)
+            return pipeline_deploy(args.docker_directory, args.env, args.project_directory,
+                                   kind='rollback' if args.action == 'pipeline-rollback' else 'deploy')
         if args.action == 'deploy-health':
             # Before Project, as pipeline-deploy: a workflow step without the environment's secrets runs it.
             from project_deploy_health import deploy_health
@@ -636,7 +644,13 @@ def main():
             draft_migrations(project, name=args.name or 'schema')
         elif args.action == "db-rollback":
             from database_migrations_guarded import rollback
-            rollback(project, steps=args.steps, to=args.to, dry=args.dry)
+            if args.deployed:
+                from project_deploy import deployed_entry, history, migrations_after
+                entries = history(project)
+                names = migrations_after(entries, deployed_entry(entries, args.deployed)['commit'])
+                rollback(project, names=names, dry=args.dry)
+            else:
+                rollback(project, steps=args.steps, to=args.to, dry=args.dry)
         elif args.action == "db-dataset":
             from database_dataset import build_dataset
             build_dataset(project, args.set)
@@ -657,7 +671,8 @@ def main():
         elif args.action == "deploy":
             from project_deploy import deploy_code
             deploy_code(project, args.release_ref, backup=args.backup, rollback=args.rollback, cache=args.deploy_cache,
-                        attempt=args.attempt)
+                        attempt=args.attempt, media=args.deploy_media, scripts=args.deploy_scripts or '',
+                        to=args.rollback_to)
         elif args.action == "cron-reload":
             from project_deploy import reload_cron
             reload_cron(project)

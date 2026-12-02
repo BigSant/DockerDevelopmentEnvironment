@@ -1,7 +1,8 @@
-"""The project's build step (config/deploy/build.sh: front-end assets) outside a deploy, so a shop repository need not
+"""The project's build scripts (config/deploy/build/common/*.sh and build/<ENV>/*.sh, or an earlier setup's single
+config/deploy/build.sh: front-end assets; project_scripts) outside a deploy, so a shop repository need not
 track what it builds: ENV=local's shop tree and ENV=test's copy get it with the deploy's script and cache semantics.
 
-make deploy runs build.sh in every release copy (project_deploy). Here the same script runs in a one-off container of the
+make deploy runs them in every release copy (project_deploy). Here the same scripts run in a one-off container of the
 environment's PHP image (docker run, no Compose project) as this machine's account, in /var/www/html (the code), with
 HOME=/tmp, SETUP_BUILD_CACHE=/setup-build-cache and npm's cache under it, as in the release build; a build whose sources
 are unchanged unpacks its output from the cache (the script's own logic, see doc/lt/13-php-ir-build-irankiai.md).
@@ -16,12 +17,12 @@ are unchanged unpacks its output from the cache (the script's own logic, see doc
   never back): whatever ENV=test's code writes never reaches a cache a deploy unpacks.
 - A test session (TEST_SESSION=on): the copy is a caller's code from a branch, which runs only in confined containers
   without a network. Two steps:
-    1. fetch: for every folder build.sh names that holds a package.json and a package-lock.json, setup copies those two
+    1. fetch: for every folder the build scripts name that holds a package.json and a package-lock.json, setup copies those two
        files (no .npmrc) into .generated/test/build-fetch, refuses a lock file with any package not from the npm
        registry, and runs npm ci --ignore-scripts there (no package or project code runs) on the bridge network into
        .generated/test/build-npm, which no container of the caller's code ever mounts writable (a lock file fetched
        before with the same image, recorded there, is not fetched again);
-    2. build: build.sh in a container with --network none, the session's confinement (no capabilities,
+    2. build: the build scripts in a container with --network none, the session's confinement (no capabilities,
        no-new-privileges, a read-only root, php-fpm's memory and CPUs, its pids limit, label and cgroup) and npm offline
        on that npm cache mounted read-only.
   ENV=local of a session builds nothing (its code is the trusted tree's, the session's is in ENV=test).
@@ -36,7 +37,7 @@ import shutil
 import stat
 import subprocess
 
-HOOK = 'config/deploy/build.sh'
+HOOK = 'config/deploy/build scripts'
 REGISTRY = 'https://registry.npmjs.org/'
 CACHE_MOUNT = '/setup-build-cache'
 NPM_MOUNT = '/setup-build-npm'
@@ -52,14 +53,15 @@ FOLDER = re.compile(r'[A-Za-z0-9_][A-Za-z0-9._-]*(/[A-Za-z0-9._-]+)*')
 VERSION = re.compile(r'\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.+-]*)?')
 
 
-def hook(project):
-    """config/deploy/build.sh of the environment repository, or None."""
-    path = Path(project.directory) / HOOK
-    return path if path.is_file() else None
+def hook(project, say=lambda message: None):
+    """The build scripts ENV=local or ENV=test runs (project_scripts: build.sh, build/common/, build/<ENV>/), or [];
+    say gets the note about a legacy build.sh (run_hook prints it once)."""
+    from project_scripts import phase_scripts
+    return phase_scripts(project.directory, 'build', project.environment, say=say)
 
 
 def automatic(project):
-    """APP_BUILD: auto (default; make setup, app-prepare and test-prepare run build.sh when there is one) or off."""
+    """APP_BUILD: auto (default; make setup, app-prepare and test-prepare run the build scripts when there are any) or off."""
     value = str(project.settings.get('APP_BUILD') or 'auto')
     if value not in ('auto', 'off'):
         raise ValueError(f'APP_BUILD must be auto or off, not {value!r}')
@@ -95,7 +97,7 @@ def private_directory(path):
 # --- ENV=local ----------------------------------------------------------------------------------------------------------
 
 def prepare_build(project):
-    """The build step of make setup / make app-prepare (ENV=local): build.sh when APP_BUILD is auto. Nothing, and no
+    """The build step of make setup / make app-prepare (ENV=local): the build scripts when APP_BUILD is auto. Nothing, and no
     output, for a project without the script."""
     if project.environment != 'local' or not hook(project):
         return False
@@ -109,12 +111,12 @@ def prepare_build(project):
 
 
 def build_local(project):
-    """build.sh in app/public, with the deploy's cache; tracked files it changed are reported."""
+    """The build scripts in app/public, with the deploy's cache; tracked files it changed are reported."""
     code = Path(project.web_directory)
     if not code.is_dir():
         raise ValueError(f'The application checkout {code} is missing')
     before = tracked_changes(code)
-    print(f'==> {HOOK} in {code}', flush=True)
+    print(f'==> build scripts in {code}', flush=True)
     run_hook(project, code, private_directory(shared_cache(project)), network='bridge')
     after = tracked_changes(code)
     if before is not None and after is not None and after - before:
@@ -139,7 +141,7 @@ def tracked_changes(code):
 # --- ENV=test -----------------------------------------------------------------------------------------------------------
 
 def build_test_copy(test, session=None, explicit=False):
-    """build.sh in ENV=test's copy (make test-prepare; make app-build ENV=test with explicit). session: the test
+    """The build scripts in ENV=test's copy (make test-prepare; make app-build ENV=test with explicit). session: the test
     session's directories when the local project knows them."""
     if not hook(test):
         if explicit:
@@ -227,7 +229,7 @@ def read_inside(root, relative, limit):
 
 
 def package_folders(code, script):
-    """The folders build.sh names (words of the script, relative to the shop root) that hold a package-lock.json."""
+    """The folders the build scripts name (words of the script, relative to the shop root) that hold a package-lock.json."""
     found = []
     for word in WORD.findall(script):
         folder = word.removeprefix('./').rstrip('/')
@@ -282,10 +284,10 @@ def lock_problem(data):
 
 
 def fetch_packages(test, code, npm):
-    """Step 1 of a session's build: the npm packages of the folders build.sh names, from the registry only, into
+    """Step 1 of a session's build: the npm packages of the folders the build scripts name, from the registry only, into
     npm's cache, by npm ci --ignore-scripts on copies of package.json and package-lock.json. Nothing of the caller's
     code runs here; the folders' .npmrc is not copied, the registry is pinned."""
-    script = hook(test).read_bytes().decode(errors='replace')
+    script = '\n'.join(item.path.read_bytes().decode(errors='replace') for item in hook(test))
     folders = package_folders(code, script)
     if not folders:
         print(f'==> no folder {HOOK} names holds a package-lock.json: no npm packages to fetch', flush=True)
@@ -368,22 +370,31 @@ def confinement(project, service):
 
 
 def run_hook(project, code, cache, network, npm_cache=None, confined=False):
-    """build.sh in a one-off container of the environment's PHP image on code (/var/www/html), as in the release build:
-    this machine's account, HOME=/tmp, SETUP_BUILD_CACHE, npm's cache under it (or npm_cache read-only and offline)."""
+    """The build scripts, one by one, each in a one-off container of the environment's PHP image on code
+    (/var/www/html), as in the release build: this machine's account, HOME=/tmp, SETUP_BUILD_CACHE, npm's cache under it
+    (or npm_cache read-only and offline), DEPLOY_ENV. sh -e (an earlier setup's build.sh: plain sh); the first failing
+    script stops the build."""
     image, service = php_image(project)
-    mounts = ['-v', f'{code}:/var/www/html', '-v', f'{cache}:{CACHE_MOUNT}', '-v', f'{hook(project)}:{SCRIPT}:ro']
-    environment = ['-e', 'HOME=/tmp', '-e', 'COMPOSER_HOME=/tmp/composer', '-e', f'SETUP_BUILD_CACHE={CACHE_MOUNT}',
-                   '-e', 'npm_config_update_notifier=false']
-    if npm_cache:
-        mounts += ['-v', f'{npm_cache}:{NPM_MOUNT}:ro']
-        environment += ['-e', f'NPM_CONFIG_CACHE={NPM_MOUNT}', '-e', 'npm_config_offline=true',
-                        '-e', 'npm_config_logs_dir=/tmp/npm-logs']
-    else:
-        environment += ['-e', f'NPM_CONFIG_CACHE={CACHE_MOUNT}/npm']
-    docker(project, ['run', '--rm', '--network', network, '--user', f'{os.getuid()}:{os.getgid()}',
-                     *(confinement(project, service) if confined else []),
-                     '--label', 'setup.managed=1', '--label', 'setup.service=app-build', *mounts, *environment,
-                     '--workdir', '/var/www/html', '--entrypoint', 'sh', image, SCRIPT])
+    for script in hook(project, say=print):
+        mounts = ['-v', f'{code}:/var/www/html', '-v', f'{cache}:{CACHE_MOUNT}', '-v', f'{script.path}:{SCRIPT}:ro']
+        environment = ['-e', 'HOME=/tmp', '-e', 'COMPOSER_HOME=/tmp/composer', '-e', f'SETUP_BUILD_CACHE={CACHE_MOUNT}',
+                       '-e', 'npm_config_update_notifier=false',
+                       *([] if script.legacy else ['-e', f'DEPLOY_ENV={project.environment}', '-e', 'DEPLOY_COMMIT='])]
+        if npm_cache:
+            mounts += ['-v', f'{npm_cache}:{NPM_MOUNT}:ro']
+            environment += ['-e', f'NPM_CONFIG_CACHE={NPM_MOUNT}', '-e', 'npm_config_offline=true',
+                            '-e', 'npm_config_logs_dir=/tmp/npm-logs']
+        else:
+            environment += ['-e', f'NPM_CONFIG_CACHE={CACHE_MOUNT}/npm']
+        print(f'==> {script.name}', flush=True)
+        try:
+            docker(project, ['run', '--rm', '--network', network, '--user', f'{os.getuid()}:{os.getgid()}',
+                             *(confinement(project, service) if confined else []),
+                             '--label', 'setup.managed=1', '--label', 'setup.service=app-build', *mounts, *environment,
+                             '--workdir', '/var/www/html', '--entrypoint', 'sh', image,
+                             *([] if script.legacy else ['-e']), SCRIPT])
+        except subprocess.CalledProcessError as error:
+            raise ValueError(f'{script.name} failed (exit {error.returncode}); the build stopped') from None
 
 
 def docker(project, arguments):
@@ -396,7 +407,7 @@ def docker(project, arguments):
 # --- make app-build -----------------------------------------------------------------------------------------------------
 
 def app_build(project):
-    """make app-build [ENV=test]: build.sh now, whatever APP_BUILD says."""
+    """make app-build [ENV=test]: the build scripts now, whatever APP_BUILD says."""
     if project.environment not in ('local', 'test'):
         raise ValueError(f'make deploy builds ENV={project.environment}\'s release copy; make app-build is for ENV=local '
                          'and ENV=test')

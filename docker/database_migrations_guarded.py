@@ -491,16 +491,22 @@ def migrate(project, dry=False):
     return [] if dry else [identity for identity, *_ in pending]
 
 
-def rollback(project, steps=1, to=None, dry=False):
+def rollback(project, steps=1, to=None, dry=False, names=None):
     """Run the rollback part of the latest applied migrations, newest first, and forget them.
 
-    to=<identity> rolls back everything applied after that migration (it stays); otherwise the last steps."""
+    to=<identity> rolls back everything applied after that migration (it stays); names: exactly those that are still
+    applied (make db-rollback deployed=COMMIT: what the later deploys applied); otherwise the last steps."""
     require_enabled(project)
     applied_migrations(project)
     # Translation migrations (translations:<file>, project_translations) have no way back: not rolled back.
     rows = [row[0] for row in project.database.query(f"SELECT name FROM {TABLE} WHERE name NOT LIKE 'translations:%' "
                                                      'ORDER BY applied_at DESC, name DESC;\n')]
-    if to:
+    if names is not None:
+        targets = [row for row in rows if row in names]
+        gone = [name for name in names if name not in rows]
+        if gone:
+            print(f'Not applied here any more (skipped): {", ".join(gone)}')
+    elif to:
         if to not in rows:
             raise ValueError(f'{to} is not applied here; applied: {", ".join(rows[:5]) or "none"}')
         targets = rows[:rows.index(to)]

@@ -315,6 +315,18 @@ class MigrateTest(unittest.TestCase):
         undone, _ = self.rollback(to="20260101000000-first.sql")
         self.assertEqual(undone, ["20260102000000-second.sql"], "to= keeps the named migration")
 
+    def test_rollback_of_named_migrations_undoes_those_still_applied_newest_first(self):
+        """make db-rollback deployed=COMMIT: the migrations the later deploys applied, by name."""
+        for number in (1, 2, 3):
+            (self.migrations / f"2026010{number}000000-m{number}.sql").write_text(
+                f"SELECT 'up {number}';\n-- Rollback: back\nSELECT 'down {number}';\n")
+        self.migrate()
+        undone, output = self.rollback(names=["20260102000000-m2.sql", "20260103000000-m3.sql", "20260109000000-gone.sql"])
+        self.assertEqual(undone, ["20260103000000-m3.sql", "20260102000000-m2.sql"])
+        self.assertEqual(list(self.applied), ["20260101000000-m1.sql"])
+        self.assertIn("Not applied here any more (skipped): 20260109000000-gone.sql", output)
+        self.assertEqual(self.rollback(names=[])[0], [])
+
     def test_rollback_leaves_the_translation_migrations_alone(self):
         (self.migrations / "20260101000000-first.sql").write_text("SELECT 'up 1';\n-- Rollback: back\nSELECT 'down 1';\n")
         self.migrate()

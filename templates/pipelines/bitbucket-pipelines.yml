@@ -1,15 +1,3 @@
-# Example bitbucket-pipelines.yml for a project's environment repository (copy it to the repository root,
-# beside env/ and the Makefile). setup does the work: make pipeline-deploy in the build root
-# (setup/doc/lt/09-aplinkos.md, "Bitbucket Pipelines"); keep only the pipelines and variables here.
-#
-# Deploys are started by hand: Pipelines -> Run pipeline -> custom: deploy-stage / deploy-production (and
-# deploy-<name> of an extra environment, at the end).
-# Each step runs on the self-hosted shell runner of the build server (the labels below; without them it
-# would run in Bitbucket's cloud). The build root holds this repository in app/ and setup beside it;
-# BUILD_ROOT is a repository variable, or the setup-server layout below. Secrets are Deployment variables
-# of the Staging / Production environments: make deploy-variables ENV=prod lists and checks them.
-# A server without Docker (setup-server: bin/add-project --target files:ssh://USER@HOST/PATH) gets the code only:
-# IMAGES then only builds the release images here, BACKUP and CRON are skipped with a note.
 definitions:
   steps:
     - step: &deploy
@@ -21,37 +9,44 @@ definitions:
         script:
           - BUILD_ROOT=${BUILD_ROOT:-${SETUP_SERVER_ROOT:-/srv/setup-server}/projects/$BITBUCKET_REPO_SLUG}
           - make -C "$BUILD_ROOT/app" pipeline-deploy
+    - step: &rollback
+        name: Roll back
+        runs-on:
+          - self.hosted
+          - linux.shell
+          - setup.build
+        script:
+          - BUILD_ROOT=${BUILD_ROOT:-${SETUP_SERVER_ROOT:-/srv/setup-server}/projects/$BITBUCKET_REPO_SLUG}
+          - make -C "$BUILD_ROOT/app" pipeline-rollback
 
 pipelines:
   custom:
     deploy-stage:
-      # The same variables for both: a YAML anchor, written out on first use.
       - variables: &variables
         - name: REF
-          # One repository: empty = the commit this pipeline runs on. Separate code repository in app/public
-          # (PrestaShop): the code tag or commit, required unless ROLLBACK=yes.
-          description: Tag or commit to deploy (ignored with ROLLBACK=yes)
+          description: Tag or commit to deploy (empty = the latest commit of the deploy branch)
         - name: IMAGES
-          # auto: yes when there are no release images yet, setup moved since they were built, or the deployed
-          # commits touch Dockerfile, docker/, compose/, config/ (not config/cron/) or the env files.
           description: Rebuild and restart the images first (auto = when needed; prod needs setup on a release tag)
           default: "auto"
           allowed-values: ["auto", "no", "yes"]
         - name: CRON
-          description: Reload the crontab in the running cron container after the deploy (auto = when config/cron changed)
+          description: Reload the crontab after the deploy (auto = when config/cron changed)
           default: "auto"
           allowed-values: ["auto", "no", "yes"]
         - name: CACHE
-          description: Clear the application cache after the deploy (auto = when the deploy changes what it holds)
+          description: Clear the application cache (auto = when the deploy changes what it holds)
           default: "auto"
           allowed-values: ["auto", "no", "yes"]
-        - name: ROLLBACK
-          default: "no"
-          allowed-values: ["no", "yes"]
+        - name: MEDIA_VERSION
+          description: Raise the CSS/JS versions (auto = when .js, .css or .scss files changed)
+          default: "auto"
+          allowed-values: ["auto", "no", "yes"]
         - name: BACKUP
-          description: Back up the target database before the hooks, upgrades and migrations (yes when the deploy changes data)
+          description: Back up the database before the scripts, upgrades and migrations
           default: "no"
           allowed-values: ["no", "yes"]
+        - name: SCRIPTS
+          description: Scripts of config/deploy/scripts/ to run after the deploy (space-separated names)
       - step:
           <<: *deploy
           name: Deploy to stage
@@ -62,12 +57,21 @@ pipelines:
           <<: *deploy
           name: Deploy to production
           deployment: Production
-    # An extra environment (STAGE_ENVIRONMENTS="demo" in env/common.env, env/demo.env.example): a custom pipeline
-    # deploy-<name> whose step deploys to a deployment environment of that same name (Repository settings ->
-    # Deployments -> Staging -> Add environment: demo). The setup-server web UI starts it as "Deploy į demo".
-    # deploy-demo:
-    #   - variables: *variables
-    #   - step:
-    #       <<: *deploy
-    #       name: Deploy to demo
-    #       deployment: demo
+    rollback-stage:
+      - variables: &rollback-variables
+        - name: REF
+          description: Deployed tag or commit to return to (empty = the deploy before the last); its later migrations are undone
+        - name: IMAGES
+          description: Rebuild and restart the images first (auto = no)
+          default: "auto"
+          allowed-values: ["auto", "no", "yes"]
+      - step:
+          <<: *rollback
+          name: Roll back stage
+          deployment: Staging
+    rollback-production:
+      - variables: *rollback-variables
+      - step:
+          <<: *rollback
+          name: Roll back production
+          deployment: Production

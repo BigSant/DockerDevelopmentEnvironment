@@ -12,14 +12,14 @@ PROJECT_RUNNER := $(SETUP_DIRECTORY)/docker/project.py
 #   make -s -f <setup>/docker/project.mk setup-capabilities PROJECT_DOCKER_DIRECTORY=<root>/app ENV=stage
 # The second also says release-hardened-v1 when that environment isolates its deploys (RELEASE_ISOLATION=container,
 # a target on this machine, Docker here); it reads the project's env files as data and runs none of its code.
-SETUP_CAPABILITIES := deploy-attempt-v1 deploy-health-v1 deploy-status-v1 release-build-network-v1 test-session-v1 test-session-v2 test-session-v3 test-session-v4 test-session-v5 test-session-v6 test-session-v7 media-set-v1 e2e-shop-source-v1 app-build-v1
+SETUP_CAPABILITIES := deploy-attempt-v1 deploy-health-v1 deploy-status-v1 release-build-network-v1 test-session-v1 test-session-v2 test-session-v3 test-session-v4 test-session-v5 test-session-v6 test-session-v7 media-set-v1 e2e-shop-source-v1 app-build-v1 deploy-scripts-v1 media-version-v1 rollback-pipeline-v1
 setup-capabilities:
 	@$(if $(PROJECT_DOCKER_DIRECTORY),$(RUN_PROJECT) $@,echo '$(SETUP_CAPABILITIES)')
 
 image-prune:
 	@$(RUN_PROJECT) $@ $(if $(filter 1,$(apply)),--apply,) $(if $(filter 1,$(cache)),--cache,)
 
-.PHONY: app-prepare app-build image-prune db-restrict-grants db-monitor-user setup schema-resolve db-migrate db-rollback migration-draft db-dataset db-load test-prepare test-sync phpunit release deploy-images deploy deploy-health deploy-status cron-reload tool-access pipeline-deploy deploy-variables module-pull
+.PHONY: app-prepare app-build image-prune db-restrict-grants db-monitor-user setup schema-resolve db-migrate db-rollback migration-draft db-dataset db-load test-prepare test-sync phpunit release deploy-images deploy deploy-health deploy-status cron-reload tool-access pipeline-deploy pipeline-rollback deploy-variables module-pull
 .PHONY: help check config up build down ps logs phpstan phpstan-baseline phpcs e2e e2e-install doctrine doctrine-diff doctrine-build db-import db-import-plan schema-export schema-check schema-hook-install git-hooks restart composer npm cache-clear db-backup-prune runtime-info
 
 # Quote each value as one shell argument, including paths with whitespace.
@@ -77,7 +77,7 @@ help:
 	@echo 'schema-resolve: classify database tables the table registry does not know (include / drop)'
 	@echo 'db-migrate [dry=1]: apply pending guarded migrations (database/migrations; dry=1 prints the SQL)'
 	@echo 'migration-draft [name=short-name]: export the schema and draft the migrations from the last commit (no commit needed)'
-	@echo 'db-rollback [steps=N|to=NAME] [dry=1]: run the rollback part of the latest applied migrations, newest first'
+	@echo 'db-rollback [steps=N|to=NAME|deployed=COMMIT] [dry=1]: run the rollback part of the latest applied migrations, newest first (deployed: those the deploys after that one applied)'
 	@echo 'db-monitor-user: create/update the DB monitor account (performance_schema, sys, PROCESS only)'
 	@echo 'db-dataset [set=dev]: rebuild the anonymised base data set from the local LIVE copy'
 	@echo 'db-load [set=dev] [replace=1] [backup=1]: load schema + data set + fixtures, then the after-import sequence'
@@ -86,13 +86,14 @@ help:
 	@echo 'phpunit [module=NAME] [filter=PATTERN] [sync=0]: run PHPUnit suites in ENV=test only (e2e also runs there)'
 	@echo 'release ENV=stage|prod|<extra>: build images here from committed setup, write the image lock and release compose'
 	@echo 'deploy-images ENV=stage|prod|<extra> [transfer=0]: load the release images into DEPLOY_CONTEXT and start them there'
-	@echo 'deploy ENV=stage|prod|<extra> ref=TAG [backup=1] | rollback=1 [cache=auto|yes|no]: release the code, (back up), rsync, hook, upgrade, migrate, clear the cache when needed'
+	@echo 'deploy ENV=stage|prod|<extra> ref=TAG [backup=1] | rollback=1 [to=COMMIT] [cache=auto|yes|no] [media=auto|yes|no] [scripts="a b"]: release the code, (back up), rsync, scripts, upgrade, migrate, clear the cache and raise the CSS/JS versions when needed'
 	@echo 'deploy-health ENV=stage|prod|<extra> [attempt=ID] [rollback=1]: HTTP check of the deployed release (DEPLOY_HEALTH_*); a failure marks it failed'
 	@echo 'deploy-status ENV=stage|prod|<extra> [attempt=ID] [field=live|code_reached|outcome] [fetch=1]: the deploy status JSON (read only)'
 	@echo 'cron-reload [ENV=stage|prod|<extra>]: the running cron container takes config/cron/ now (checked, no restart)'
 	@echo 'tool-access ENV=stage|prod|<extra>: the tool users and addresses setup-server keeps (tool-access/<env>/) to the server now'
 	@echo 'module-pull ENV=stage|prod|<extra> name=MODULE: copy a module that exists only on the target into the shop checkout'
-	@echo 'pipeline-deploy [ENV=stage|prod|<extra>]: the Bitbucket / GitHub Actions deploy step in the build root (REF, IMAGES, CRON, ROLLBACK, BACKUP, HEALTH, DEPLOY_ATTEMPT, DEPLOY_EXPECTED_LIVE)'
+	@echo 'pipeline-deploy [ENV=stage|prod|<extra>]: the Bitbucket / GitHub Actions deploy step in the build root (REF, IMAGES, CRON, CACHE, MEDIA_VERSION, BACKUP, SCRIPTS, HEALTH, DEPLOY_ATTEMPT, DEPLOY_EXPECTED_LIVE)'
+	@echo 'pipeline-rollback [ENV=stage|prod|<extra>]: the rollback step: DB backup, the setup migrations of the later deploys undone, the code of REF (empty: the deploy before the last) again (REF, IMAGES)'
 	@echo 'deploy-variables [ENV=stage|prod|<extra>] [from=FILE [replace=1]] [token=PATH] [names=1]: check / fill Bitbucket Deployment variables or GitHub environment secrets'
 
 setup app-prepare app-build init doctor pull shell ide-refresh check config up build down ps phpstan-baseline schema-export schema-check schema-hook-install git-hooks schema-resolve test-sync db-monitor-user bootstrap setup-info db-prepare db-restrict-grants cache-clear runtime-info doctrine-build db-after-load:
@@ -114,7 +115,7 @@ migration-draft:
 	@$(RUN_PROJECT) $@ $(if $(name),--name $(call quote,$(name)),)
 
 db-rollback:
-	@$(RUN_PROJECT) $@ $(if $(steps),--steps $(call quote,$(steps)),) $(if $(to),--to $(call quote,$(to)),) $(if $(filter 1,$(dry)),--dry,)
+	@$(RUN_PROJECT) $@ $(if $(steps),--steps $(call quote,$(steps)),) $(if $(to),--to $(call quote,$(to)),) $(if $(deployed),--deployed $(call quote,$(deployed)),) $(if $(filter 1,$(dry)),--dry,)
 
 db-backup-prune:
 	@$(RUN_PROJECT) $@ $(if $(filter 1,$(apply)),--apply,)
@@ -145,7 +146,7 @@ release:
 	@$(RUN_PROJECT) $@ $(if $(filter 1,$(allow_dirty)),--allow-dirty,)
 
 deploy:
-	@$(RUN_PROJECT) $@ $(if $(ref),--release-ref $(call quote,$(ref)),) $(if $(filter 1,$(backup)),--backup,) $(if $(filter 1,$(rollback)),--rollback,) $(if $(cache),--deploy-cache $(call quote,$(cache)),) $(if $(attempt),--attempt $(call quote,$(attempt)),)
+	@$(RUN_PROJECT) $@ $(if $(ref),--release-ref $(call quote,$(ref)),) $(if $(filter 1,$(backup)),--backup,) $(if $(filter 1,$(rollback)),--rollback,) $(if $(cache),--deploy-cache $(call quote,$(cache)),) $(if $(media),--deploy-media $(call quote,$(media)),) $(if $(scripts),--deploy-scripts $(call quote,$(scripts)),) $(if $(to),--rollback-to $(call quote,$(to)),) $(if $(attempt),--attempt $(call quote,$(attempt)),)
 
 deploy-health:
 	@$(RUN_PROJECT) $@ $(if $(attempt),--attempt $(call quote,$(attempt)),) $(if $(filter 1,$(rollback)),--rollback,)
@@ -153,7 +154,7 @@ deploy-health:
 deploy-status:
 	@$(RUN_PROJECT) $@ $(if $(attempt),--attempt $(call quote,$(attempt)),) $(if $(field),--field $(call quote,$(field)),) $(if $(filter 1,$(fetch)),--fetch,) $(if $(run_id),--run-id $(call quote,$(run_id)),) $(if $(run_attempt),--run-attempt $(call quote,$(run_attempt)),) $(if $(request_id),--request-id $(call quote,$(request_id)),) $(if $(operation),--operation $(call quote,$(operation)),)
 
-pipeline-deploy:
+pipeline-deploy pipeline-rollback:
 	@$(RUN_PROJECT) $@
 
 deploy-variables:
