@@ -13,6 +13,13 @@ change (say how). An empty section still releases a patch.
 
 ## Unreleased
 
+- **A session run names why the shop is unreachable.** setup's e2e runner in a Server OPS session read the session's
+  environment (session-env) and, on any failure, said "the session's test database is not as 025/030 leave it" - also
+  when the database was fine and only the shop's host did not resolve (`getaddrinfo EAI_AGAIN <DOMAIN>`: nginx-proxy,
+  whose network alias it is, not on the network at that moment). session-env now retries that lookup for up to 30 s
+  (`AUTOTEST_SESSION_DNS_WAIT`), then says the host, the DNS error and nginx-proxy; run-e2e points at session-env's own
+  line instead of blaming the database.
+
 ## 7.0.0
 
 **A files target's DEPLOY_PATH is the shop's code root.** For `DEPLOY_MODE=files` setup now uses `DEPLOY_PATH` itself for
