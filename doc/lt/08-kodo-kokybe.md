@@ -22,7 +22,7 @@ make test-prepare
 
 Komanda vykdoma iš įprastos (local) aplinkos ir:
 
-1. Sukuria arba atnaujina kodo kopiją `.generated/test/app` (rsync). Nekopijuojami `.git`, `node_modules`, `var/cache`, `var/logs`, `cache` ir `TEST_COPY_EXCLUDE` keliai. Jei projektas turi `config/deploy/build.sh`, kopijoje jį paleidžia (JS/CSS, su savo podėliu; testų sesijoje – be tinklo), žr. [asset'ų build'as](13-php-ir-build-irankiai.md#assetų-buildas-local-ir-test-aplinkose).
+1. Sukuria arba atnaujina kodo kopiją `.generated/test/app` (rsync). Nekopijuojami `.git`, `node_modules`, `var/cache`, `var/logs`, `cache` ir `TEST_COPY_EXCLUDE` keliai. Jei projektas turi build scriptų (`config/deploy/build/`), kopijoje juos paleidžia (JS/CSS, su savo podėliu; testų sesijoje – be tinklo), žr. [asset'ų build'as](13-php-ir-build-irankiai.md#assetų-buildas-local-ir-test-aplinkose).
 2. Pirmą kartą sukuria `env/test.env` su atskiru DB vardu, slaptažodžiais, portais ir domenu, paruošia domeną ir TLS.
 3. Paleidžia testinę DB ir į ją užkelia [bazinį rinkinį](07-duomenu-baze.md#f-bazinis-rinkinys) (`set=dev` pagal nutylėjimą) su after-import ir migracijomis.
 4. Paleidžia visą `ENV=test` ir parašo jos adresą.

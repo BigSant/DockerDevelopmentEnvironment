@@ -89,7 +89,7 @@ make setup
 | `init` | Sukuria privatų `env/local.env` iš `env/local.env.example`, jei jo dar nėra. Sugeneruoja trūkstamą `DATABASE_ROOT_PASSWORD` ir (PrestaShop) trūkstamus PS raktus. Sukuria duomenų katalogus. |
 | `bootstrap` | Parenka laisvus portus, sukuria vietinį DNS įrašą, mkcert sertifikatą, kompiuterio Nginx maršrutą (`demo.local`, taip pat `pma.`, `mailpit.`, `cron.`, `dbmonitor.`, `backup.` poddomenius) ir PhpStorm nustatymus. Jei esamam maršrutui trūksta naujesnių poddomenių, jį atnaujina (be `install-host` tik įspėja). Įdiegia [git hook'us](08-kodo-kokybe.md#f-patikros-prieš-commitą-ir-pushą-git-hookai): schemos patikrą (išjungia `DATABASE_AS_CODE=off`) ir projekto `bin/pre-commit`, `bin/pre-push`. |
 | `build` | Sukuria image'us. Perkuriami tik tie, kurių šaltiniai pasikeitė. |
-| `app-prepare` | Paruošia aplikaciją pagal `PROFILE`. PrestaShop: nukopijuoja `PS_RELEASE_PATHS` iš oficialaus release ir įdiegia `config/composer` paketus. Tada, jei projektas turi `config/deploy/build.sh`, jį paleidžia `app/public` (JS/CSS build'as, kaip deploy'uje; `APP_BUILD=off` išjungia), žr. [asset'ų build'as](13-php-ir-build-irankiai.md#assetų-buildas-local-ir-test-aplinkose). `make app-prepare` pakartoja tik šį žingsnį (pvz. pakeitus `PS_RELEASE_PATHS`); jis eina po `build`, nes failus ima iš PHP image'o. |
+| `app-prepare` | Paruošia aplikaciją pagal `PROFILE`. PrestaShop: nukopijuoja `PS_RELEASE_PATHS` iš oficialaus release ir įdiegia `config/composer` paketus. Tada, jei projektas turi build scriptų (`config/deploy/build/common/`, `build/local/`, ar senas `config/deploy/build.sh`), juos paleidžia `app/public` (JS/CSS build'as, kaip deploy'uje; `APP_BUILD=off` išjungia), žr. [asset'ų build'as](13-php-ir-build-irankiai.md#assetų-buildas-local-ir-test-aplinkose). `make app-prepare` pakartoja tik šį žingsnį (pvz. pakeitus `PS_RELEASE_PATHS`); jis eina po `build`, nes failus ima iš PHP image'o. |
 | `up` | Patikrina konfigūraciją ir paleidžia servisus, laukia jų sveikatos patikrų. |
 
 Pabaigoje `make setup` tik praneša DB būseną. Jei DB tuščia, pasiūlo komandas:
@@ -115,7 +115,7 @@ make build
 make up
 ```
 
-Taip pat `make app-prepare` (tik aplikacijos žingsnis) ir `make app-build` (tik `config/deploy/build.sh`).
+Taip pat `make app-prepare` (tik aplikacijos žingsnis) ir `make app-build` (tik build scriptai `config/deploy/build/`).
 
 ### Jei make setup sustojo
 
