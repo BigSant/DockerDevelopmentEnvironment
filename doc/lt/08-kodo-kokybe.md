@@ -128,6 +128,27 @@ make test-prepare
 make e2e
 ```
 
+### Bendras framework'as (setup'o e2e paleidiklis)
+
+Projektams su bendru Playwright framework'u (`tests/playwright/framework`, git submodulis) paleidiklį duoda setup, projektas jo nekopijuoja. Jį gauna projektas, kuris **neturi savo `config/playwright/`** (arba jis tuščias): tada setup prijungia `docker/runtime/e2e/` kaip `/e2e/config`, o `PLAYWRIGHT_COMMAND` numatyta `sh /e2e/config/run-e2e.sh --server-ops-session`. Projektas su savo `config/playwright/` failais (kaip aukščiau) naudoja juos – visas katalogas pakeičia setup'o.
+
+Projekte lieka tik tai, kas jo:
+
+- `env/common.env`: `SERVICES` su `playwright`; `E2E_SHOP=<framework'o raktas>`, jei jis ne `PROJECT_NAME`;
+- `tests/playwright/<raktas>/<raktas>.ts` (BO kelias, `isolatedSentinels`, `isolatedModules`), `package.json` / `package-lock.json` (`dotenv`, `mysql2`), framework'o submodulis;
+- `config/autotest/egress-allow.txt` (Server OPS jį skaito), `database/after-import/test/*.sql`, `config/after-load/test/*.php` ir savo patikros (pvz. `tests/autotest/check_after_import.py`).
+
+`ENV=test` su `playwright` setup'as prideda `docker/docker/playwright/autotest.yml`: projekto tinklas tampa vidinis (išorės kelią turi tik nginx-proxy, per atskirą tinklą), o Playwright konteineris gauna `E2E_SHOP`, `AUTOTEST_SESSION`, Server OPS `AUTOTEST_WORKERS` / `AUTOTEST_EGRESS_*` ir `AUTOTEST_BO_PATH` (`PS_ADMIN_DIR`). Projekto `compose/test.yaml` jungiamas po jo.
+
+```bash
+make test-prepare dump=/kelias/kopija.sql.gz   # arba set=dev
+make autotest-prepare                          # tikrina aplinką, sukuria paskyras ir žymeklį
+make autotest-e2e args=tests/sanity            # paleidimas; konteineriai tikrinami prieš ir po
+make autotest-egress-probe                     # veikiančios aplinkos patikra be rašymo
+```
+
+Server OPS testų sesija ir STAGE/LIVE paleidimai (`make e2e url=`) naudoja tą patį `run-e2e.sh`. Scriptų patikros be tinklo: setup'o `tests/autotest/test-scripts.sh`.
+
 ### Specų priklausomybės (`make e2e-install`)
 
 Jei `tests/playwright/` (gali būti git submodulis) turi `package.json` ir `package-lock.json` (pvz. TypeScript projektas su savo pagalbinėmis bibliotekomis), `make e2e-install` (iš `ENV=local`) nukopijuoja `package.json`, `package-lock.json` ir `.npmrc` (symlink'ai atmetami) į `.generated/e2e/` ir vienkartiniame Playwright konteineryje ten paleidžia `npm ci --ignore-scripts`. Kartojama tik pasikeitus kuriam nors iš tų trijų failų (ar `PLAYWRIGHT_VERSION`): žymė `.generated/e2e/.setup-e2e-install`. Kiekvienas paleidimas `.generated/e2e/node_modules` mato tik skaitymui kaip `/e2e/tests/node_modules` – tai, kas yra `tests/playwright/node_modules`, niekada neįkeliama. Projekto `@playwright/test`, `playwright` ir `playwright-core` po diegimo pašalinami – visada naudojamas image'o `@playwright/test` (jis atitinka image'o naršykles). Patys testų paleidimai specus ir konfigūraciją toliau mato tik skaitymui; Playwright konteineris veikia kaip paleidęs vartotojas, su `PLAYWRIGHT_MEMORY` (2g) ir `PLAYWRIGHT_CPUS` (2) ribomis, ne daugiau 1024 procesų, be capabilities ir su `no-new-privileges`.

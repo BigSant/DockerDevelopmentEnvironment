@@ -1,0 +1,182 @@
+#!/usr/bin/env bash
+# Host side of the e2e run: after `make test-prepare`, prove the ENV=test stack has no way out, give
+# the framework a BO admin and an FO customer with NEW random passwords (every run) and a new random
+# tie marker in the ENV=test database ONLY, install the runner's two npm packages, and write what the
+# Playwright container needs to .generated/test/data/playwright/autotest.env (gitignored, mode 0600).
+#   make autotest-prepare            (in the environment repository)
+#
+# Order matters: EVERY check runs before the first database write; the writes are one transaction.
+# Secrets never travel in a command line (`ps`): passwords go to mysql/php on stdin.
+# Docker: ONE endpoint is chosen and verified local (docker_endpoint), then passed explicitly to every
+# docker command (`dk`), with DOCKER_HOST / DOCKER_CONTEXT removed from its environment.
+set -euo pipefail
+
+HERE="$(cd "$(dirname "$0")" && pwd)"
+die() { echo "autotest-prepare: $*" >&2; exit "${2:-3}"; }
+# The environment repository (make passes it; by hand: run from its root).
+ROOT="${AUTOTEST_PROJECT_ROOT:-$PWD}"
+[ -f "$ROOT/env/common.env" ] || die "$ROOT is not an environment repository (no env/common.env) - run make autotest-prepare" 2
+ROOT="$(cd "$ROOT" && pwd)"
+cd "$ROOT"
+# shellcheck source=autotest-lib.sh
+. "$HERE/autotest-lib.sh"
+
+[ -f env/test.env ] || die "env/test.env missing - run make test-prepare first" 2
+PROJECT="$(get PROJECT_NAME env/common.env)"
+DB_NAME="$(get DATABASE_NAME env/test.env)"
+DB_USER="$(get DATABASE_USER env/test.env)"
+DB_PASS="$(get DATABASE_PASSWORD env/test.env)"
+DOMAIN="$(get DOMAIN env/test.env)"
+PORT_SSL="$(get LOCALHOST_PORT_SSL env/test.env)"
+ADMIN_DIR="$(get PS_ADMIN_DIR env/common.env)"
+PREFIX="${DB_PREFIX:-ps_}"
+SETUP_DIR="${SETUP_DIRECTORY:-$(cd "$HERE/../.." && pwd)}"
+PW_VERSION="$(get PLAYWRIGHT_VERSION "$SETUP_DIR/docker/.env" | sed -E 's/[[:space:]]+#.*$//; s/[[:space:]]+$//')"
+
+# ── 1. Static checks ────────────────────────────────────────────────────────────────────────────
+[[ "$PROJECT" =~ ^[a-z0-9][a-z0-9_-]*$ ]] || die "PROJECT_NAME '$PROJECT' is not a setup project name"
+[[ "$DB_NAME" =~ ^[A-Za-z0-9_]+_test$ ]] || die "refusing: '$DB_NAME' is not a *_test database"
+[[ "$DB_USER" =~ ^[A-Za-z0-9_.-]+$ ]] || die "DATABASE_USER has unexpected characters"
+[[ "$DOMAIN" =~ ^[a-z0-9-]+(\.[a-z0-9-]+)*\.test\.local$ ]] || die "refusing: '$DOMAIN' is not a *.test.local domain"
+[[ "$PORT_SSL" =~ ^[1-9][0-9]{0,4}$ ]] || die "LOCALHOST_PORT_SSL '$PORT_SSL' in env/test.env is not a port"
+[[ "$ADMIN_DIR" =~ ^[A-Za-z0-9_-]+$ ]] || die "PS_ADMIN_DIR '$ADMIN_DIR' has unexpected characters"
+[[ "$PREFIX" =~ ^[A-Za-z0-9_]*$ ]] || die "DB_PREFIX '$PREFIX' has unexpected characters"
+[[ "$PW_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "PLAYWRIGHT_VERSION not found in $SETUP_DIR/docker/.env (set SETUP_DIRECTORY)"
+[ -n "$DB_PASS" ] || die "DATABASE_PASSWORD is empty in env/test.env"
+case "$DB_PASS" in *$'\n'*|*$'\r'*) die "DATABASE_PASSWORD contains a line break" ;; esac
+# Integrations kept ON (setup's INTEGRATIONS_ENABLED) talk to the outside with their own keys, and
+# setup then SKIPS their after-import switch-off - an isolated run must never start that way.
+where="$(integrations_enabled_in env/common.env env/test.env)" \
+  || die "refusing: $where - e2e needs every integration switched off (remove it and re-run make test-prepare)"
+[ -z "${INTEGRATIONS_ENABLED:-}" ] || die "refusing: INTEGRATIONS_ENABLED is set in the environment"
+
+# Round 5 P7: setup mounts tests/playwright READ-ONLY into the Playwright container, so a developer's
+# framework/.env (STAGE/LIVE credentials) or cached sessions there would be readable in the run.
+why="$(dev_credentials_in tests/playwright/framework)" || die "refusing: $why"
+
+# ── 2. Locality: ONE verified local Docker endpoint, THIS compose project's containers ─────────────
+ENDPOINT="$(docker_endpoint)" || die "refusing: no verified local Docker endpoint (see above)"
+dk() { env -u DOCKER_HOST -u DOCKER_CONTEXT docker -H "$ENDPOINT" "$@"; }
+COMPOSE="${PROJECT}-test"
+NET="${PROJECT}-test-network"
+EDGE="${PROJECT}-test-edge"
+ct() { dk ps --filter "label=com.docker.compose.project=$COMPOSE" --filter "label=com.docker.compose.service=$1" --format '{{.Names}}'; }
+DB_CT="$(ct database)"
+PHP_CT="$(ct php-fpm)"
+WEB_CT="$(ct nginx-proxy)"
+[ -n "$DB_CT" ] && [ -n "$PHP_CT" ] && [ -n "$WEB_CT" ] || die "ENV=test containers of compose project $COMPOSE are not running - make test-prepare" 2
+for c in "$DB_CT" "$PHP_CT" "$WEB_CT"; do [ "$(wc -l <<<"$c")" = 1 ] || die "more than one container per service in $COMPOSE"; done
+
+# ── 3. No way out (setup's autotest overlay): the project network is internal, EVERY container of the
+# project except nginx-proxy sits only on internal networks (stack_check: a docker error, an empty
+# network list or a missing service stops here), and php-fpm cannot open a connection out ───────────
+[ "$(dk network inspect --format '{{.Internal}}' "$NET")" = true ] \
+  || die "refusing: $NET is not an internal network - setup's autotest overlay is not applied (make test-down && make test-prepare)"
+HASHES="$(compose_hashes)" || die "refusing: the ENV=test compose model could not be hashed (see above)"
+STACK="$(stack_check "$HASHES")" || die "refusing: the ENV=test containers are not proven to have no way out (see above)"
+probe="$(dk exec -i "$PHP_CT" php -r '$s = @fsockopen("1.1.1.1", 443, $e, $m, 5); echo $s ? "OPEN" : "CLOSED";' 2>/dev/null || true)"
+[ "$probe" = CLOSED ] || die "refusing: php-fpm can open a connection to the internet (probe: '${probe:-no answer}')"
+WEB_IP="$(dk inspect --format "{{(index .NetworkSettings.Networks \"$NET\").IPAddress}}" "$WEB_CT")"
+[[ "$WEB_IP" =~ ^(10\.|172\.(1[6-9]|2[0-9]|3[01])\.|192\.168\.)[0-9.]+$ ]] || die "the web entry container has no private address on $NET ('$WEB_IP')"
+# The schema the TEST shop really uses (round 4 item 5): php-fpm's own database settings, not only
+# env/test.env - a second *_test schema in the same DB container must not be the one changed below.
+# Round 5 P6: what the RUNNING shop connects to - its own app/config/parameters.php, read by the
+# shop's PHP the way setup's runtime/prestashop.php checkPrestashop() does (no password is printed).
+APP_DB="$(dk exec -i "$PHP_CT" php -r '$c = require "/var/www/html/app/config/parameters.php"; $p = $c["parameters"]; foreach (array("database_host", "database_port", "database_name", "database_prefix") as $k) { $v = isset($p[$k]) ? $p[$k] : ""; if (is_string($v)) $v = str_replace("%%", "%", $v); echo $k, "=", $v, "\n"; }' 2>/dev/null || true)"
+app() { awk -F= -v k="$1" '$1 == k { sub(/^[^=]*=/, ""); print; exit }' <<<"$APP_DB"; }
+[ "$(app database_name)" = "$DB_NAME" ] || die "refusing: the running shop uses database '$(app database_name)', env/test.env says '$DB_NAME'"
+[ "$(app database_host)" = database ] || die "refusing: the running shop connects to '$(app database_host)', not this project's database service"
+[[ "$(app database_port)" =~ ^(|3306)$ ]] || die "refusing: the running shop connects to port '$(app database_port)', not the database service's 3306"
+[ "$(app database_prefix)" = "$PREFIX" ] || die "refusing: the running shop's table prefix is '$(app database_prefix)', expected '$PREFIX'"
+
+# SQL on stdin; the password is the FIRST stdin line, read by the container's shell into MYSQL_PWD.
+sql() { printf '%s\n%s\n' "$DB_PASS" "$1" | dk exec -i "$DB_CT" sh -c 'IFS= read -r MYSQL_PWD; export MYSQL_PWD; exec mysql -u"$1" -N -B "$2"' sh "$DB_USER" "$DB_NAME"; }
+[ "$(sql 'SELECT DATABASE()')" = "$DB_NAME" ] || die "could not read $DB_NAME"
+# ... and that schema serves the test domain: >=1 active shop_url row, every active one on $DOMAIN.
+[ "$(sql "SELECT COUNT(*) FROM \`${PREFIX}shop_url\` WHERE active=1")" -ge 1 ] 2>/dev/null || die "refusing: no active shop_url row in $DB_NAME"
+[ "$(sql "SELECT COUNT(*) FROM \`${PREFIX}shop_url\` WHERE active=1 AND (domain<>'$DOMAIN' OR domain_ssl<>'$DOMAIN')")" = 0 ] \
+  || die "refusing: an active shop_url row of $DB_NAME is not $DOMAIN - not the test copy's schema"
+
+# ── 4. Read-only checks on the test database ─────────────────────────────────────────────────────
+BO_ID="$(sql "SELECT id_employee FROM \`${PREFIX}employee\` WHERE active=1 AND id_profile=1 ORDER BY id_employee LIMIT 1")"
+FO_ID="$(sql "SELECT c.id_customer FROM \`${PREFIX}customer\` c WHERE c.active=1 AND c.is_guest=0 AND c.deleted=0 AND EXISTS (SELECT 1 FROM \`${PREFIX}address\` a WHERE a.id_customer=c.id_customer AND a.deleted=0) ORDER BY c.id_customer LIMIT 1")"
+[[ "$BO_ID" =~ ^[0-9]+$ && "$FO_ID" =~ ^[0-9]+$ ]] || die "no active SuperAdmin employee or customer with an address in $DB_NAME"
+BO_EMAIL="$(sql "SELECT email FROM \`${PREFIX}employee\` WHERE id_employee=$BO_ID")"
+FO_EMAIL="$(sql "SELECT email FROM \`${PREFIX}customer\` WHERE id_customer=$FO_ID")"
+# Two separate, anchored checks (x@example.test.other.lt is NOT a dev-set account). A real address
+# here would let shoputils POST the BO login to a CRM and the shop mail a real person.
+is_dev_email "$BO_EMAIL" || die "refusing: BO account is not a dev-set @example.test account"
+is_dev_email "$FO_EMAIL" || die "refusing: FO account is not a dev-set @example.test account"
+
+# PS geolocation blocks unknown countries; the Playwright container calls from the project's private
+# Docker network, which has no country => 403. Allow that network only, as PS_GEOLOCATION_WHITELIST
+# entries are IP-string PREFIXES: one entry per /24 (or /16, /8) the subnet spans - EACH added if absent.
+SUBNET="$(dk network inspect "$NET" --format '{{range .IPAM.Config}}{{.Subnet}} {{end}}' | awk '{print $1}')"
+PREFIXES="$(whitelist_prefixes "$SUBNET")" || die "cannot derive whitelist prefixes from the test network subnet '$SUBNET'"
+
+# Passwords and the tie marker: NEW on every run, never stored outside the container env file. The
+# marker becomes the FO customer's lastname (letters only: a valid PrestaShop name); the framework's
+# gate logs in and must see it on the identity page (helpers/isolatedTie.ts).
+BO_PASS="Bo$(rand_chars 24)1" || die "could not generate a password"
+FO_PASS="Fo$(rand_chars 24)1" || die "could not generate a password"
+MARKER="Autotest$(rand_chars 16 a-z)" || die "could not generate the tie marker"
+[[ "$BO_PASS" =~ ^Bo[A-Za-z0-9]{24}1$ && "$FO_PASS" =~ ^Fo[A-Za-z0-9]{24}1$ && "$MARKER" =~ ^Autotest[a-z]{16}$ ]] || die "random values have an unexpected shape"
+bcrypt() { printf '%s' "$1" | dk exec -i "$PHP_CT" php -r 'echo password_hash(stream_get_contents(STDIN), PASSWORD_BCRYPT);'; }
+BO_HASH="$(bcrypt "$BO_PASS")"
+FO_HASH="$(bcrypt "$FO_PASS")"
+[[ "$BO_HASH" =~ ^\$2y\$[0-9]{2}\$[./A-Za-z0-9]{53}$ && "$FO_HASH" =~ ^\$2y\$[0-9]{2}\$[./A-Za-z0-9]{53}$ ]] || die "php did not return bcrypt hashes"
+
+# The container env file's values are checked BEFORE the writes too (KEY=VALUE, no line breaks).
+for v in "$ADMIN_DIR" "$BO_EMAIL" "$FO_EMAIL" "$DB_NAME" "$DB_USER" "$DB_PASS" "$PREFIX"; do
+  [[ "$v" != *$'\n'* && "$v" != *$'\r'* ]] || die "a value for autotest.env contains a line break"
+done
+
+# ── 5. The runner's npm packages (dotenv + mysql2, exact versions, no install scripts) ──────────────
+# The Playwright container has no way out, so they are installed HERE, by a one-off container of the
+# same image on Docker's ordinary bridge network, into the data directory the service mounts.
+OUT=".generated/test/data/playwright"   # setup mounts it as /e2e/data in the ENV=test Playwright service
+mkdir -p "$OUT"
+WANT="$(sha256sum tests/playwright/package-lock.json | cut -d' ' -f1)"
+if [ "$(cat "$OUT/node_modules/.autotest-lock.sha256" 2>/dev/null || true)" != "$WANT" ]; then
+  IMAGE="$(dk image ls --filter label=setup.service=playwright --format '{{.Repository}}:{{.Tag}}' | awk -v v="playwright-$PW_VERSION" 'index($0, v) == 1 && !f { print; f = 1 }')"
+  [ -n "$IMAGE" ] || die "the Playwright image playwright-$PW_VERSION is not built yet: run 'make e2e cmd=true' once, then this script again" 2
+  rm -rf "$OUT/node_modules"
+  dk run --rm --network bridge --user "$(id -u):$(id -g)" -e HOME=/tmp -e npm_config_cache=/tmp/.npm \
+    -v "$ROOT/tests/playwright:/cfg:ro" -v "$ROOT/$OUT:/deps" -w /deps --entrypoint sh "$IMAGE" \
+    -c 'cp /cfg/package.json /cfg/package-lock.json . && npm ci --ignore-scripts --no-audit --no-fund --loglevel=error' \
+    || die "npm ci of tests/playwright/package-lock.json failed"
+  echo "$WANT" > "$OUT/node_modules/.autotest-lock.sha256"
+fi
+
+# ── 6. Writes: ENV=test database only, one transaction ───────────────────────────────────────────
+#  - the two accounts get the fresh hashes, the FO customer the fresh marker as lastname;
+#  - the dev data set keeps the shop in maintenance (PS_SHOP_ENABLE empty => 503); e2e needs it open;
+#  - each test-network prefix joins PS_GEOLOCATION_WHITELIST unless present (COALESCE: NULL stays a list).
+WL=""
+IFS=';' read -ra PFX <<<"$PREFIXES"
+for p in "${PFX[@]}"; do
+  WL+="UPDATE \`${PREFIX}configuration\` SET value=CONCAT(COALESCE(value, ''), ';${p}') WHERE name='PS_GEOLOCATION_WHITELIST' AND CONCAT(';', COALESCE(value, ''), ';') NOT LIKE '%;${p};%';"$'\n'
+done
+sql "START TRANSACTION;
+UPDATE \`${PREFIX}employee\` SET passwd='${BO_HASH}' WHERE id_employee=${BO_ID};
+UPDATE \`${PREFIX}customer\` SET passwd='${FO_HASH}', lastname='${MARKER}' WHERE id_customer=${FO_ID};
+UPDATE \`${PREFIX}configuration\` SET value='1' WHERE name='PS_SHOP_ENABLE';
+${WL}COMMIT;"
+
+# ── 7. Container env file: atomic replace, mode 0600 (write_env_atomic) ─────────────────────────────
+write_env_atomic "$OUT/autotest.env" \
+  BO_PATH "$ADMIN_DIR" BO_USER "$BO_EMAIL" BO_PASSWORD "$BO_PASS" FO_USER "$FO_EMAIL" FO_PASSWORD "$FO_PASS" \
+  AUTOTEST_DB_HOST database AUTOTEST_DB_NAME "$DB_NAME" AUTOTEST_DB_USER "$DB_USER" AUTOTEST_DB_PASSWORD "$DB_PASS" \
+  AUTOTEST_DB_PREFIX "$PREFIX" AUTOTEST_WEB_ADDRESSES "$WEB_IP" AUTOTEST_TIE_MARKER "$MARKER" \
+  || die "could not write $OUT/autotest.env"
+# The container state these checks proved; make autotest-e2e compares it right before every run.
+(umask 077; printf '%s\n' "$STACK" > "$OUT/stack.attest.tmp" && mv -f "$OUT/stack.attest.tmp" "$OUT/stack.attest") || die "could not write $OUT/stack.attest"
+
+# ── 8. Warm the cold Symfony/Smarty caches (the first requests after test-prepare take ~45 s each and
+# would time out the first tests). Through the published port (LOCALHOST_PORT_SSL), the name pinned to
+# loopback; a failure is reported, not hidden.
+for path in / "$ADMIN_DIR/login"; do
+  code="$(curl -sk --resolve "$DOMAIN:$PORT_SSL:127.0.0.1" -o /dev/null -w '%{http_code}' --max-time 180 "https://$DOMAIN:$PORT_SSL/${path#/}" || true)"
+  [[ "$code" =~ ^[23][0-9][0-9]$ ]] || die "warm-up of https://$DOMAIN:$PORT_SSL/${path#/} answered '${code:-nothing}' - the database is prepared, but the shop is not serving" 4
+done
+echo "autotest: BO employee #$BO_ID, FO customer #$FO_ID in $DB_NAME; web $WEB_IP; container env -> $OUT/autotest.env"

@@ -80,6 +80,9 @@ Setup repozitorijoje yra dvi komandos be `make`:
 | `make phpunit [module=VARDAS] [filter=ŠABLONAS] [sync=0]` | PHPUnit tik `ENV=test`. |
 | `make e2e [cmd=…] [grep=…] [grep_invert=…] [files=…] [json=1] [storage_states=…] [container=…]` | Playwright tik `ENV=test`; `json=1` – ir `data/playwright/report.json`. |
 | `make e2e url=https://… [data=KATALOGAS] […]` | Tas pats Playwright prieš tikrą adresą (STAGE/LIVE), atskirame tinkle. |
+| `make autotest-prepare` | Setup'o e2e paleidiklis: po `make test-prepare` įrodo, kad `ENV=test` neturi kelio į išorę, testinėje DB sukuria naujus BO/FO slaptažodžius ir žymeklį, įdiegia paleidiklio npm paketus. |
+| `make autotest-e2e [args='tests/sanity --read-only']` | Framework'o testai `ENV=test`; konteineriai patikrinami prieš ir po paleidimo (pasikeitę – `RUN INVALID`). |
+| `make autotest-egress-probe` | Veikiančios `ENV=test` aplinkos patikra be rašymo: niekas, išskyrus nginx-proxy, neturi kelio į išorę. |
 | `make e2e-install` | `npm ci --ignore-scripts` į `.generated/e2e/node_modules` iš `tests/playwright` `package.json`, `package-lock.json`, `.npmrc` (tik jiems pasikeitus); paleidimai jį mato tik skaitymui. |
 | `make phpstan [cmd=…]` / `make phpstan-baseline` | PHPStan / baseline. |
 | `make phpcs [cmd=…]` | PHP-CS-Fixer (numatyta – tik patikra). |

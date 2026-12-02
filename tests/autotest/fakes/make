@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Fake make for bin/autotest-prepare / bin/autotest-e2e: records its arguments.
+#   make -s config ENV=test : writes .generated/compose.test.yaml (the rendered model)
+#   make e2e cmd=...        : records the command; FAKE_DURING_RUN (shell assignments) is written to
+#                             "$FAKE_LOG.state", which the fake docker reads - a change DURING the run;
+#                             FAKE_E2E_RC is its exit code.
+printf 'make %s\n' "$*" >> "$FAKE_LOG.make"
+case "$*" in
+  *"config ENV=test"*) mkdir -p .generated && echo 'services: {}' > .generated/compose.test.yaml ;;
+  e2e*)
+    [ -n "${FAKE_DURING_RUN:-}" ] && printf '%s\n' "$FAKE_DURING_RUN" > "$FAKE_LOG.state"
+    # the grant must exist while the run starts
+    for a in "$@"; do case "$a" in cmd=*) id="$(sed -n 's/.*--run-id \([0-9a-f]*\).*/\1/p' <<<"$a")"; [ -f "tests/playwright/.autotest-run/$id" ] && echo "grant-present $id" >> "$FAKE_LOG.make" ;; esac; done
+    exit "${FAKE_E2E_RC:-0}" ;;
+esac
