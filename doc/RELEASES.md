@@ -39,6 +39,10 @@ PrestaShop profile's `after-import/test/`.
   open, geolocation off, the FO test customer's tie marker and mandatory `gdpr` approvals, the BO test employee's
   `gauthenticator` token cleared (each guarded by the table or column existing), the read-only `autotest_gate` user.
 
+- **The simulator's image is built with ENV=local's images.** `make build` / `make setup` (ENV=local, whose images
+  ENV=test reuses) now also build the `mock` image, in the `build_only` profile there so ENV=local never starts it;
+  before, nothing built it and `make test-prepare` failed at `up --no-build` (`No such image: mock-local-…`). Starting
+  ENV=local or ENV=test now stops first when an image built by setup is missing on this machine and says `make build`.
 - **The outside-service simulator in ENV=test (`mock-v1`).** Code that talks to the outside (a payment gateway, a
   courier's label or tracking API) can now be tested unchanged, by PHP, cron, after-load and tests alike. Every
   ENV=test now runs the `mock` service (`MOCKS=off` leaves it out) with every stub set (`<service>/hosts.txt`,

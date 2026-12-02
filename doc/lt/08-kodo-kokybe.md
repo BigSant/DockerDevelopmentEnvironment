@@ -189,6 +189,10 @@ Imitatorius **visada veikia `ENV=test`** ir atsako už visus rinkinius. Išjungt
 (`env/common.env` arba `env/test.env`): tada nėra nei `mock` konteinerio, nei CA, nei `AUTOTEST_MOCK_*`, o framework'o
 imitatoriaus testai praleidžiami.
 
+**Image'as** kuriamas kartu su kitais: `make build` (ir `make setup`) `ENV=local` sukuria ir `mock` image'ą, kurį `ENV=test`
+paleidžia nekurdamas (`ENV=test` naudoja `ENV=local` image'us). `ENV=local` jis tik kuriamas, niekada nepaleidžiamas
+(`build_only` profilis). Jei image'o nėra, `make test-prepare` sustoja prieš paleidimą ir pasako: `make build`.
+
 **Stub'ų rinkiniai** – visi katalogai dviejose vietose:
 
 1. **setup'e** – `docker/mocks/<paslauga>/`: bendri rinkiniai, kuriuos naudoja keli projektai (pvz. `everypay`);

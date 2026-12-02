@@ -1,0 +1,6 @@
+# ENV=local (whose images ENV=test reuses): the outside-service simulator's image is built with the others (make
+# build), never started here - only ENV=test runs it.
+services:
+  mock:
+    profiles:
+      - build_only

@@ -323,8 +323,22 @@ class RenderedServiceTest(MockTestCase):
             self.assertFalse([volume for volume in service['volumes'] if volume['target'] == '/opt/setup/mock-tls'],
                              f'{name} never sees the leaf key')
         local = Project(self.app).model()['services']
-        self.assertNotIn('mock', local)
         self.assertNotIn('/opt/setup/mock-ca/php', local['php-fpm']['environment']['PHP_INI_SCAN_DIR'])
+
+    def test_env_local_builds_the_image_env_test_starts_and_never_runs_it(self):
+        local = Project(self.app)
+        test = Project(self.app, 'test')
+        service = local.model()['services']['mock']
+        self.assertEqual(service['profiles'], ['build_only'], 'built by make build, started by nothing in ENV=local')
+        self.assertNotIn('mock', local.active_model()['services'])
+        self.assertEqual(service['image'], test.model()['services']['mock']['image'],
+                         'ENV=test starts with --no-build the very image ENV=local built (same name and fingerprint)')
+        self.assertEqual(local.image_suffixes['mock'], test.image_suffixes['mock'])
+
+    def test_mocks_off_builds_no_simulator_image(self):
+        with open(self.app / 'env/common.env', 'a') as env:
+            env.write('MOCKS=off\n')
+        self.assertNotIn('mock', Project(self.app).model()['services'])
 
     def test_the_scan_dir_extends_php_fpms_own(self):
         own = yaml.safe_load((ROOT / 'docker/docker/php-fpm/docker-compose.yml').read_text())
@@ -444,7 +458,9 @@ class SetupStubSetsTest(unittest.TestCase):
         model = Project(app, 'test').model()
         self.assertIn('igw-demo.every-pay.com', model['services']['mock']['networks']['network_app']['aliases'])
         self.assertIs(model['networks']['network_app'].get('internal'), True)
-        self.assertNotIn('mock', Project(app).model()['services'], 'ENV=test only')
+        local = Project(app)
+        self.assertNotIn('mock', local.active_model()['services'], 'ENV=test runs it')
+        self.assertEqual(local.model()['services']['mock']['profiles'], ['build_only'], 'ENV=local only builds it')
 
 
 class UnmatchedReportTest(MockTestCase):
