@@ -22,8 +22,8 @@ Pavyzdys: visur PHP 8.4, bet DB slaptažodis kiekvienoje aplinkoje savas.
 ```dotenv
 PROJECT_NAME=demo
 PROFILE=prestashop
-PS_VERSION=9.0.2
-PHP_VERSION=8.4
+PS_VERSION=9.2.1
+PHP_VERSION=8.5
 SERVICES="pma"
 ```
 
@@ -154,7 +154,7 @@ Galioja su `SERVICES=metrics`, žr. [Metrikos](05-servisai.md#metrikos-prometheu
 
 | Raktas | Numatyta | Ką daro |
 | --- | --- | --- |
-| `PS_VERSION` | Privalomas PS profiliui | Parduotuvės kodo versija, pvz. `9.0.2`. Pagal ją parenkamas konfigūracijos failo formatas. Nesutapimas su kodu – klaida. |
+| `PS_VERSION` | Privalomas PS profiliui | Parduotuvės kodo versija, pvz. `9.2.1`. Pagal ją parenkamas konfigūracijos failo formatas. Nesutapimas su kodu – klaida. |
 | `PS_COOKIE_KEY`, `PS_COOKIE_IV` | Tuščias | Parduotuvės raktai, visoms versijoms. |
 | `PS_RIJNDAEL_KEY`, `PS_RIJNDAEL_IV` | Tuščias | Tik PS 1.6. |
 | `PS_NEW_COOKIE_KEY`, `PS_SECRET` | Tuščias | PS 1.7, 8, 9. |

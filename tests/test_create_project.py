@@ -303,7 +303,7 @@ class WizardTest(unittest.TestCase):
         self.assertEqual(code, 0)
         name, options = created[0]
         self.assertEqual(name, 'Nova')
-        self.assertEqual(options, {'profile': 'prestashop', 'ps_version': '9.0.2', 'php_version': '8.4', 'database': 'mysql',
+        self.assertEqual(options, {'profile': 'prestashop', 'ps_version': '9.2.1', 'php_version': '8.5', 'database': 'mysql',
                                    'database_version': '8.4', 'services': 'pma mailpit'})
         self.assertEqual(self.ci, 'bitbucket')
         self.assertTrue(asked[-2].startswith('CI (deploy pipeline) (bitbucket/github) [bitbucket]'))
