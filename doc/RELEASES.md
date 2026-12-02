@@ -11,7 +11,9 @@ Every merge to `master` is released by itself once its CI passed (`.github/workf
 `## Unreleased (minor)` something new with nothing to change in projects, `## Unreleased (major)` projects must
 change (say how). An empty section still releases a patch.
 
-## Unreleased (major)
+## Unreleased
+
+## 7.0.0
 
 **A files target's DEPLOY_PATH is the shop's code root.** For `DEPLOY_MODE=files` setup now uses `DEPLOY_PATH` itself for
 the code (deploy rsync, removals against the manifests, protected files, the scripts over SSH, `files-backup`,
