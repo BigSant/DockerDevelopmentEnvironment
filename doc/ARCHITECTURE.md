@@ -29,6 +29,8 @@ setup/
     runtime/                          scripts used inside containers (start, templates, PS adapters, cron, dbmonitor, metrics,
                                       e2e/: the framework e2e runner mounted as /e2e/config)
     autotest/                         host side of the e2e runner: make autotest-prepare / autotest-e2e / autotest-egress-probe
+    project_mock.py, docker/mock/     ENV=test's outside-service simulator (WireMock; MOCKS=off leaves it out)
+    mocks/<service>/                  the simulator's shared stub sets (hosts.txt, mappings/, __files/), e.g. everypay
     compatibility.json                PrestaShop line -> supported PHP / MySQL / MariaDB
   templates/                          create-project sources (minimal, shared Makefile), pipelines/ (Bitbucket, GitHub)
   tools/live-probe/                   setup-probe.php: read-only PHP 5.6+ probe uploaded to a LIVE server -> setup settings report
@@ -781,6 +783,36 @@ CI runs on pushes to repository branches (and version tags), supplying checks fo
 external fork PRs do not trigger these workflows. Reviewed fork changes must first reach a trusted
 repository branch. Only a successful master push can publish a release or update channel. The release
 checkout keeps its scoped credentials for publication; test checkouts use `persist-credentials: false`.
+
+### Outside-service simulator (`project_mock`, `docker/docker/mock/`)
+
+Always in ENV=test (`MOCKS=off` leaves it out: no container, CA or `AUTOTEST_MOCK_*`); it serves the whole ENV=test
+(PHP, cron, after-load, tests) with every stub set of setup's `docker/mocks/<service>/` (shared, e.g. everypay) and
+of the project's `MOCKS_DIRECTORY` (default `tests/mocks`, env repo root, so a session takes it from the trusted
+commit). The same name in both: merged, the project winning — its hosts added, every setup stub `priority + 1000`
+(own priority 1..999, default 5) so a project stub always beats a setup stub for the same request, its `__files`
+replacing same-named ones. Checked before any Compose call: set names `[a-z0-9-]`, no links, `hosts.txt` in every set
+directory, hostnames only (no IP, no local suffix), no host claimed by two services, at least one host and one stub
+per service, JSON mappings without `proxyBaseUrl`/webhooks, unique ids, no links, bounded sizes, no
+`__files` shared by two services. They are merged into `.generated/test/mock/` (`mappings/<service>/<setup|project>/…`,
+rewritten in place: a running container keeps its bind mount). A throwaway CA signs one
+leaf for `mock` and every host and its key is deleted at once; `.generated/test/mock-ca/` (certificate, PHP bundle =
+CA + this machine's system bundle, `php/zz-mock-ca.ini`) is mounted read-only into php-fpm, cron and Playwright,
+`.generated/test/mock-tls/mock.p12` into `mock` only. `make test-prepare` rotates the CA; the leaf is renewed when
+the host list changes or the CA nears expiry. The generated overlay `.generated/test-mock.yml` (beside the other
+generated overlays, so a session accepts it) adds the hosts as network aliases of `mock`, the fingerprints of its
+definitions and CA (a change recreates the containers), PHP's trust (`PHP_INI_SCAN_DIR` + `:/opt/setup/mock-ca/php`,
+`SSL_CERT_FILE`, `CURL_CA_BUNDLE`) and Playwright's `AUTOTEST_MOCK_ADMIN` (`mock:8080`) / `AUTOTEST_MOCK_CA` /
+`AUTOTEST_MOCK_HOSTS` / `AUTOTEST_MOCK_SERVICES` (the sets loaded; a framework mock spec runs only for those). `AUTOTEST_MOCK_ADDRESSES` (the framework pins every mocked host to it) is attested at run time:
+`autotest-prepare` takes the mock container's address from its stack check into `autotest.env` (and the attestation
+`autotest-e2e` compares holds it), a session's `session-env.cjs` resolves `mock` and requires every mocked host to
+resolve to exactly that private address.
+Without setup's e2e runner overlay, `docker/mock/isolation.yml` makes the project network internal the same way.
+`mock` runs as `HOST_UID`, read-only root, no capability (`net.ipv4.ip_unprivileged_port_start=0` binds 443),
+`MOCK_MEMORY`/`MOCK_CPUS`, pids 256; a session's overlay confines it like every service, and `autotest-prepare`'s
+stack check requires its container when the model has it. After `make e2e` (the session's run too) the admin API's
+unmatched requests are read inside the container (`exec … curl`) into `.generated/test/results/mock-unmatched.json`;
+the run's exit stays the tests'.
 
 ## 9. Rules — do not break these
 

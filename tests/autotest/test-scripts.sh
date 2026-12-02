@@ -151,6 +151,13 @@ stack_refused "php-fpm created from another configuration (P1)" "php-fpm .* was 
 stack_refused "an inspect error is not an empty list" "docker inspect failed for php-fpm" FAKE_INSPECT_FAIL=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
 stack_refused "a container without networks" "webserver .* has an empty network list" FAKE_EMPTY_NETS=cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
 stack_refused "php-fpm missing from the project" "no php-fpm container" FAKE_NO_PHP=1
+stack_refused "the model has the mock simulator but no mock container runs" "runs no mock container" FAKE_MODEL_MOCK=1
+prepare FAKE_MODEL_MOCK=1 FAKE_MOCK_CT=1
+eq "the simulator in the model and running" "$rc" "0"
+check "its attested address goes to the container env" grep -qx 'AUTOTEST_MOCK_ADDRESSES=172.30.0.9' "$P/.generated/test/data/playwright/autotest.env"
+refused "a mock container without a private address" "the mock container has no private address" FAKE_MODEL_MOCK=1 FAKE_MOCK_CT=1 FAKE_MOCK_IP=8.8.8.8
+prepare
+check "no simulator: no mock address in the container env" test -z "$(grep AUTOTEST_MOCK "$P/.generated/test/data/playwright/autotest.env")"
 # round 5 P6: the RUNNING shop's own database settings (parameters.php), not the container env
 refused "the shop uses another schema" "the running shop uses database 'alpha_other_test'" FAKE_APP_DB='database_host=database\ndatabase_port=\ndatabase_name=alpha_other_test\ndatabase_prefix=ps_\n'
 refused "the shop connects to another host" "connects to 'db.example.com'" FAKE_APP_DB='database_host=db.example.com\ndatabase_port=\ndatabase_name=alpha_test\ndatabase_prefix=ps_\n'
@@ -274,6 +281,25 @@ check "no developer .env / sessions in the work copy" test ! -e "$D/work/framewo
 eq "results directory is private (umask 077)" "$(stat -c %a "$D/results")" "700"
 e2e --read-only
 check "read-only goes through run-target with the declared @deploy tag" grep -q '^node scripts/run-target.mjs @deploy --read-only -- --config=playwright.config.ts' "$T/elog"
+mkdir -p "$E/tests/alpha/checkout"; printf 'x\n' > "$E/tests/alpha/checkout/old.spec.ts"
+e2e
+check "a spec in the older <shop>/ folder is not a project spec (only tests/playwright/specs/)" grep -q "^playwright test --config=playwright.config.ts.*|PROJECT_TEST_DIR=|" "$T/elog"
+rm -r "$E/tests/alpha/checkout"
+mkdir -p "$E/tests/specs/checkout"; printf 'import { test } from "../../framework/fixtures";\n' > "$E/tests/specs/checkout/pay.spec.ts"
+e2e files=specs/checkout/pay.spec.ts
+check "the project's own specs (tests/playwright/specs/**/*.spec.ts) run as the framework's project, from the work copy" grep -q "^playwright test --config=playwright.config.ts.*specs/checkout/pay.spec.ts|AUTOTEST_TARGET=test|SHOP_CONFIG_DIR=$D/work/alpha|AUTOTEST_READ_ONLY=|PROJECT_TEST_DIR=$D/work/specs|" "$T/elog"
+e2e --read-only
+check "  ... in the read-only check too" grep -q "^node scripts/run-target.mjs @deploy.*|PROJECT_TEST_DIR=$D/work/specs|" "$T/elog"
+rm -r "$E/tests/specs"
+# tests/playwright/shop.ts (one shop per env repo): the framework reads it through a re-export named for the shop
+printf "export default { key: 'alpha' };\n" > "$E/tests/shop.ts"; rm "$E/tests/alpha/alpha.ts"
+e2e
+eq "run-e2e: the shop.ts layout" "$rc" "0"
+check "shop.ts: SHOP_CONFIG_DIR is the work copy of tests/playwright (the framework reads its shop.ts)" grep -q "^playwright test --config=playwright.config.ts.*|SHOP_CONFIG_DIR=$D/work|" "$T/elog"
+rm "$E/tests/shop.ts"
+e2e
+check "neither shop.ts nor <shop>/<shop>.ts => refused" test "$rc" = 2 -a -n "$(grep 'no shop config' <<<"$out")"
+touch "$E/tests/alpha/alpha.ts"
 e2e SHOP=../x
 check "SHOP '../x' refused before anything is deleted (C5)" test "$rc" = 2 -a -e "$D/work/SENTINEL" -a -n "$(grep "SHOP '../x' is not a plain shop key" <<<"$out")"
 e2e FAKE_PROBE='OPEN:1.1.1.1:443'
@@ -452,8 +478,9 @@ if command -v node >/dev/null; then
 { "name": "mysql2", "version": "0.0.0-fake", "exports": { "./promise": "./promise.js" } }
 JSON
   cat > "$FM/node_modules/mysql2/promise.js" <<'JS'
-// A fake mysql2 for test-scripts.sh: answers from FAKE_DB (JSON); the tested host resolves to 172.30.0.7.
-require('dns').promises.lookup = async () => [{ address: '172.30.0.7', family: 4 }];
+// A fake mysql2 for test-scripts.sh: answers from FAKE_DB (JSON); names resolve by FAKE_DB's FAKE_DNS map, else to 172.30.0.7.
+const dnsMap = JSON.parse(process.env.FAKE_DNS || '{}');
+require('dns').promises.lookup = async (name) => (dnsMap[name] || ['172.30.0.7']).map((address) => ({ address, family: 4 }));
 const db = JSON.parse(process.env.FAKE_DB);
 exports.createConnection = async (o) => {
   if (o.user !== 'autotest_gate' || o.password !== '' || o.host !== 'database') throw new Error('unexpected connection ' + JSON.stringify(o));
@@ -489,6 +516,18 @@ JS
   done
   out="$(env -i PATH="$PATH" BASE_URL=https://alpha.lt FAKE_DB="$GOOD" node "$RT/session-env.cjs" "$FM" 2>&1)"; rc=$?
   check "session-env: a BASE_URL that is not *.test.local => refused" test "$rc" = 1
+  # the outside-service simulator: the mock's address, attested by every mocked host resolving to exactly it
+  msenv() { out="$(env -i PATH="$PATH" BASE_URL=https://alpha.test.local FAKE_DB="$GOOD" AUTOTEST_MOCK_ADMIN=mock:8080 \
+    AUTOTEST_MOCK_HOSTS=igw-demo.every-pay.com,esiunta.courier.example FAKE_DNS="$1" node "$RT/session-env.cjs" "$FM" 2>&1)"; rc=$?; }
+  msenv '{"mock":["172.30.0.9"],"igw-demo.every-pay.com":["172.30.0.9"],"esiunta.courier.example":["172.30.0.9"]}'
+  eq "session-env: the mock simulator" "$rc" "0"
+  check "session-env: the mock's attested address" grep -qx 'AUTOTEST_MOCK_ADDRESSES=172.30.0.9' <<<"$out"
+  msenv '{"mock":["172.30.0.9"],"igw-demo.every-pay.com":["172.30.0.9"],"esiunta.courier.example":["93.184.216.34"]}'
+  check "session-env: a mocked host that is not the mock => refused" test "$rc" = 1 -a -z "$(grep 'PASSWORD=' <<<"$out")"
+  msenv '{"mock":["93.184.216.34"],"igw-demo.every-pay.com":["93.184.216.34"],"esiunta.courier.example":["93.184.216.34"]}'
+  check "session-env: a mock outside the private ranges => refused" test "$rc" = 1
+  senv "$GOOD"
+  check "session-env: no simulator => no mock address" test -z "$(grep AUTOTEST_MOCK <<<"$out")"
 fi
 
 # ══ the probe's OWN code (config/playwright/e2e-probe.cjs) with the real node, local listeners (item 11) ══

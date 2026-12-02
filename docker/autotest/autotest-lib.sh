@@ -98,7 +98,8 @@ compose_hashes() {
 #   - NET has no member that is not a container of this project; EDGE has exactly nginx-proxy;
 #   - every non-one-off container's com.docker.compose.config-hash equals HASHES for its service
 #     (a container created from another configuration is refused);
-#   - database, php-fpm, webserver and nginx-proxy exist. Any docker error => refused.
+#   - database, php-fpm, webserver and nginx-proxy exist, and mock when the model has it (the outside-service
+#     simulator, always in ENV=test unless MOCKS=off). Any docker error => refused.
 # Prints the attestation: "network <name> <id>" lines, then "<service> <id> <hash> <address>" lines.
 stack_check() {
   local hashes="$1" net_id edge_id list members_net members_edge id svc hash oneoff state got want exp ip out="" ids=" " seen=" " proxy=""
@@ -137,6 +138,10 @@ stack_check() {
   for svc in database php-fpm webserver nginx-proxy; do
     [[ "$seen" == *" $svc "* ]] || { echo "no $svc container in compose project $COMPOSE" >&2; return 1; }
   done
+  # The outside-service simulator (unless MOCKS=off): in the model => it must run, on NET only (checked above).
+  if awk '$1 == "mock"' <<<"$hashes" | grep -q .; then
+    [[ "$seen" == *" mock "* ]] || { echo "the model has the mock service but compose project $COMPOSE runs no mock container" >&2; return 1; }
+  fi
   printf 'network %s %s\nnetwork %s %s\n' "$NET" "$net_id" "$EDGE" "$edge_id"
   printf '%s' "$out" | sort
 }

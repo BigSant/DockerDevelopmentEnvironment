@@ -98,6 +98,10 @@ services:
       PHPSTAN_BASELINE_FILE: ${PHPSTAN_BASELINE_FILE-}
       PLAYWRIGHT_COMMAND: ${PLAYWRIGHT_COMMAND-}
       E2E_SHOP: ${E2E_SHOP-}
+      # ENV=test's outside-service simulator: on (default) or off, and the project's own stub sets (merged over setup's
+      # docker/mocks; default tests/mocks).
+      MOCKS: ${MOCKS-}
+      MOCKS_DIRECTORY: ${MOCKS_DIRECTORY-}
       CACHE_CLEAR_COMMAND: ${CACHE_CLEAR_COMMAND-}
       # The shop repository branch a pipeline deploys when REF is empty; empty: the branch origin/HEAD names.
       DEPLOY_BRANCH: ${DEPLOY_BRANCH-}
@@ -153,6 +157,8 @@ services:
       PMA_CPUS: ${PMA_CPUS-}
       MAILPIT_MEMORY: ${MAILPIT_MEMORY-}
       MAILPIT_CPUS: ${MAILPIT_CPUS-}
+      MOCK_MEMORY: ${MOCK_MEMORY-}
+      MOCK_CPUS: ${MOCK_CPUS-}
       DBMONITOR_MEMORY: ${DBMONITOR_MEMORY-}
       DBMONITOR_CPUS: ${DBMONITOR_CPUS-}
       BACKUP_MEMORY: ${BACKUP_MEMORY-}

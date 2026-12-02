@@ -1,0 +1,22 @@
+{
+  "name": "everypay: the gateway answers 500 to a one-off",
+  "priority": 1,
+  "scenarioName": "everypay",
+  "requiredScenarioState": "gateway-error",
+  "request": {
+    "method": "POST",
+    "urlPath": "/api/v3/payments/oneoff"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "jsonBody": {
+      "error": {
+        "code": 5000,
+        "message": "autotest: gateway error"
+      }
+    }
+  }
+}
