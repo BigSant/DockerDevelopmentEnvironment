@@ -80,6 +80,7 @@ class OrchestratorTest(unittest.TestCase):
     def test_steps_run_in_order_and_stop_at_the_first_failure(self):
         calls = []
         project = type('P', (), {'environment': 'local', 'settings': {'DATABASE_NAME': 'shop'},
+                                 'model': lambda self: {'services': {'php-fpm': {}}},  # MOCKS=off: no simulator image
                                  'run': lambda self, args, profiles=None: calls.append(('build', args[1:2]))})()
         patches = [patch('project_environment.initialize_directories', lambda p: calls.append('init')),
                    patch('project_bootstrap.bootstrap', lambda p: (calls.append('bootstrap'), p)[1]),

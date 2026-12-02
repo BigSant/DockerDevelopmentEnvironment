@@ -46,7 +46,7 @@ PrestaShop profile's `after-import/test/`.
   `PLAYWRIGHT_COMMAND`, no committed `AUTOTEST_*` run values), `config/autotest/egress-allow.txt`, the module review
   against the data set, and the after-import SQL by its result on SQLite tables pre-filled from the sentinels.
   `make test-prepare` runs it first and stops on a problem. A project with its own `config/playwright/` runner or
-  without `tests/playwright/shop.ts` is left alone.
+  without `tests/playwright/shop.ts` is left alone. `boPath` is compared with `PS_ADMIN_DIR` wherever `shop.ts` writes it (also inline).
 - **ENV=test session SQL from setup.** The PrestaShop profile's `after-import/test/` runs in ENV=test only: the shop
   open, geolocation off, the FO test customer's tie marker and mandatory `gdpr` approvals, the BO test employee's
   `gauthenticator` token cleared (each guarded by the table or column existing), the read-only `autotest_gate` user.

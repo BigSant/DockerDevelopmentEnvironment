@@ -164,9 +164,10 @@ def check_settings(project, overlay, report):
         report.fail('settings', 'env/test.env.example: a committed ENV=test file could override SERVICES in a session')
     if is_prestashop(project):
         admin = project.settings.get('PS_ADMIN_DIR') or ''
-        bo = re.search(r"^\s*boPath:\s*'([^']*)'", text, re.M)
-        if bo and admin and bo.group(1) != f'{admin}/':
-            report.fail('settings', f"boPath '{bo.group(1)}' is not PS_ADMIN_DIR + '/' ('{admin}/')")
+        # Wherever the overlay writes it: on a line of its own or inline ({ data: { boPath: 'admin123/', … } }).
+        bo = re.search(r"""\bboPath\s*:\s*(['"`])([^'"`]*)\1""", text)
+        if bo and admin and bo.group(2) != f'{admin}/':
+            report.fail('settings', f"boPath '{bo.group(2)}' is not PS_ADMIN_DIR + '/' ('{admin}/')")
     if (directory / 'tests/autotest').is_dir():
         report.note('settings', 'tests/autotest/ is left: these checks are setup\'s now (make autotest-check)')
 
