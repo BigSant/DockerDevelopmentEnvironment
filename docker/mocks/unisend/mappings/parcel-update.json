@@ -1,0 +1,37 @@
+{
+  "name": "unisend: parcel of the order updated",
+  "priority": 5,
+  "request": {
+    "method": "PUT",
+    "host": {
+      "equalTo": "api-manosiuntostst.post.lt"
+    },
+    "urlPathPattern": "/api/v2/parcel/idref/[0-9]+",
+    "headers": {
+      "Authorization": {
+        "equalTo": "Bearer autotest-unisend-access-token"
+      },
+      "Content-Type": {
+        "contains": "application/json"
+      }
+    },
+    "bodyPatterns": [
+      {
+        "matchesJsonPath": "$.plan.code"
+      },
+      {
+        "matchesJsonPath": "$.parcel"
+      }
+    ]
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "body": "{\"parcelId\":\"99{{request.pathSegments.[4]}}\",\"idRef\":\"{{request.pathSegments.[4]}}\"}",
+    "transformers": [
+      "response-template"
+    ]
+  }
+}

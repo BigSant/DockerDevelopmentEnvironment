@@ -1,0 +1,20 @@
+{
+  "name": "venipak: label and manifest printing answer an empty body",
+  "priority": 1,
+  "scenarioName": "venipak",
+  "requiredScenarioState": "label-empty",
+  "request": {
+    "method": "POST",
+    "host": {
+      "equalTo": "venipak.uat.megodata.com"
+    },
+    "urlPathPattern": "/ws/print_(label|list)"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/pdf"
+    },
+    "body": ""
+  }
+}

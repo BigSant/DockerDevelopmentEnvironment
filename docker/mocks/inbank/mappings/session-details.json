@@ -1,0 +1,23 @@
+{
+  "name": "inbank: session details, the application is completed (BO order state check only)",
+  "priority": 5,
+  "request": {
+    "method": "GET",
+    "urlPathPattern": "/partner/v2/shops/autotest-inbank-shop/pos_sessions/[A-Za-z0-9-]+",
+    "headers": {
+      "Authorization": {
+        "equalTo": "Bearer autotest-inbank-api-key"
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "transformers": [
+      "response-template"
+    ],
+    "body": "{\"uuid\":\"{{request.pathSegments.[5]}}\",\"status\":\"completed\",\"credit_contract_uuid\":null,\"contract\":{\"status\":\"completed\"}}"
+  }
+}

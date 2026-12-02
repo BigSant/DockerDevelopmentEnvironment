@@ -1,0 +1,4 @@
+accounts.google.com
+www.googleapis.com
+www.facebook.com
+graph.facebook.com

@@ -1,0 +1,26 @@
+{
+  "name": "unisend: parcel refused (receiver phone invalid)",
+  "priority": 1,
+  "scenarioName": "unisend",
+  "requiredScenarioState": "parcel-rejected",
+  "request": {
+    "method": "POST",
+    "host": {
+      "equalTo": "api-manosiuntostst.post.lt"
+    },
+    "urlPath": "/api/v2/parcel"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "jsonBody": [
+      {
+        "field": "receiver.contacts.phone",
+        "error": "invalid",
+        "error_description": "Phone number is invalid"
+      }
+    ]
+  }
+}

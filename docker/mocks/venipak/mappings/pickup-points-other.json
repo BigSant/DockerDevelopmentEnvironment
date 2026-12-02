@@ -1,0 +1,23 @@
+{
+  "name": "venipak: pickup point list of any other country (pl) - empty",
+  "priority": 6,
+  "request": {
+    "method": "GET",
+    "host": {
+      "equalTo": "venipak.uat.megodata.com"
+    },
+    "urlPath": "/ws/get_pickup_points",
+    "queryParameters": {
+      "country": {
+        "matches": "[A-Za-z]{2}"
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "body": "[]"
+  }
+}

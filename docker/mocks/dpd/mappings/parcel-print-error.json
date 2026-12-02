@@ -1,0 +1,23 @@
+{
+  "name": "dpd: label refused (status err, errlog)",
+  "priority": 1,
+  "scenarioName": "dpd",
+  "requiredScenarioState": "label-error",
+  "request": {
+    "method": "POST",
+    "host": {
+      "matches": "(lt|lv|ee)\\.integration\\.dpd\\.eo\\.pl"
+    },
+    "urlPath": "/ws-mapper-rest/parcelPrint_"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "jsonBody": {
+      "status": "err",
+      "errlog": "autotest: parcel number not found"
+    }
+  }
+}

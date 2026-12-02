@@ -1,0 +1,19 @@
+{
+  "name": "esto: purchase read refuses the API key (401)",
+  "priority": 1,
+  "scenarioName": "esto",
+  "requiredScenarioState": "purchase-auth-error",
+  "request": {
+    "method": "GET",
+    "urlPathPattern": "/v2/purchase/(?!payment-methods$|redirect$)[A-Za-z0-9_-]+"
+  },
+  "response": {
+    "status": 401,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "jsonBody": {
+      "message": "autotest: unauthenticated"
+    }
+  }
+}

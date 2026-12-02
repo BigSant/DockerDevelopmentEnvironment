@@ -1,0 +1,25 @@
+{
+  "name": "dpd: the parcel shop list answers after the import's 120 s timeout",
+  "priority": 1,
+  "scenarioName": "dpd",
+  "requiredScenarioState": "gateway-timeout",
+  "request": {
+    "method": "POST",
+    "host": {
+      "matches": "(lt|lv|ee)\\.integration\\.dpd\\.eo\\.pl"
+    },
+    "urlPath": "/ws-mapper-rest/parcelShopSearch_"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "fixedDelayMilliseconds": 125000,
+    "jsonBody": {
+      "status": "ok",
+      "errlog": "",
+      "parcelshops": []
+    }
+  }
+}

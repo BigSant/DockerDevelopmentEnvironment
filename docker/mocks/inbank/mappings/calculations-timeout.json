@@ -1,0 +1,20 @@
+{
+  "name": "inbank: the calculation answers after the module's 10 s cURL timeout",
+  "priority": 1,
+  "scenarioName": "inbank",
+  "requiredScenarioState": "calculation-timeout",
+  "request": {
+    "method": "POST",
+    "urlPath": "/partner/v2/shops/autotest-inbank-shop/calculations"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "fixedDelayMilliseconds": 11000,
+    "jsonBody": {
+      "product_code": "autotest-too-late"
+    }
+  }
+}

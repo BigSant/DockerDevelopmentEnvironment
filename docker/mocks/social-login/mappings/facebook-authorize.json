@@ -1,0 +1,36 @@
+{
+  "name": "social-login: Facebook sign-in page (the user picks an account or cancels)",
+  "priority": 5,
+  "request": {
+    "method": "GET",
+    "urlPath": "/dialog/oauth",
+    "queryParameters": {
+      "response_type": {
+        "equalTo": "code"
+      },
+      "client_id": {
+        "equalTo": "autotest-facebook-login"
+      },
+      "redirect_uri": {
+        "matches": "^https?://.+"
+      },
+      "state": {
+        "matches": "^HA-[A-Za-z0-9]+$"
+      },
+      "scope": {
+        "contains": "email"
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "text/html; charset=utf-8",
+      "Cache-Control": "no-store"
+    },
+    "body": "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>Facebook sign-in (autotest mock)</title></head><body><main id=\"mock-facebook-authorize\" data-client-id=\"{{request.query.client_id}}\" data-redirect-uri=\"{{request.query.redirect_uri}}\" data-state=\"{{request.query.state}}\"><h1>Facebook sign-in (autotest mock)</h1><p><a id=\"mock-facebook-login-continue\" href=\"{{request.query.redirect_uri}}{{#if (contains (join request.query.redirect_uri '') '?')}}&amp;{{else}}?{{/if}}code=autotest-facebook-new.{{urlEncode request.query.state}}&amp;state={{urlEncode request.query.state}}\">Continue as a new Facebook user</a></p><p><a id=\"mock-facebook-login-continue-fixed\" href=\"{{request.query.redirect_uri}}{{#if (contains (join request.query.redirect_uri '') '?')}}&amp;{{else}}?{{/if}}code=autotest-facebook-fixed&amp;state={{urlEncode request.query.state}}\">Continue as autotest-facebook-login@example.com</a></p><p><a id=\"mock-facebook-login-cancel\" href=\"{{request.query.redirect_uri}}{{#if (contains (join request.query.redirect_uri '') '?')}}&amp;{{else}}?{{/if}}error=access_denied&amp;error_code=200&amp;error_description=Permissions+error&amp;error_reason=user_denied&amp;state={{urlEncode request.query.state}}\">Cancel</a></p></main></body></html>",
+    "transformers": [
+      "response-template"
+    ]
+  }
+}

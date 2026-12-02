@@ -1,0 +1,21 @@
+{
+  "name": "recaptcha: api.js v3 for the test site key (grecaptcha.ready / execute -> autotest-<action>)",
+  "priority": 5,
+  "request": {
+    "method": "GET",
+    "urlPath": "/recaptcha/api.js",
+    "queryParameters": {
+      "render": {
+        "equalTo": "autotest-recaptcha-site-key"
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "text/javascript; charset=utf-8",
+      "Cache-Control": "no-store"
+    },
+    "bodyFileName": "recaptcha/grecaptcha-mock.js"
+  }
+}

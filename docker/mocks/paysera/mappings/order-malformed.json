@@ -1,0 +1,20 @@
+{
+  "name": "paysera: payment order answered with a body that is not JSON",
+  "priority": 1,
+  "scenarioName": "paysera",
+  "requiredScenarioState": "malformed",
+  "request": {
+    "method": "POST",
+    "host": {
+      "equalTo": "api.paysera.com"
+    },
+    "urlPath": "/merchant-order/integration/v1/orders"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "text/html"
+    },
+    "body": "<html><body>autotest: not JSON</body></html>"
+  }
+}

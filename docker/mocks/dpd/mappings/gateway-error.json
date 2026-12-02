@@ -1,0 +1,20 @@
+{
+  "name": "dpd: the web service answers 503 with an HTML page on every call",
+  "priority": 1,
+  "scenarioName": "dpd",
+  "requiredScenarioState": "gateway-error",
+  "request": {
+    "method": "POST",
+    "host": {
+      "matches": "(lt|lv|ee)\\.integration\\.dpd\\.eo\\.pl"
+    },
+    "urlPathPattern": "/ws-mapper-rest/.+"
+  },
+  "response": {
+    "status": 503,
+    "headers": {
+      "Content-Type": "text/html"
+    },
+    "body": "<html><body><h1>503 Service Unavailable</h1></body></html>"
+  }
+}

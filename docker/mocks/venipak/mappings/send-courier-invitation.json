@@ -1,0 +1,59 @@
+{
+  "name": "venipak: courier invitation accepted",
+  "priority": 5,
+  "request": {
+    "method": "POST",
+    "host": {
+      "equalTo": "venipak.uat.megodata.com"
+    },
+    "urlPath": "/import/send.php",
+    "multipartPatterns": [
+      {
+        "matchingType": "ANY",
+        "headers": {
+          "Content-Disposition": {
+            "contains": "name=\"user\""
+          }
+        },
+        "bodyPatterns": [
+          {
+            "equalTo": "autotest-venipak"
+          }
+        ]
+      },
+      {
+        "matchingType": "ANY",
+        "headers": {
+          "Content-Disposition": {
+            "contains": "name=\"pass\""
+          }
+        },
+        "bodyPatterns": [
+          {
+            "equalTo": "autotest-venipak-secret"
+          }
+        ]
+      },
+      {
+        "matchingType": "ANY",
+        "headers": {
+          "Content-Disposition": {
+            "contains": "name=\"xml_text\""
+          }
+        },
+        "bodyPatterns": [
+          {
+            "matches": "(?s).*<sender>.*<date_y>[0-9]+</date_y>.*"
+          }
+        ]
+      }
+    ]
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "text/xml; charset=UTF-8"
+    },
+    "body": "<?xml version=\"1.0\" encoding=\"UTF-8\"?><answer type=\"ok\"><text>autotest-courier-call</text></answer>"
+  }
+}

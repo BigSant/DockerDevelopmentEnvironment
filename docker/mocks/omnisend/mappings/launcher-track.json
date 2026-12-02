@@ -1,0 +1,25 @@
+{
+  "name": "omnisend: a command the stand-in launcher reports (accountID, track $pageViewed / viewed product / started checkout)",
+  "priority": 5,
+  "request": {
+    "method": "POST",
+    "host": {
+      "equalTo": "omnisnippet1.com"
+    },
+    "urlPath": "/inshop/autotest/track",
+    "bodyPatterns": [
+      {
+        "matchesJsonPath": "$.command"
+      },
+      {
+        "matchesJsonPath": "$.page"
+      }
+    ]
+  },
+  "response": {
+    "status": 204,
+    "headers": {
+      "Access-Control-Allow-Origin": "*"
+    }
+  }
+}

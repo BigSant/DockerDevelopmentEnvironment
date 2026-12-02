@@ -1,0 +1,24 @@
+{
+  "name": "cookiebot: the configuration of the test Domain Group ID autotest-cookiebot (cc.js) - the banner starts",
+  "priority": 5,
+  "request": {
+    "method": "GET",
+    "urlPath": "/autotest-cookiebot/cc.js",
+    "queryParameters": {
+      "culture": {
+        "matches": "^[A-Z]{2}$"
+      },
+      "referer": {
+        "matches": ".+"
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "text/javascript; charset=UTF-8",
+      "Cache-Control": "no-store"
+    },
+    "body": "window.CookieConsent && window.CookieConsent.autotestConfigure && window.CookieConsent.autotestConfigure();\n"
+  }
+}

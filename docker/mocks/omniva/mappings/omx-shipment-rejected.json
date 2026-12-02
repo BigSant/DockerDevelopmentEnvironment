@@ -1,0 +1,23 @@
+{
+  "name": "omniva: shipment refused (price list does not exist)",
+  "priority": 1,
+  "scenarioName": "omniva",
+  "requiredScenarioState": "shipment-rejected",
+  "request": {
+    "method": "POST",
+    "host": {
+      "equalTo": "omx.omniva.eu"
+    },
+    "urlPath": "/api/v01/omx/shipments/business-to-client"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "body": "{\"resultCode\":\"ERROR\",\"savedShipments\":[],\"failedShipments\":[{\"clientItemId\":\"{{jsonPath request.body '$.shipments[0].partnerShipmentId'}}\",\"messageCode\":\"{com.omniva.phoenix.price.list.does.not.exist}\",\"message\":\"Object validation Failed!;mainService - Price list does not exist\"}]}",
+    "transformers": [
+      "response-template"
+    ]
+  }
+}

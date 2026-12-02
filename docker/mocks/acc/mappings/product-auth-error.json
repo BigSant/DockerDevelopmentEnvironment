@@ -1,0 +1,21 @@
+{
+  "name": "acc: GetProduct, licence key or company refused",
+  "priority": 1,
+  "scenarioName": "acc",
+  "requiredScenarioState": "auth-error",
+  "request": {
+    "method": "POST",
+    "urlPath": "/GetProduct"
+  },
+  "response": {
+    "status": 401,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "jsonBody": {
+      "error": {
+        "message": "autotest: invalid license key"
+      }
+    }
+  }
+}

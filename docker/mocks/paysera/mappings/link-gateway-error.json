@@ -1,0 +1,23 @@
+{
+  "name": "paysera: payment link creation answers 500 (the order was created)",
+  "priority": 1,
+  "scenarioName": "paysera",
+  "requiredScenarioState": "link-error",
+  "request": {
+    "method": "POST",
+    "host": {
+      "equalTo": "api.paysera.com"
+    },
+    "urlPath": "/checkout-payment-link/integration/v1/payment-links"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "jsonBody": {
+      "error": "internal_server_error",
+      "error_description": "autotest: gateway error"
+    }
+  }
+}

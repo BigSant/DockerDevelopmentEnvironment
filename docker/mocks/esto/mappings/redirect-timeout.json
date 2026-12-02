@@ -1,0 +1,20 @@
+{
+  "name": "esto: purchase creation answers after the module's 30 s timeout",
+  "priority": 1,
+  "scenarioName": "esto",
+  "requiredScenarioState": "redirect-timeout",
+  "request": {
+    "method": "POST",
+    "urlPath": "/v2/purchase/redirect"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "fixedDelayMilliseconds": 35000,
+    "jsonBody": {
+      "purchase_url": "https://api.esto.ee/autotest/too-late"
+    }
+  }
+}

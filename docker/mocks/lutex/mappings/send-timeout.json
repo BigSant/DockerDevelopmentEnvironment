@@ -1,0 +1,20 @@
+{
+  "name": "lutex: the gateway answers after the module's 20 s timeout",
+  "priority": 1,
+  "scenarioName": "lutex",
+  "requiredScenarioState": "gateway-timeout",
+  "request": {
+    "method": "POST",
+    "urlPath": "/restapi/sms/1/text/single"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "fixedDelayMilliseconds": 25000,
+    "jsonBody": {
+      "messages": []
+    }
+  }
+}

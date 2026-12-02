@@ -1,0 +1,17 @@
+{
+  "name": "cookiebot: the cookie declaration does not load (cd.js 503): the privacy page shows none",
+  "priority": 1,
+  "scenarioName": "cookiebot",
+  "requiredScenarioState": "unavailable",
+  "request": {
+    "method": "GET",
+    "urlPath": "/autotest-cookiebot/cd.js"
+  },
+  "response": {
+    "status": 503,
+    "headers": {
+      "Content-Type": "text/html; charset=UTF-8"
+    },
+    "body": "<html><body>503 Service Unavailable</body></html>"
+  }
+}

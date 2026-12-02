@@ -1,0 +1,20 @@
+{
+  "name": "social-login: Google refuses the access token for the profile (401): no sign-in, logged",
+  "priority": 1,
+  "scenarioName": "social-login",
+  "requiredScenarioState": "profile-error",
+  "request": {
+    "method": "GET",
+    "urlPath": "/oauth2/v3/userinfo"
+  },
+  "response": {
+    "status": 401,
+    "headers": {
+      "Content-Type": "application/json; charset=UTF-8"
+    },
+    "jsonBody": {
+      "error": "invalid_request",
+      "error_description": "Invalid Credentials"
+    }
+  }
+}

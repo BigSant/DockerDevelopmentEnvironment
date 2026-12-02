@@ -1,0 +1,18 @@
+{
+  "name": "coingate: hosted invoice page, links back to the success / cancel URL",
+  "priority": 5,
+  "request": {
+    "method": "GET",
+    "urlPathPattern": "/invoice/autotest-[0-9]+"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "text/html; charset=utf-8"
+    },
+    "body": "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>CoinGate invoice (autotest mock)</title></head><body><main id=\"mock-coingate-invoice\" data-id=\"{{request.query.id}}\" data-order-id=\"{{request.query.order_id}}\" data-price-amount=\"{{request.query.price_amount}}\" data-price-currency=\"{{request.query.price_currency}}\" data-token=\"{{request.query.token}}\" data-callback-url=\"{{request.query.callback_url}}\"><h1>CoinGate invoice (autotest mock)</h1><p>The shop is told the invoice status only by the callback, which the test sends.</p><a id=\"mock-coingate-paid\" href=\"{{request.query.success_url}}\">Paid: back to the merchant</a> <a id=\"mock-coingate-expired\" href=\"{{request.query.cancel_url}}\">Expired: back to the merchant</a> <a id=\"mock-coingate-canceled\" href=\"{{request.query.cancel_url}}\">Canceled: back to the merchant</a></main></body></html>",
+    "transformers": [
+      "response-template"
+    ]
+  }
+}

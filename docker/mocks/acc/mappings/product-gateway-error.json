@@ -1,0 +1,21 @@
+{
+  "name": "acc: GetProduct, ACC server error",
+  "priority": 1,
+  "scenarioName": "acc",
+  "requiredScenarioState": "gateway-error",
+  "request": {
+    "method": "POST",
+    "urlPath": "/GetProduct"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "jsonBody": {
+      "error": {
+        "message": "autotest: internal server error"
+      }
+    }
+  }
+}

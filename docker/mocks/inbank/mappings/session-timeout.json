@@ -1,0 +1,21 @@
+{
+  "name": "inbank: the application answers after the module's 10 s cURL timeout",
+  "priority": 1,
+  "scenarioName": "inbank",
+  "requiredScenarioState": "session-timeout",
+  "request": {
+    "method": "POST",
+    "urlPath": "/partner/v2/shops/autotest-inbank-shop/pos_sessions"
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "fixedDelayMilliseconds": 11000,
+    "jsonBody": {
+      "uuid": "autotest-too-late",
+      "redirect_url": "https://demo-epos.inbank.lt/autotest/too-late"
+    }
+  }
+}

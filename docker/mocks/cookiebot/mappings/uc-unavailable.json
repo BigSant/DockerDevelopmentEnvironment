@@ -1,0 +1,17 @@
+{
+  "name": "cookiebot: Cookiebot is down (uc.js 503): no banner, no consent, the consent-gated scripts never start",
+  "priority": 1,
+  "scenarioName": "cookiebot",
+  "requiredScenarioState": "unavailable",
+  "request": {
+    "method": "GET",
+    "urlPath": "/uc.js"
+  },
+  "response": {
+    "status": 503,
+    "headers": {
+      "Content-Type": "text/html; charset=UTF-8"
+    },
+    "body": "<html><body>503 Service Unavailable</body></html>"
+  }
+}

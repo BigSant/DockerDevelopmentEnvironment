@@ -1,0 +1,29 @@
+{
+  "name": "social-login: Google profile of the fixed user autotest-google-login@example.com",
+  "priority": 5,
+  "request": {
+    "method": "GET",
+    "urlPath": "/oauth2/v3/userinfo",
+    "headers": {
+      "Authorization": {
+        "matches": "^Bearer autotest-google-token\\.autotest-google-fixed$"
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json; charset=UTF-8"
+    },
+    "jsonBody": {
+      "sub": "autotest-google-fixed",
+      "name": "Autotest Google",
+      "given_name": "Autotest",
+      "family_name": "Google",
+      "picture": "https://www.googleapis.com/autotest-social-login/avatar.svg",
+      "locale": "lt",
+      "email": "autotest-google-login@example.com",
+      "email_verified": true
+    }
+  }
+}

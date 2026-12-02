@@ -1,0 +1,23 @@
+{
+  "name": "omnisend: the contact, cart, order, product or category does not exist yet (PUT/PATCH/DELETE 404; the module then POSTs carts, products, categories)",
+  "priority": 1,
+  "scenarioName": "omnisend",
+  "requiredScenarioState": "not-found",
+  "request": {
+    "method": "ANY",
+    "host": {
+      "equalTo": "api.omnisend.com"
+    },
+    "urlPathPattern": "/v3/(contacts|carts|orders|products|categories)/[^/]+"
+  },
+  "response": {
+    "status": 404,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "jsonBody": {
+      "error": "Not found",
+      "statusCode": 404
+    }
+  }
+}

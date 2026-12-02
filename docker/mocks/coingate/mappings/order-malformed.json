@@ -1,0 +1,22 @@
+{
+  "name": "coingate: order read answers 200 with a body that is not JSON",
+  "priority": 1,
+  "scenarioName": "coingate",
+  "requiredScenarioState": "malformed",
+  "request": {
+    "method": "GET",
+    "urlPathPattern": "/v2/orders/[0-9]{11,18}",
+    "headers": {
+      "Authorization": {
+        "equalTo": "Bearer autotest-coingate-token"
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "text/html"
+    },
+    "body": "<html><body>Bad gateway</body></html>"
+  }
+}

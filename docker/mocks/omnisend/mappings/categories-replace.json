@@ -1,0 +1,37 @@
+{
+  "name": "omnisend: category replaced (BO category add/update)",
+  "priority": 5,
+  "request": {
+    "method": "PUT",
+    "host": {
+      "equalTo": "api.omnisend.com"
+    },
+    "urlPathPattern": "/v3/categories/[^/]+",
+    "headers": {
+      "X-API-KEY": {
+        "equalTo": "autotest-omnisend"
+      },
+      "Content-Type": {
+        "contains": "application/json"
+      }
+    },
+    "bodyPatterns": [
+      {
+        "matchesJsonPath": "$.categoryID"
+      },
+      {
+        "matchesJsonPath": "$.title"
+      }
+    ]
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "body": "{\"categoryID\":\"{{request.pathSegments.[2]}}\"}",
+    "transformers": [
+      "response-template"
+    ]
+  }
+}

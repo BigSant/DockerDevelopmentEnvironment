@@ -1,0 +1,52 @@
+{
+  "name": "coingate: order created (status new), invoice link with the callback data",
+  "priority": 5,
+  "request": {
+    "method": "POST",
+    "urlPath": "/v2/orders",
+    "headers": {
+      "Authorization": {
+        "equalTo": "Bearer autotest-coingate-token"
+      },
+      "Content-Type": {
+        "contains": "application/x-www-form-urlencoded"
+      }
+    },
+    "formParameters": {
+      "order_id": {
+        "matches": "[0-9]{1,10}"
+      },
+      "price_amount": {
+        "matches": "(?!0+(\\.0+)?$)[0-9]{1,6}(\\.[0-9]{1,2})?"
+      },
+      "price_currency": {
+        "matches": "[A-Z]{3}"
+      },
+      "callback_url": {
+        "matches": "https?://[^ ]*coingate[^ ]*callback[^ ]*"
+      },
+      "cancel_url": {
+        "matches": "https?://[^ ]*coingate[^ ]*cancel[^ ]*"
+      },
+      "success_url": {
+        "matches": "https?://[^ ]+"
+      },
+      "token": {
+        "matches": "[0-9a-f]{64}"
+      },
+      "title": {
+        "matches": ".+"
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "body": "{{formData request.body 'form' urlDecode=true}}{{#assign 'id'}}{{numberFormat (math form.price_amount '*' 100) '0' 'en_US'}}{{rjust form.order_id size=10 pad='0'}}{{/assign}}{\"id\":{{id}},\"status\":\"new\",\"title\":\"autotest order\",\"price_currency\":\"{{form.price_currency}}\",\"price_amount\":\"{{form.price_amount}}\",\"receive_currency\":\"EUR\",\"receive_amount\":\"\",\"order_id\":\"{{form.order_id}}\",\"created_at\":\"2026-01-01T00:00:00+00:00\",\"token\":\"{{form.token}}\",\"payment_url\":\"https://pay-sandbox.coingate.com/invoice/autotest-{{id}}?order_id={{form.order_id}}&id={{id}}&price_amount={{urlEncode form.price_amount}}&price_currency={{form.price_currency}}&token={{form.token}}&callback_url={{urlEncode form.callback_url}}&success_url={{urlEncode form.success_url}}&cancel_url={{urlEncode form.cancel_url}}\"}",
+    "transformers": [
+      "response-template"
+    ]
+  }
+}

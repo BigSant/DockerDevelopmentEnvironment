@@ -1,0 +1,26 @@
+{
+  "name": "unisend: checkout parcel refused - no parcel locker (shown as 'Select parcel locker')",
+  "priority": 1,
+  "scenarioName": "unisend",
+  "requiredScenarioState": "parcel-invalid",
+  "request": {
+    "method": "POST",
+    "host": {
+      "equalTo": "api-manosiuntostst.post.lt"
+    },
+    "urlPath": "/api/v2/parcel/validate"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "jsonBody": [
+      {
+        "field": "receiver.address.terminalId",
+        "error": "required",
+        "error_description": "Terminal is required"
+      }
+    ]
+  }
+}

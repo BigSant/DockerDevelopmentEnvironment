@@ -1,0 +1,19 @@
+{
+  "name": "acc: GetProduct, ACC does not know the product",
+  "priority": 1,
+  "scenarioName": "acc",
+  "requiredScenarioState": "not-found",
+  "request": {
+    "method": "POST",
+    "urlPath": "/GetProduct"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "jsonBody": {
+      "Product": null
+    }
+  }
+}

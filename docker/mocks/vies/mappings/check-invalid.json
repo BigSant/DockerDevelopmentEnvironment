@@ -1,0 +1,20 @@
+{
+  "name": "vies: every number is not registered (valid: false)",
+  "priority": 1,
+  "scenarioName": "vies",
+  "requiredScenarioState": "invalid",
+  "request": {
+    "method": "POST",
+    "urlPath": "/taxation_customs/vies/rest-api/check-vat-number"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "body": "{\"countryCode\":\"{{jsonPath request.body '$.countryCode'}}\",\"vatNumber\":\"{{jsonPath request.body '$.vatNumber'}}\",\"requestDate\":\"{{now format='yyyy-MM-dd'}}T00:00:00.000Z\",\"valid\":false,\"requestIdentifier\":\"\",\"name\":\"---\",\"address\":\"---\",\"traderName\":\"---\",\"traderStreet\":\"---\",\"traderPostalCode\":\"---\",\"traderCity\":\"---\",\"traderCompanyType\":\"---\",\"traderNameMatch\":\"NOT_PROCESSED\",\"traderStreetMatch\":\"NOT_PROCESSED\",\"traderPostalCodeMatch\":\"NOT_PROCESSED\",\"traderCityMatch\":\"NOT_PROCESSED\",\"traderCompanyTypeMatch\":\"NOT_PROCESSED\"}",
+    "transformers": [
+      "response-template"
+    ]
+  }
+}

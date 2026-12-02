@@ -1,0 +1,25 @@
+{
+  "name": "unisend: parcel locker list fails (503)",
+  "priority": 1,
+  "scenarioName": "unisend",
+  "requiredScenarioState": "terminals-error",
+  "request": {
+    "method": "GET",
+    "host": {
+      "equalTo": "api-manosiuntostst.post.lt"
+    },
+    "urlPath": "/api/v2/terminal"
+  },
+  "response": {
+    "status": 503,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "jsonBody": [
+      {
+        "error": "service_unavailable",
+        "error_description": "Service temporarily unavailable"
+      }
+    ]
+  }
+}

@@ -1,0 +1,46 @@
+{
+  "name": "omnisend: product replaced (BO product save at the end of the request, module cron)",
+  "priority": 5,
+  "request": {
+    "method": "PUT",
+    "host": {
+      "equalTo": "api.omnisend.com"
+    },
+    "urlPathPattern": "/v3/products/[^/]+",
+    "headers": {
+      "X-API-KEY": {
+        "equalTo": "autotest-omnisend"
+      },
+      "Content-Type": {
+        "contains": "application/json"
+      }
+    },
+    "bodyPatterns": [
+      {
+        "matchesJsonPath": "$.productID"
+      },
+      {
+        "matchesJsonPath": "$.title"
+      },
+      {
+        "matchesJsonPath": "$.currency"
+      },
+      {
+        "matchesJsonPath": "$.productUrl"
+      },
+      {
+        "matchesJsonPath": "$.variants"
+      }
+    ]
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "body": "{\"productID\":\"{{request.pathSegments.[2]}}\"}",
+    "transformers": [
+      "response-template"
+    ]
+  }
+}

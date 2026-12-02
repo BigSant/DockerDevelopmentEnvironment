@@ -1,0 +1,25 @@
+{
+  "name": "unisend: every call fails (500)",
+  "priority": 1,
+  "scenarioName": "unisend",
+  "requiredScenarioState": "gateway-error",
+  "request": {
+    "method": "ANY",
+    "host": {
+      "equalTo": "api-manosiuntostst.post.lt"
+    },
+    "urlPathPattern": "/(api/v2|oauth)/.*"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "jsonBody": [
+      {
+        "error": "internal_error",
+        "error_description": "autotest gateway error"
+      }
+    ]
+  }
+}

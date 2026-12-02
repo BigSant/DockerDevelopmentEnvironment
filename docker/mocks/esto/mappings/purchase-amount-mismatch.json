@@ -1,0 +1,20 @@
+{
+  "name": "esto: purchase read back APPROVED, but for 0.01 EUR",
+  "priority": 1,
+  "scenarioName": "esto",
+  "requiredScenarioState": "purchase-amount-mismatch",
+  "request": {
+    "method": "GET",
+    "urlPathPattern": "/v2/purchase/(?!payment-methods$|redirect$)[A-Za-z0-9_-]+"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "body": "{\"data\":\"{\\\"id\\\":\\\"{{{request.pathSegments.[2]}}}\\\",\\\"status\\\":\\\"APPROVED\\\",\\\"merchant_reference\\\":\\\"{{regexExtract request.pathSegments.[2] 'esto-[0-9]+-[0-9]+'}}\\\",\\\"amount\\\":0.01}\",\"mac\":\"AUTOTEST-NOT-CHECKED-BY-THE-SHOP\"}",
+    "transformers": [
+      "response-template"
+    ]
+  }
+}

@@ -1,0 +1,33 @@
+{
+  "name": "recaptcha: siteverify success for another action than the form's",
+  "priority": 2,
+  "scenarioName": "recaptcha",
+  "requiredScenarioState": "action-mismatch",
+  "request": {
+    "method": "POST",
+    "urlPath": "/recaptcha/api/siteverify",
+    "headers": {
+      "Content-Type": {
+        "contains": "application/x-www-form-urlencoded"
+      }
+    },
+    "formParameters": {
+      "secret": {
+        "equalTo": "autotest-recaptcha-secret"
+      },
+      "response": {
+        "matches": "autotest-.+"
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json; charset=utf-8"
+    },
+    "body": "{{formData request.body 'form' urlDecode=true}}{\"success\":true,\"challenge_ts\":\"{{now}}\",\"hostname\":\"autotest-recaptcha.invalid\",\"score\":0.9,\"action\":\"autotest_other_action\"}",
+    "transformers": [
+      "response-template"
+    ]
+  }
+}

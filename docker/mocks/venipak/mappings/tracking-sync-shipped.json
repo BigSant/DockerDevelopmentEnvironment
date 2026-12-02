@@ -1,0 +1,32 @@
+{
+  "name": "venipak: prcarriersintegration tracking - on route only",
+  "priority": 1,
+  "scenarioName": "venipak",
+  "requiredScenarioState": "tracking-sync-shipped",
+  "request": {
+    "method": "GET",
+    "host": {
+      "equalTo": "tracking.venipak.com"
+    },
+    "urlPath": "/api/v1/events",
+    "basicAuthCredentials": {
+      "username": "autotest-venipak",
+      "password": "autotest-venipak-secret"
+    },
+    "queryParameters": {
+      "pack_no": {
+        "matches": ".+"
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "body": "[{\"shipment_id\":990001,\"pack_no\":\"{{request.query.pack_no}}\",\"event\":\"On route\",\"pack_status\":1,\"pack_status_text\":\"On route to terminal\",\"location\":\"Vilnius\",\"date\":\"{{now timezone='Europe/Vilnius' format='yyyy-MM-dd HH:mm:ss'}}\",\"date_iso\":\"{{now timezone='Europe/Vilnius' format=\"yyyy-MM-dd'T'HH:mm:ssXXX\"}}\"}]",
+    "transformers": [
+      "response-template"
+    ]
+  }
+}
