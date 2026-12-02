@@ -40,8 +40,8 @@ Setup repozitorijoje yra dvi komandos be `make`:
 | --- | --- |
 | `make composer [dir=…] [cmd="install"]` | Composer PHP konteineryje. `dir` – kelias nuo `public/`. Be `cmd` parodo versiją. |
 | `make npm [dir=themes/example/_dev] [cmd="run build"]` | npm PHP konteineryje. |
-| `make app-prepare` | `make setup` aplikacijos žingsnis: `PS_RELEASE_PATHS`, `config/composer`, tada `config/deploy/build.sh` (nebent `APP_BUILD=off`). |
-| `make app-build [ENV=test]` | Paleidžia `config/deploy/build.sh` (JS/CSS, su podėliu) `app/public` arba `ENV=test` kopijoje, nepaisant `APP_BUILD`. Žr. [asset'ų build'as](13-php-ir-build-irankiai.md#assetų-buildas-local-ir-test-aplinkose). |
+| `make app-prepare` | `make setup` aplikacijos žingsnis: `PS_RELEASE_PATHS`, `config/composer`, tada build scriptai `config/deploy/build/` (nebent `APP_BUILD=off`). |
+| `make app-build [ENV=test]` | Paleidžia build scriptus `config/deploy/build/` (JS/CSS, su podėliu) `app/public` arba `ENV=test` kopijoje, nepaisant `APP_BUILD`. Žr. [asset'ų build'as](13-php-ir-build-irankiai.md#assetų-buildas-local-ir-test-aplinkose). |
 | `make cache-clear` | Išvalo aplikacijos cache ir perkrauna PHP (OPcache/APCu). Ne PS projektams reikia `CACHE_CLEAR_COMMAND`. |
 
 ## Duomenų bazė
@@ -55,7 +55,7 @@ Setup repozitorijoje yra dvi komandos be `make`:
 | `make db-dataset [set=dev]` | Sukuria anonimizuotą bazinį rinkinį iš vietinės LIVE kopijos (tik local). |
 | `make migration-draft [name=trumpas-vardas]` | Eksportuoja schemą ir sugeneruoja migracijos juodraštį nuo paskutinio commit'o, be commit'o. |
 | `make db-migrate [dry=1]` | Pritaiko laukiančias apsaugotas migracijas (`dry=1` – tik parodo SQL). |
-| `make db-rollback [steps=N\|to=MIGRACIJA] [dry=1]` | Paleidžia paskutinių pritaikytų migracijų `-- Rollback:` dalį, nuo naujausios. Žr. [rollback](07-duomenu-baze.md#rollback). |
+| `make db-rollback [steps=N\|to=MIGRACIJA\|deployed=COMMIT] [dry=1]` | Paleidžia paskutinių pritaikytų migracijų `-- Rollback:` dalį, nuo naujausios (`deployed=` – tų, kurias pritaikė deploy'ai po to commit'o deploy'aus). Žr. [rollback](07-duomenu-baze.md#rollback). |
 | `make schema-export` | Eksportuoja lentelių apibrėžtis į `database/schema/` (su papildomomis schemomis – kiekvieną schemą į savo katalogą). |
 | `make schema-check` | Palygina DB su Git indeksu. |
 | `make schema-hook-install` | Įdiegia commit hook'ą, kuris eksportuoja schemą ir stabdo commit'ą pasikeitus. |
@@ -74,7 +74,7 @@ Setup repozitorijoje yra dvi komandos be `make`:
 
 | Komanda | Ką daro |
 | --- | --- |
-| `make test-prepare [set=dev\|dump=FAILAS]` | Atnaujina `ENV=test` kodo kopiją (ir surenka joje `config/deploy/build.sh`), užkelia rinkinį (arba importuoja dump'ą) į testinę DB ir paleidžia `ENV=test`. |
+| `make test-prepare [set=dev\|dump=FAILAS]` | Atnaujina `ENV=test` kodo kopiją (ir surenka joje build scriptais `config/deploy/build/`), užkelia rinkinį (arba importuoja dump'ą) į testinę DB ir paleidžia `ENV=test`. |
 | `make test-sync` | Atnaujina tik testinę kodo kopiją. |
 | `make test-init [refresh=1]` | Paruošia (arba su `refresh=1` atnaujina) testinę kodo kopiją ir `env/test.env`. Paprastai užtenka `test-prepare`. |
 | `make phpunit [module=VARDAS] [filter=ŠABLONAS] [sync=0]` | PHPUnit tik `ENV=test`. |
@@ -91,8 +91,8 @@ Setup repozitorijoje yra dvi komandos be `make`:
 | --- | --- |
 | `make release ENV=stage\|prod [allow_dirty=1]` | Sukuria image'us iš commit'into setup, užrašo image lock failą. |
 | `make deploy-images ENV=stage\|prod [transfer=0]` | Nusiunčia image'us į `DEPLOY_CONTEXT` ir paleidžia ten. |
-| `make deploy ENV=stage\|prod ref=TAG [backup=1]` | Kodo release'as, DB kopija (tik su `backup=1`), rsync, projekto hook'as, PS modulių upgrade'ai, migracijos, cache. |
-| `make deploy ENV=stage\|prod rollback=1` | Iš naujo išsiunčia ankstesnį sėkmingai įdiegtą release'ą. |
+| `make deploy ENV=stage\|prod ref=TAG [backup=1] [cache=…] [media=auto\|yes\|no] [scripts="a b"]` | Kodo release'as (build scriptai), DB kopija (tik su `backup=1`), rsync, `after-rsync` scriptai, PS modulių upgrade'ai, migracijos, cache, CSS/JS versijos, `after-deploy` ir paprašyti scriptai. |
+| `make deploy ENV=stage\|prod rollback=1 [to=COMMIT]` | Iš naujo išsiunčia ankstesnį (ar nurodytą) sėkmingai įdiegtą release'ą. |
 | `make cron-reload ENV=stage\|prod` | Veikiantis cron konteineris perskaito `config/cron/` be restart'o: crontab'as sugeneruojamas iš naujo, patikrinamas `supercronic -test`, supercronic gauna `SIGUSR2`. Vykdomos užduotys nenutraukiamos; netinkamas crontab'as nepritaikomas. |
 | `make tool-access ENV=stage\|prod` | setup-server laikomus įrankių vartotojus ir adresus (`tool-access/<env>/` šalia `target.env`) nukopijuoja į taikinį ir perkrauna nginx-proxy: galioja iš karto. Žr. [Prieiga iš setup-server](05-servisai.md#slaptažodžiai-įrankiams-htpasswd). |
 | `make files-backup ENV=stage\|prod [file=…]` | `BACKUP_FILE_PATHS` keliai iš taikinio į `.generated/backups/files-<env>-…Z.tar.gz` ([failų kopijos](09-aplinkos.md#failų-kopijos-backup_file_paths)). |
@@ -101,7 +101,8 @@ Setup repozitorijoje yra dvi komandos be `make`:
 | `make translations-migrate [ENV=stage\|prod] [dry=1]` | Pritaiko dar nepritaikytas vertimų migracijas (deploy'us tai daro pats); `dry=1` – tik parodo. |
 | `make translations-base` | Iš naujo paima vietinių vertimų atskaitos tašką (`.generated/translations/base.json`). |
 | `make module-pull ENV=stage\|prod name=MODULIS` | Nukopijuoja tik serveryje esantį modulį į vietinį parduotuvės kodą (tik `PROFILE=prestashop`). |
-| `make pipeline-deploy [ENV=stage\|prod]` | Bitbucket arba GitHub Actions deploy žingsnis build root'e: patikros, checkout'as, `env/<env>.env`, `release`/`deploy-images`/`deploy`/`cron-reload` pagal `REF`, `IMAGES`, `CRON`, `ROLLBACK`, `BACKUP`. Žr. [Bitbucket Pipelines](09-aplinkos.md#bitbucket-pipelines), [GitHub Actions](09-aplinkos.md#github-actions). |
+| `make pipeline-deploy [ENV=stage\|prod]` | Bitbucket arba GitHub Actions deploy žingsnis build root'e: patikros, checkout'as, `env/<env>.env`, `release`/`deploy-images`/`deploy`/`cron-reload` pagal `REF`, `IMAGES`, `CRON`, `CACHE`, `MEDIA_VERSION`, `BACKUP`, `SCRIPTS`. Žr. [Bitbucket Pipelines](09-aplinkos.md#bitbucket-pipelines), [GitHub Actions](09-aplinkos.md#github-actions). |
+| `make pipeline-rollback [ENV=stage\|prod]` | Rollback žingsnis build root'e: DB kopija, vėlesnių deploy'ų migracijų atšaukimas, `REF` (tuščias – deploy'us prieš paskutinį) kodas iš naujo. Žr. [Rollback](09-aplinkos.md#rollback). |
 | `make deploy-variables [ENV=stage\|prod] [names=1] [from=FAILAS [replace=1]] [token=KELIAS]` | Palygina Bitbucket Deployment variables arba GitHub aplinkos secrets ir variables (`CI_PROVIDER`) su setup sąrašu, su `from` sukuria trūkstamus. Žr. [Deployment variables](09-aplinkos.md#deployment-variables), [GitHub'e](09-aplinkos.md#make-deploy-variables-githube). |
 
 ## Make argumentai
@@ -175,7 +176,10 @@ Pirmiau visada sugeneruok šviežią modelį su `make config`. Testinei aplinkai
 | `ENV=prod runs on … from the release model; use make deploy-images` | Su `DEPLOY_CONTEXT` konteinerius paleidžia `make deploy-images`. |
 | `Cannot pull … for the release` / `Release images are not on this machine` | Išorinio image'o (pvz. `getmeili/meilisearch`) nepavyko parsisiųsti arba image'as nesukurtas; release'as nerašo lock'o, kurio `docker save` neperduotų. |
 | `The <projektas>-<env> containers on … run from …, outside DEPLOY_PATH …` | Serveryje to vardo konteineriai veikia iš kito katalogo: kitas aplinkos repo su tuo pačiu `PROJECT_NAME` (duok šiam savo `PROJECT_NAME`) arba projektas perkeltas (pirmiau `docker --context … compose -p … down`). Nieko nepakeista. |
-| `config/deploy/after-rsync.sh failed (exit N); the deploy stopped` | Projekto hook'as nepavyko: naujas kodas taikinyje (istorijoje pažymėtas kaip nepavykęs), bet migracijos ir cache valymas nevykdyti. Pataisyk ir deploy'ink iš naujo arba `rollback=1`. |
+| `config/deploy/after-rsync.sh failed (exit N); the deploy stopped` / `after-rsync/common/010-x.sh failed (exit N)` | Projekto deploy scriptas nepavyko: naujas kodas taikinyje (istorijoje pažymėtas kaip nepavykęs su scripto vardu), bet tolesni žingsniai nevykdyti. Pataisyk ir deploy'ink iš naujo arba `rollback=1`. |
+| `config/deploy/after-deploy/x: a after-deploy script group is common or an environment` / `deploy scripts are files named NNN-name.sh` | Deploy scriptų katalogas netvarkingas: grupė turi būti `common` arba aplinka, failas – `NNN-vardas.sh`. Nieko nepakeista. |
+| `No deploy script X in config/deploy/scripts/` | `scripts=` / `SCRIPTS` vardo nėra deploy'inamame commit'e. Nieko nepakeista. |
+| `No completed deploy of X to roll back to; recent ones: …` / `is the code live now` | `to=` / rollback pipeline'o `REF` turi būti sėkmingai deploy'intas ir ne dabar veikiantis commit'as. |
 | `DEPLOY_PROTECTED_PATHS entry is not a plain path inside the code tree` | Saugomas kelias turi būti santykinis kodo medžio kelias be `..`, pvz. `var/data/`. |
 | `BACKUP_FILE_PATHS entry is not a plain path inside the code tree` | Tas pats `BACKUP_FILE_PATHS` keliui, pvz. `modules/*/translations/`. |
 | `BACKUP_FILE_PATHS is empty: nothing to back up` | `make files-backup` reikia `BACKUP_FILE_PATHS` (`env/common.env`). |

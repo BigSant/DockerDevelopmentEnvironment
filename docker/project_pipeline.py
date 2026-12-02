@@ -17,8 +17,9 @@ which only identifies the commit (BITBUCKET_COMMIT, GITHUB_SHA). Two layouts:
       commit; ROLLBACK=yes checks out the commit setup's rollback returns to. When the build root is
       also DEPLOY_PATH the running containers mount its config, so it must always match the code.
   separate code repository (beta): app/public is the shop's own repository. The environment
-      checkout follows the pipeline commit; REF (SHOP_REF) names the code commit to deploy and is
-      required unless ROLLBACK=yes.
+      checkout follows the pipeline commit; REF (SHOP_REF) names the code commit to deploy; empty, the tip of the
+      shop's deploy branch (DEPLOY_BRANCH in env/common.env or env/<env>.env.example, else the branch origin/HEAD
+      names), logged with its commit.
 
 Before anything changes: the required Deployment variables (setup's and DEPLOY_REQUIRED_VARIABLES)
 must be set. Then env/<env>.env is written from the deployed commit's env/<env>.env.example plus the
@@ -33,7 +34,16 @@ one touch what the images or the containers are made of; a rollback stays code-o
 when those commits touch config/cron/) runs make cron-reload after the deploy, because the running cron
 container reads its crontab only at start and nothing above recreates it for a changed mounted file.
 CACHE (default auto) goes to make deploy, which clears the application cache when the deploy changes what it
-holds (cache_needed); yes always, no never.
+holds (cache_needed); yes always, no never. MEDIA_VERSION (default auto) too: PrestaShop's theme asset cache and CSS/JS
+versions, raised when the deployed commits change DEPLOY_MEDIA_PATHS (media_needed). SCRIPTS names deploy scripts of
+config/deploy/scripts/ (space-separated) that make deploy runs last; an unknown one is refused before anything changes.
+
+make pipeline-rollback (kind rollback: the custom rollback-stage / rollback-production pipelines) returns to an earlier
+completed deploy: REF names its code commit (empty: the deploy before the last, as ROLLBACK=yes), IMAGES as above
+(auto: no). Before the checkout changes anything: make db-backup, then make db-rollback deployed=<commit> undoes the
+setup migrations the later deploys applied (refused before any change when one has no usable rollback part), then make
+deploy rollback=1 to=<commit> cache=yes media=yes. Translation migrations stay (they have no way back). A files target
+has no database there: no backup, no migrations. ROLLBACK=yes of pipeline-deploy still works as before.
 A files target (target.env DEPLOY_MODE=files: the code goes to a server without Docker) keeps all of this but what
 needs containers or a database there: IMAGES only builds the release images here (make release, which the release
 build runs in; no make deploy-images), BACKUP=yes and CRON are skipped with a note.
@@ -80,6 +90,7 @@ from project_env_files import (TARGET_KEYS, deployment_variables, file_settings,
                                needed_setup_version, project_root, read_dotenv, target_file, target_settings)
 from project_environments import DEPLOYMENT_ENVIRONMENTS, NAME, RESERVED, is_server, server_environments
 from project_target import NO_DATABASE, files_only
+import project_scripts
 
 SETUP_ROOT = Path(__file__).resolve().parent.parent
 # GitHub Actions: the job's secrets and configuration variables, as toJSON(secrets) / toJSON(vars).
@@ -89,10 +100,11 @@ RESERVED_PREFIXES = ('GITHUB_', 'RUNNER_', 'ACTIONS_')
 ENVIRONMENT_NAME = re.compile(r'[A-Za-z_][A-Za-z0-9_]*')
 # One ref variable; the per-layout names of the former project scripts keep working.
 REF_VARIABLES = ('REF', 'APP_REF', 'SHOP_REF')
-SWITCHES = (('IMAGES', 'no'), ('CRON', 'auto'), ('CACHE', 'auto'), ('ROLLBACK', 'no'), ('BACKUP', 'no'), ('HEALTH', 'auto'))
+SWITCHES = (('IMAGES', 'no'), ('CRON', 'auto'), ('CACHE', 'auto'), ('MEDIA_VERSION', 'auto'), ('ROLLBACK', 'no'),
+            ('BACKUP', 'no'), ('HEALTH', 'auto'))
 # Switches that take auto: the step decides IMAGES and CRON from the commits it deploys, make deploy decides CACHE,
 # and HEALTH runs make deploy-health when the deployed commit configures a check.
-AUTO_SWITCHES = ('IMAGES', 'CRON', 'CACHE', 'HEALTH')
+AUTO_SWITCHES = ('IMAGES', 'CRON', 'CACHE', 'MEDIA_VERSION', 'HEALTH')
 ATTEMPT_VARIABLE, EXPECTED_VARIABLE = 'DEPLOY_ATTEMPT', 'DEPLOY_EXPECTED_LIVE'
 RUN_MARKER = 'pipeline-run.json'
 # setup-server's deploy target files at a monorepo build root, which the repository must not track.
@@ -407,8 +419,9 @@ def environment_of(environment, name, provider=BITBUCKET):
                   f'(this one is {name}), or pass ENV=stage|prod|<extra> for a deployment environment with another name')
 
 
-def pipeline_deploy(directory, environment='local', root=None, environ=None, out=None, err=None):
-    """The deploy step; returns the exit status (64: refused before any change)."""
+def pipeline_deploy(directory, environment='local', root=None, environ=None, out=None, err=None, kind='deploy'):
+    """The deploy step (kind rollback: make pipeline-rollback); returns the exit status (64: refused before any
+    change)."""
     environ = dict(os.environ if environ is None else environ)
     out, err = out or sys.stdout, err or sys.stderr
     directory = Path(directory).resolve()
@@ -431,10 +444,10 @@ def pipeline_deploy(directory, environment='local', root=None, environ=None, out
     # One run at a time per environment, with or without an attempt: its checks, its acceptance and its changes.
     with environment_lock(directory, environment, environ) as lock:
         environ[LOCK_VARIABLE] = str(lock.path)
-        return checked_step(directory, root, environment, environ, provider, deployment, out, err, lock.fd)
+        return checked_step(directory, root, environment, environ, provider, deployment, out, err, lock.fd, kind)
 
 
-def checked_step(directory, root, environment, environ, provider, deployment, out, err, lock_fd=None):
+def checked_step(directory, root, environment, environ, provider, deployment, out, err, lock_fd=None, kind='deploy'):
     record = Attempt(directory, environment, environ.get(ATTEMPT_VARIABLE))
     # new: an attempt not seen yet; follow: ROLLBACK=yes after its own failed deploy; resume: its run restarted on a
     # newer setup (SetupTooOld); known: any other repeat, refused.
@@ -465,7 +478,13 @@ def checked_step(directory, root, environment, environ, provider, deployment, ou
             allowed = ('yes', 'no', 'auto') if name in AUTO_SWITCHES else ('yes', 'no')
             if switches[name] not in allowed:
                 raise Refusal(f"{name} must be {', '.join(allowed[:-1])} or {allowed[-1]}, not {switches[name]!r}")
+        if kind == 'rollback':
+            switches.update(ROLLBACK='yes', CACHE='yes', MEDIA_VERSION='yes', BACKUP='no')
         rollback = switches['ROLLBACK'] == 'yes'
+        switches['SCRIPTS'] = '' if rollback else ' '.join(project_scripts.parse_names(environ.get('SCRIPTS')))
+        bad = [name for name in switches['SCRIPTS'].split() if not project_scripts.NAME.fullmatch(name.removesuffix('.sh'))]
+        if bad:
+            raise Refusal(f"SCRIPTS names deploy scripts of config/deploy/scripts/ (letters, digits, . _ -): {' '.join(bad)}")
         if mode == 'follow' and not rollback:
             mode = 'known'
         if mode == 'known':
@@ -476,9 +495,6 @@ def checked_step(directory, root, environment, environ, provider, deployment, ou
         ref = next(iter(given.values()), '')
         step = Step(directory, root, environment, environ, out, err)
         step.lock_fd = lock_fd
-        if step.separate and not rollback and not ref:
-            raise Refusal('Name the code tag or commit to deploy with REF (SHOP_REF): app/public is its own '
-                          'repository, and the pipeline commit belongs to this environment repository')
         if not step.separate and not rollback and not (ref or environ.get(provider.commit)):
             raise Refusal(f'Neither REF nor {provider.commit} names the commit to deploy')
         if step.separate and not environ.get(provider.commit):
@@ -494,7 +510,7 @@ def checked_step(directory, root, environment, environ, provider, deployment, ou
     if mode == 'new':
         record.create(expected_live=environ.get(EXPECTED_VARIABLE) or None, ref=ref or None, rollback=rollback)
         record.event('accepted', 'ok', rollback=rollback, run_id=environ.get('GITHUB_RUN_ID') or None)
-    return run_step(step, environ, provider, deployment, ref, switches, record, mode == 'follow')
+    return run_step(step, environ, provider, deployment, ref, switches, record, mode == 'follow', kind)
 
 
 def attempt_mode(directory, environment, record, environ):
@@ -643,7 +659,69 @@ def auto_rollback(step, record, switches):
     return to
 
 
-def run_step(step, environ, provider, deployment, ref, switches, record=None, follow=False):
+def branch_tip(step):
+    """REF empty with a separate shop repository: (the commit at the tip of its deploy branch, the branch).
+    DEPLOY_BRANCH of env/common.env or env/<env>.env.example, else the branch the shop's origin/HEAD names."""
+    values = {}
+    for name in ('env/common.env', f'env/{step.environment}.env.example'):
+        path = step.directory / name
+        if path.is_file():
+            values.update(read_dotenv(path))
+    branch = (values.get('DEPLOY_BRANCH') or '').strip()
+    if not branch:
+        result = subprocess.run(['git', '-C', str(step.code), 'symbolic-ref', '--quiet', '--short',
+                                 'refs/remotes/origin/HEAD'], env=step.child, capture_output=True, text=True)
+        branch = result.stdout.strip().removeprefix('origin/') if result.returncode == 0 else ''
+    if not branch:
+        raise Refusal('REF is empty and the shop repository app/public has no origin/HEAD: set DEPLOY_BRANCH in '
+                      'env/common.env, or name the tag or commit to deploy with REF')
+    try:
+        commit = step.resolve(f'origin/{branch}', directory=step.code)
+    except Refusal:
+        raise Refusal(f'REF is empty and the shop repository has no branch origin/{branch} (DEPLOY_BRANCH); name the '
+                      'tag or commit with REF') from None
+    print(f'==> REF is empty: the tip of {branch} in the shop repository, {commit[:12]}', file=step.out, flush=True)
+    return commit, branch
+
+
+def rollback_code(step, ref):
+    """make pipeline-rollback: the code commit REF names (a completed deploy of this environment), else the commit
+    the plain rollback returns to."""
+    if not ref:
+        return history_commit(step.history, 'rollback')
+    from project_deploy import deployed_entry
+    commit = step.resolve(ref, directory=step.code if step.separate else None)
+    try:
+        return deployed_entry(read_history(step.directory, step.environment), commit)['commit']
+    except ValueError as error:
+        raise Refusal(str(error)) from None
+
+
+def rollback_database(step, record, code):
+    """make pipeline-rollback, before the checkout: a backup of the target database, then the setup migrations the
+    deploys after code's applied undone (db-rollback checks every one before it changes anything). A files target
+    has no database setup manages there."""
+    from project_deploy import migrations_after
+    try:
+        files = files_only(file_settings(step.directory, step.environment)[0])
+    except ValueError:
+        files = False
+    if files:
+        step.say(f'Note: ENV={step.environment} is a files deploy target: {NO_DATABASE}, no backup and no migrations to '
+                 'undo.')
+        return
+    names = migrations_after(read_history(step.directory, step.environment), code)
+    step.make('db-backup')
+    record.event('backup', 'ok')
+    if names:
+        step.make('db-rollback', f'deployed={code}')
+        record.event('migrations', 'ok', rolled_back=names)
+    else:
+        print(f'==> No setup migrations to undo: the deploys after {code[:12]} applied none', file=step.out, flush=True)
+    step.say('Note: translation migrations are not undone (they have no way back); the back office keeps their texts.')
+
+
+def run_step(step, environ, provider, deployment, ref, switches, record=None, follow=False, kind='deploy'):
     record = record if record is not None else Attempt(step.directory, step.environment, None)
     attempt = [f'attempt={record.id}'] if record else []
     rollback = switches['ROLLBACK'] == 'yes'
@@ -662,13 +740,21 @@ def run_step(step, environ, provider, deployment, ref, switches, record=None, fo
         step.git('fetch', '--quiet', '--tags', 'origin')
         if step.separate:
             step.git('fetch', '--quiet', '--tags', 'origin', directory=step.code)
-        if rollback and not history_commit(step.history, 'rollback'):
+        if rollback and not (kind == 'rollback' and ref) and not history_commit(step.history, 'rollback'):
             raise Refusal(f'No earlier completed deploy in {step.history.relative_to(step.directory)} to roll back to')
         if step.separate:
             target = step.resolve(environ[provider.commit])
-            code = history_commit(step.history, 'rollback') if rollback else step.resolve(ref, directory=step.code)
+            if kind == 'rollback':
+                code = rollback_code(step, ref)
+            elif rollback:
+                code = history_commit(step.history, 'rollback')
+            elif ref:
+                code = step.resolve(ref, directory=step.code)
+            else:
+                code, _ = branch_tip(step)
+                ref = code
         elif rollback:
-            target = code = history_commit(step.history, 'rollback')
+            target = code = rollback_code(step, ref) if kind == 'rollback' else history_commit(step.history, 'rollback')
         else:
             ref = ref or environ[provider.commit]
             target = code = step.resolve(ref)
@@ -681,6 +767,9 @@ def run_step(step, environ, provider, deployment, ref, switches, record=None, fo
         cron, _ = decide(step, 'CRON', switches['CRON'], lambda: needed_since(cron_needed, step, bases, target))
         # Before the checkout changes anything: it would overwrite the server's target file.
         step.refuse_tracked_target(target)
+        if kind == 'rollback':
+            # From the live checkout: it holds the migrations the later deploys applied.
+            rollback_database(step, record, code)
         state['restore'] = True
         step.mark(**{'from': live, 'target': target, 'attempt': record.id, 'images': False, 'entries': entries,
                      'at': now()})
@@ -701,6 +790,12 @@ def run_step(step, environ, provider, deployment, ref, switches, record=None, fo
             step.say(f"Warning: empty Deployment variables, their integrations stay off: {' '.join(empty)}")
         health, checked = health_wanted(step, switches['HEALTH'], environ)
         record.event('settings', 'ok', empty_settings=empty)
+        if switches['SCRIPTS']:
+            # The deployed commit's scripts: one it lacks is refused before the images or the code change.
+            try:
+                project_scripts.manual_scripts(step.directory, switches['SCRIPTS'].split())
+            except ValueError as error:
+                raise Refusal(str(error)) from None
         # The deployed commit's target: a files target runs no container and has no database setup manages.
         files = files_only(file_settings(step.directory, step.environment)[0])
         backup = switches['BACKUP'] == 'yes'
@@ -723,11 +818,14 @@ def run_step(step, environ, provider, deployment, ref, switches, record=None, fo
         else:
             record.event('images', 'skipped', reason=why)
         state['deploy'] = True
-        if rollback:
+        if kind == 'rollback':
+            step.make('deploy', 'rollback=1', f'to={code}', 'cache=yes', 'media=yes', *attempt)
+        elif rollback:
             step.make('deploy', 'rollback=1', f'cache={switches["CACHE"]}', *attempt)
         else:
             step.make('deploy', f'ref={ref}', f'backup={1 if backup else 0}', f'cache={switches["CACHE"]}',
-                      *attempt)
+                      *([f'media={switches["MEDIA_VERSION"]}'] if switches['MEDIA_VERSION'] != 'auto' else []),
+                      *([f'scripts={switches["SCRIPTS"]}'] if switches['SCRIPTS'] else []), *attempt)
         state['restore'], state['deployed'] = False, True
         if rollback:
             record.event('rollback', 'ok', to=history_commit(step.history, 'last'), checked=health)
@@ -781,7 +879,8 @@ def run_step(step, environ, provider, deployment, ref, switches, record=None, fo
         if reached and history[-1].get('failed'):
             # make deploy records the step that failed after the copy (incomplete: it was killed).
             failed = history[-1]['failed']
-            reason = {'after-rsync': 'hook', 'incomplete': 'interrupted'}.get(failed, failed)
+            reason = 'hook' if failed.startswith(('after-rsync', 'after-deploy/', 'scripts/')) else \
+                {'incomplete': 'interrupted'}.get(failed, failed)
         if reached and health and step.environment == 'prod' and not rollback:
             record.update(outcome='failed_after_code', reason=reason)
             auto_rollback(step, record, switches)
