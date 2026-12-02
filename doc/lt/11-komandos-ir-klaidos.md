@@ -74,7 +74,8 @@ Setup repozitorijoje yra dvi komandos be `make`:
 
 | Komanda | Ką daro |
 | --- | --- |
-| `make test-prepare [set=dev\|dump=FAILAS\|backup=FAILAS]` | Atnaujina `ENV=test` kodo kopiją (ir surenka joje build scriptais `config/deploy/build/`), užkelia rinkinį (arba importuoja dump'ą, arba serverio kopiją pagal `TEST_ANONYMIZE`) į testinę DB ir paleidžia `ENV=test`. |
+| `make test-prepare [set=dev\|dump=FAILAS\|backup=FAILAS] [media=FAILAS.tar.gz]` | Atnaujina `ENV=test` kodo kopiją (ir surenka joje build scriptais `config/deploy/build/`), užkelia rinkinį (arba importuoja dump'ą, arba serverio kopiją pagal `TEST_ANONYMIZE`) į testinę DB ir paleidžia `ENV=test`; `media=` – į kopiją išskleidžia media rinkinį. |
+| `make media-set ENV=stage\|prod\|<aplinka> [set=dev] [file=FAILAS.tar.gz]` | Iš serverio aplinkos (tik skaitymas) nukopijuoja paveikslėlius ir kitus failus testinei kopijai: rinkinio `database/data/<set>/` media ir `MEDIA_SET_PATHS`/`DEPLOY_PROTECTED_PATHS`, be rinkinio – tik tuos kelius. Žr. [media rinkinys](08-kodo-kokybe.md#a-paruošti-testinę-aplinką). |
 | `make test-sync` | Atnaujina tik testinę kodo kopiją. |
 | `make test-init [refresh=1]` | Paruošia (arba su `refresh=1` atnaujina) testinę kodo kopiją ir `env/test.env`. Paprastai užtenka `test-prepare`. |
 | `make phpunit [module=VARDAS] [filter=ŠABLONAS] [sync=0]` | PHPUnit tik `ENV=test`. |

@@ -104,9 +104,51 @@ class MediaSetTest(unittest.TestCase):
             build_media_set(self.project, "dev", self.root / "out/media.tar.gz")
         self.assertFalse((self.root / "out/media.tar.gz").exists())
 
-    def test_a_missing_data_set_is_refused(self):
-        with self.assertRaisesRegex(ValueError, "Data set other has no files"):
+    def test_without_a_data_set_the_named_paths_alone_are_copied(self):
+        self.project.settings["MEDIA_SET_PATHS"] = "img/p/ img/c/ upload/"
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            path = build_media_set(self.project, "stage", self.root / "out/stage.tar.gz")
+        self.assertEqual(self.names(path), {
+            "img/p/7/7.jpg", "img/p/7/7-home_default.webp", "img/p/1/2/3/123.jpg", "img/p/1/2/3/123-large.jpg",
+            "img/p/8/8.jpg", "img/p/1/2/1230/1230.jpg", "img/c/3.jpg", "img/c/3-category_default.jpg",
+            "img/c/3_thumb.jpg", "img/c/33.jpg", "modules/uploader/files/a.pdf", "upload/x.png"})
+        meta = json.loads((path.parent / "stage.tar.gz.json").read_text())
+        self.assertEqual((meta["set"], meta["from"], meta["files"], meta["data_set"]), ("stage", "prod", 12, False))
+        self.assertNotIn("images", meta)
+        self.assertEqual(meta["paths"], ["/modules/uploader/files/", "/config/", "/img/p/", "/img/c/", "/upload/"])
+        self.assertIn("no data set stage, the named paths alone", output.getvalue())
+        self.assertTrue((self.root / "out/.media-stage-prod").is_dir())
+
+    def test_without_database_as_code_the_named_paths_alone_are_copied(self):
+        del self.project.settings["SCHEMA_DIRECTORY"]
+        with contextlib.redirect_stdout(io.StringIO()):
+            path = build_media_set(self.project, "dev", self.root / "out/media.tar.gz")
+        self.assertEqual(self.names(path), {"modules/uploader/files/a.pdf", "upload/x.png"})
+
+    def test_a_paths_only_set_over_its_limit_says_to_name_fewer_paths(self):
+        self.project.settings["MEDIA_SET_MB"] = "1"
+        for name in ("big.bin", "big2.bin"):
+            (self.target / "app/public/upload" / name).write_bytes(b"x" * 700000)
+        with self.assertRaisesRegex(ValueError, "name fewer paths in MEDIA_SET_PATHS"), \
+                contextlib.redirect_stdout(io.StringIO()):
+            build_media_set(self.project, "stage", self.root / "out/stage.tar.gz")
+        self.assertFalse((self.root / "out/stage.tar.gz").exists())
+
+    def test_neither_a_data_set_nor_a_path_is_refused(self):
+        self.project.settings["DEPLOY_PROTECTED_PATHS"] = self.project.settings["MEDIA_SET_PATHS"] = ""
+        with self.assertRaisesRegex(ValueError, "no data set other .*MEDIA_SET_PATHS are empty"):
             build_media_set(self.project, "other", self.root / "out/media.tar.gz")
+        with self.assertRaisesRegex(ValueError, "Name the media set"):
+            build_media_set(self.project, "../x", self.root / "out/media.tar.gz")
+
+    def test_a_files_target_is_read_from_its_code_root(self):
+        self.project.settings.update({"DEPLOY_MODE": "files", "DEPLOY_PATH": str(self.target / "app/public")})
+        for name in ("APP_UID", "APP_GID"):
+            del self.project.settings[name]
+        with contextlib.redirect_stdout(io.StringIO()):
+            path = build_media_set(self.project, "stage", self.root / "out/stage.tar.gz")
+        self.assertEqual(self.names(path), {"modules/uploader/files/a.pdf", "upload/x.png"})
 
     def test_only_a_server_environment(self):
         self.project.environment = "local"

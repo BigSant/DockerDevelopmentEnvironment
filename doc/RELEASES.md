@@ -11,7 +11,17 @@ Every merge to `master` is released by itself once its CI passed (`.github/workf
 `## Unreleased (minor)` something new with nothing to change in projects, `## Unreleased (major)` projects must
 change (say how). An empty section still releases a patch.
 
-## Unreleased
+## Unreleased (minor)
+
+- **A media set without a data set (`media-set-v2`).** `make media-set ENV=stage set=stage` works for a project with
+  no `database/data/<set>/` (or `DATABASE_AS_CODE=off`), e.g. one whose test database is always the newest server
+  backup: the set then holds the paths alone, `MEDIA_SET_PATHS` (e.g. `"img/p/ img/c/ img/m/ img/su/ img/st/ img/cms/
+  img/l/ img/os/"`) and `DEPLOY_PROTECTED_PATHS`, with the same exclusions (no PHP, code, configuration, links), the
+  same `MEDIA_SET_MB` cap and the same archive and `.json` (new `data_set`: true or false; `paths` lists every named
+  path). A files target (`DEPLOY_MODE=files`) is read over `DEPLOY_SSH` from its code root, as `files-backup`. With a
+  data set nothing changes; with neither a data set nor a path it is refused, naming both. `make test-prepare
+  backup=FILE media=FILE.tar.gz` extracts it into ENV=test's copy, as with `set=`. Server OPS builds a backup
+  session's `stage`/`prod` media set this way when setup offers `media-set-v2`.
 
 ## 7.0.2
 
