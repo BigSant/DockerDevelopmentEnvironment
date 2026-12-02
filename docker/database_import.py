@@ -290,8 +290,8 @@ def load_dump(project, handle, skip=None, meter=None):
 
 
 def after_import_hooks(project):
-    """SQL run after any DB load: profile safe defaults, project common and environment scripts (an extra schema's
-    from <group>/<schema>/), integration switches."""
+    """SQL run after any DB load: profile safe defaults (and in ENV=test the profile's e2e session SQL), project common
+    and environment scripts (an extra schema's from <group>/<schema>/), integration switches."""
     directory = after_import_directory(project)
     hooks = []
     safe = project.environment != "prod"
@@ -299,6 +299,10 @@ def after_import_hooks(project):
     if safe and is_prestashop(project):
         # Safe defaults first (shop URL, payment sandboxes), so project scripts can refine them.
         hooks += sorted(profile.glob("*.sql"))
+        if project.environment == "test":
+            # ENV=test only: what every e2e run needs from the data set (the shop open, the FO test customer's tie
+            # marker and mandatory gdpr approvals, the BO test employee without a 2FA token, the read-only gate user).
+            hooks += sorted((profile / "test").glob("*.sql"))
     extras = extra_schemas(project.settings)
     for group in ("common", project.environment) if directory.is_dir() else ():
         # The main database's scripts, then each extra schema's from its subdirectory (run in that schema).

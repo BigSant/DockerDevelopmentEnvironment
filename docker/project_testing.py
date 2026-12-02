@@ -40,6 +40,10 @@ def prepare_tests(project, dataset='dev', dump=None, media=None):
         raise ValueError('Run make test-prepare from ENV=local')
     if dump is not None and not dump:
         raise ValueError('dump= needs the path of a .sql or .sql.gz file')
+    # What the project owns for the e2e runner (shop.ts, after-import SQL, egress allowlist, module review) is checked
+    # offline first: a problem stops here, before the copy is refreshed or the database loaded.
+    from project_autotest_check import autotest_check
+    autotest_check(project)
     initialize_test(project, refresh=(project.directory / '.generated/test/initialized').is_file())
     # Every prepare starts the outside-service simulator with a new throwaway CA (project_mock).
     from project_mock import rotate as rotate_mock_ca
