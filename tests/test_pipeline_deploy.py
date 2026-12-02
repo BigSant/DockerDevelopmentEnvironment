@@ -44,13 +44,18 @@ if target != 'deploy':
     sys.exit(0)
 history = Path(f'.generated/release/{environment}/deployments.json')
 entries = json.loads(history.read_text()) if history.is_file() else []
-if options.get('rollback') == '1':
+if options.get('rollback') == '1' and options.get('to'):
+    done = [e for e in entries if not e.get('failed') and e['commit'] == options['to']]
+    entry = {'ref': done[-1]['ref'], 'commit': done[-1]['commit'], 'rollback': True}
+elif options.get('rollback') == '1':
     done = [e for e in entries[:-1] if not e.get('failed') and e['commit'] != entries[-1]['commit']]
     entry = {'ref': done[-1]['ref'], 'commit': done[-1]['commit'], 'rollback': True}
 else:
     separate = Path('public/.git').exists()
     commit = git('-C', 'public', 'rev-parse', options['ref'] + '^{commit}') if separate else git('rev-parse', 'HEAD')
     entry = {'ref': options['ref'], 'commit': os.environ.get('FAKE_DEPLOYED') or commit, 'rollback': False}
+if os.environ.get('FAKE_MIGRATIONS'):
+    entry['migrations'] = os.environ['FAKE_MIGRATIONS'].split()
 if fail == 'after-rsync':
     entry['failed'] = 'after-rsync'
 history.parent.mkdir(parents=True, exist_ok=True)
@@ -124,7 +129,7 @@ class Fixture(unittest.TestCase):
         git(seed, "push", "-q", "--tags", str(origin), "HEAD:refs/heads/master")
         return origin, made
 
-    def run_step(self, expected, environment="local", **variables):
+    def run_step(self, expected, environment="local", action="pipeline-deploy", **variables):
         self.log.write_text("")
         env = {"PATH": f"{self.work / 'bin'}:{os.environ['PATH']}", "HOME": os.environ.get("HOME", str(self.work)),
                "MAKE_LOG": str(self.log), **self.ci_environment()}
@@ -134,7 +139,7 @@ class Fixture(unittest.TestCase):
             else:
                 env[key] = value
         result = subprocess.run([sys.executable, str(ROOT / "docker/project.py"), "--docker-directory", str(self.app),
-                                 "--project-directory", str(self.app.parent), "--env", environment, "pipeline-deploy"],
+                                 "--project-directory", str(self.app.parent), "--env", environment, action],
                                 env=env, capture_output=True, text=True)
         self.output = result.stdout + result.stderr
         self.assertEqual(result.returncode, expected, self.report())
@@ -380,8 +385,6 @@ class SeparateCodeRepositoryTest(Fixture):
                                                               "PS_SECRET", "PS_API_PRIVATE_KEY", "PS_API_PUBLIC_KEY")}}
 
     def test_the_environment_follows_the_pipeline_commit_and_the_shop_ref_is_deployed(self):
-        self.run_step(64)
-        self.assert_out("Name the code tag or commit to deploy with REF (SHOP_REF)")
         self.run_step(64, SHOP_REF="v2", PS_API_PUBLIC_KEY="", PS_SECRET=None)
         self.assert_out("production): PS_SECRET PS_API_PUBLIC_KEY")
         self.run_step(64, SHOP_REF="nope")
@@ -403,6 +406,48 @@ class SeparateCodeRepositoryTest(Fixture):
         self.assert_log("make deploy ENV=prod rollback=1 cache=auto | head=E2")
         history = json.loads((self.app / ".generated/release/prod/deployments.json").read_text())
         self.assertEqual(history[-1]["commit"], self.shop["V1"])
+        # No REF: the tip of the shop's deploy branch (origin/HEAD), logged with its commit.
+        self.run_step(0)
+        self.assert_out(f"REF is empty: the tip of master in the shop repository, {self.shop['V2'][:12]}")
+        self.assert_log(f"make deploy ENV=prod ref={self.shop['V2']} backup=0 cache=auto | head=E2")
+        # DEPLOY_BRANCH names another branch: a missing one is refused before anything changes.
+        common = self.app / "env/common.env"
+        common.write_text(common.read_text() + "DEPLOY_BRANCH=release\n")
+        self.run_step(64)
+        self.assert_out("the shop repository has no branch origin/release (DEPLOY_BRANCH)")
+        git(self.app, "checkout", "-q", "--", "env/common.env")
+
+    def test_media_version_and_scripts_go_to_make_deploy_and_unknown_scripts_are_refused(self):
+        self.run_step(0, REF="v1", MEDIA_VERSION="no")
+        self.assert_log("make deploy ENV=prod ref=v1 backup=0 cache=auto media=no | head=E2")
+        self.run_step(64, REF="v2", MEDIA_VERSION="maybe")
+        self.assert_out("MEDIA_VERSION must be yes, no or auto, not 'maybe'")
+        self.run_step(64, REF="v2", SCRIPTS="re index!")
+        self.assert_out("SCRIPTS names deploy scripts of config/deploy/scripts/")
+        self.run_step(64, REF="v2", SCRIPTS="reindex")
+        self.assert_out("No deploy script reindex in config/deploy/scripts/ (it has: none)")
+        self.assertEqual(self.make_log(), "", "refused before the images or the code change")
+
+    def test_the_rollback_pipeline_backs_up_undoes_the_later_migrations_and_returns_to_ref(self):
+        self.run_step(0, REF="v1")
+        self.run_step(0, REF="v2", FAKE_MIGRATIONS="20261201000000-a.sql 20261202000000-b.sql")
+        self.run_step(64, action="pipeline-rollback", REF="v2")
+        self.assert_out("is the code live now: nothing to roll back")
+        self.run_step(64, action="pipeline-rollback", REF="nope")
+        self.assert_out("Unknown ref nope in the code repository app/public")
+        self.assertEqual(self.make_log(), "")
+        self.run_step(0, action="pipeline-rollback", REF="v1", CACHE="no", SCRIPTS="ignored")
+        v1 = self.shop["V1"]
+        self.assertEqual([line.split(" |")[0] for line in self.make_log().splitlines()],
+                         ["make db-backup ENV=prod", f"make db-rollback ENV=prod deployed={v1}",
+                          f"make deploy ENV=prod rollback=1 to={v1} cache=yes media=yes"])
+        self.assert_out("translation migrations are not undone")
+        history = json.loads((self.app / ".generated/release/prod/deployments.json").read_text())
+        self.assertEqual((history[-1]["commit"], history[-1]["rollback"]), (v1, True))
+        # Empty REF: the deploy before the last, here v2 again; its later deploys applied no migrations.
+        self.run_step(0, action="pipeline-rollback")
+        self.assertEqual([line.split(" |")[0] for line in self.make_log().splitlines()],
+                         ["make db-backup ENV=prod", f"make deploy ENV=prod rollback=1 to={self.shop['V2']} cache=yes media=yes"])
 
     def test_a_failed_deploy_returns_the_environment_checkout(self):
         self.run_step(2, SHOP_REF="v2", FAIL="deploy", BITBUCKET_COMMIT=self.environments["E2"])
@@ -507,8 +552,6 @@ class GitHubOneRepositoryTest(GitHub, OneRepositoryTest):
 
 class GitHubSeparateCodeRepositoryTest(GitHub, SeparateCodeRepositoryTest):
     def test_the_environment_follows_the_pipeline_commit_and_the_shop_ref_is_deployed(self):
-        self.run_step(64)
-        self.assert_out("Name the code tag or commit to deploy with REF (SHOP_REF)")
         self.run_step(64, SHOP_REF="v1", GITHUB_SHA=None)
         self.assert_out("GITHUB_SHA is not set: the environment checkout follows the pipeline commit")
         del self.secrets["PS_SECRET"]
@@ -698,13 +741,28 @@ class TemplateTest(unittest.TestCase):
             import yaml
         except ImportError:
             self.skipTest("PyYAML is not installed")
-        model = yaml.safe_load((ROOT / "templates/pipelines/bitbucket-pipelines.yml").read_text())
-        for name, deployment in (("deploy-stage", "Staging"), ("deploy-production", "Production")):
+        text = (ROOT / "templates/pipelines/bitbucket-pipelines.yml").read_text()
+        self.assertEqual([line for line in text.splitlines() if line.lstrip().startswith("#")], [],
+                         "a project's copy carries no comments")
+        model = yaml.safe_load(text)
+        self.assertEqual(list(model["pipelines"]["custom"]),
+                         ["deploy-stage", "deploy-production", "rollback-stage", "rollback-production"])
+        for name, deployment, target, names in (
+                ("deploy-stage", "Staging", "pipeline-deploy", ["REF", "IMAGES", "CRON", "CACHE", "MEDIA_VERSION", "BACKUP", "SCRIPTS"]),
+                ("deploy-production", "Production", "pipeline-deploy", None),
+                ("rollback-stage", "Staging", "pipeline-rollback", ["REF", "IMAGES"]),
+                ("rollback-production", "Production", "pipeline-rollback", None)):
             variables, step = model["pipelines"]["custom"][name]
-            self.assertEqual([v["name"] for v in variables["variables"]], ["REF", "IMAGES", "CRON", "CACHE", "ROLLBACK", "BACKUP"])
+            if names:
+                self.assertEqual([v["name"] for v in variables["variables"]], names)
             self.assertEqual(step["step"]["deployment"], deployment)
-            self.assertIn('make -C "$BUILD_ROOT/app" pipeline-deploy', step["step"]["script"])
+            self.assertIn(f'make -C "$BUILD_ROOT/app" {target}', step["step"]["script"])
             self.assertIn("self.hosted", step["step"]["runs-on"])
+        from project_pipeline import SWITCHES
+        switches = dict(SWITCHES)
+        for variable in model["pipelines"]["custom"]["deploy-stage"][0]["variables"]:
+            if "default" in variable:
+                self.assertEqual(variable["default"], switches[variable["name"]] if variable["name"] != "IMAGES" else "auto")
 
     def test_the_github_workflow_runs_the_step_with_the_variables_it_reads(self):
         try:
@@ -713,12 +771,16 @@ class TemplateTest(unittest.TestCase):
             self.skipTest("PyYAML is not installed")
         from project_env_files import DEPLOYMENT_ENVIRONMENTS
         from project_pipeline import SECRETS_JSON, VARIABLES_JSON
-        model = yaml.safe_load((ROOT / "templates/pipelines/github-deploy.yml").read_text())
+        text = (ROOT / "templates/pipelines/github-deploy.yml").read_text()
+        self.assertEqual([line for line in text.splitlines() if line.lstrip().startswith("#")], [])
+        model = yaml.safe_load(text)
         inputs = model[True]["workflow_dispatch"]["inputs"]  # YAML 1.1 reads the key on as true
-        self.assertEqual(list(inputs), ["environment", "ref", "images", "cron", "cache", "rollback", "backup"])
+        self.assertEqual(list(inputs), ["environment", "operation", "ref", "images", "cron", "cache", "media_version",
+                                        "backup", "scripts"])
         self.assertEqual(inputs["environment"]["options"], list(DEPLOYMENT_ENVIRONMENTS))
         for name, options, default in (("images", ["auto", "no", "yes"], "auto"), ("cron", ["auto", "no", "yes"], "auto"),
-                                       ("rollback", ["no", "yes"], "no"), ("backup", ["no", "yes"], "no")):
+                                       ("operation", ["deploy", "rollback"], "deploy"),
+                                       ("media_version", ["auto", "no", "yes"], "auto"), ("backup", ["no", "yes"], "no")):
             self.assertEqual((inputs[name]["type"], sorted(inputs[name]["options"]), inputs[name]["default"]),
                              ("choice", options, default))
         job = model["jobs"]["deploy"]
@@ -728,23 +790,27 @@ class TemplateTest(unittest.TestCase):
         self.assertEqual(model["permissions"], {"contents": "read"})
         [step] = job["steps"]
         self.assertEqual(step["env"], {
-            "DEPLOY_ENVIRONMENT": "${{ inputs.environment }}", "REF": "${{ inputs.ref }}",
-            "IMAGES": "${{ inputs.images }}", "CRON": "${{ inputs.cron }}", "CACHE": "${{ inputs.cache }}",
-            "ROLLBACK": "${{ inputs.rollback }}", "BACKUP": "${{ inputs.backup }}",
+            "DEPLOY_ENVIRONMENT": "${{ inputs.environment }}", "OPERATION": "${{ inputs.operation }}",
+            "REF": "${{ inputs.ref }}", "IMAGES": "${{ inputs.images }}", "CRON": "${{ inputs.cron }}",
+            "CACHE": "${{ inputs.cache }}", "MEDIA_VERSION": "${{ inputs.media_version }}", "BACKUP": "${{ inputs.backup }}",
+            "SCRIPTS": "${{ inputs.scripts }}",
             "BUILD_ROOT": "${{ vars.BUILD_ROOT }}", SECRETS_JSON: "${{ toJSON(secrets) }}",
             VARIABLES_JSON: "${{ toJSON(vars) }}"})
-        self.assertIn('make -C "$BUILD_ROOT/app" pipeline-deploy', step["run"])
+        self.assertIn('make -C "$BUILD_ROOT/app" "pipeline-$OPERATION"', step["run"])
         self.assertEqual(step["shell"], "bash")
         self.assertNotIn("checkout", json.dumps(job), "the build root, not a runner clone, is deployed")
         # The build root: vars.BUILD_ROOT, else setup-server's projects/<repository name in lower case>.
-        script = step["run"].replace('make -C "$BUILD_ROOT/app" pipeline-deploy', 'echo "$BUILD_ROOT"')
+        script = step["run"].replace('make -C "$BUILD_ROOT/app" "pipeline-$OPERATION"', 'echo "$BUILD_ROOT pipeline-$OPERATION"')
         for variables, expected in (({}, "/srv/setup-server/projects/dockerdevelopmentenvironment"),
                                     ({"SETUP_SERVER_ROOT": "/opt/ss"}, "/opt/ss/projects/dockerdevelopmentenvironment"),
                                     ({"BUILD_ROOT": "/srv/elsewhere"}, "/srv/elsewhere")):
             environment = {"PATH": os.environ["PATH"], "GITHUB_REPOSITORY": "BigSant/DockerDevelopmentEnvironment",
-                           "BUILD_ROOT": "", **variables}
+                           "BUILD_ROOT": "", "OPERATION": "rollback", **variables}
             result = subprocess.run(["bash", "-e", "-c", script], env=environment, capture_output=True, text=True)
-            self.assertEqual(result.stdout.strip(), expected, result.stderr)
+            self.assertEqual(result.stdout.strip(), f"{expected} pipeline-rollback", result.stderr)
+        result = subprocess.run(["bash", "-e", "-c", script], env={"PATH": os.environ["PATH"], "OPERATION": "drop",
+                                "GITHUB_REPOSITORY": "a/b"}, capture_output=True, text=True)
+        self.assertEqual((result.returncode, result.stderr.strip()), (64, "operation must be deploy or rollback"))
 
 
 if __name__ == "__main__":
