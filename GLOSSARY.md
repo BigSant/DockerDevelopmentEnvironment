@@ -17,8 +17,12 @@ One deploy as its caller (AI OS) names it with `DEPLOY_ATTEMPT`: refused when th
 _Avoid_: deploy run (the CI job), request (the caller's dispatch)
 
 **Deploy script**:
-A project's shell script that a deploy runs at a fixed phase (`config/deploy/build|after-rsync|after-deploy/<common or ENV>/NNN-name.sh`, in name order, every deploy) or only when named (`config/deploy/scripts/<name>.sh`); it must be safe to run again.
+A project's shell script that a deploy runs at a fixed phase (`config/deploy/build|after-rsync|after-deploy/<common or ENV>/NNN-name.sh`, in name order, every deploy); it must be safe to run again. What the code needs on a deploy (the application cache, OPcache, CSS/JS versions) is done by these scripts, never by setup (module upgrades are no deploy step); they decide from the `DEPLOY_*` values and the project variables.
 _Avoid_: hook (the single `build.sh` / `after-rsync.sh` of earlier setups), migration (runs once, recorded)
+
+**Script migration**:
+A one-time shell script of the environment repository (`scripts/migrations/<YYYYMMDDHHMMSS>-<name>.sh`) that setup runs once per environment, on a deploy and after a database load, and records in `setup_script_migrations`; `<name>.rollback.sh` undoes it on a rollback.
+_Avoid_: deploy script (runs every deploy), hook
 
 **Deploy target**:
 Where a release's files go: this machine, or a server reached over ssh (`DEPLOY_SSH`); the containers' Docker daemon is a separate setting (`DEPLOY_CONTEXT`). A files target (`DEPLOY_MODE=files`) takes the code files only: no container runs there and setup manages no database there.

@@ -491,11 +491,12 @@ def migrate(project, dry=False):
     return [] if dry else [identity for identity, *_ in pending]
 
 
-def rollback(project, steps=1, to=None, dry=False, names=None):
+def rollback(project, steps=1, to=None, dry=False, names=None, check=False):
     """Run the rollback part of the latest applied migrations, newest first, and forget them.
 
     to=<identity> rolls back everything applied after that migration (it stays); names: exactly those that are still
-    applied (make db-rollback deployed=COMMIT: what the later deploys applied); otherwise the last steps."""
+    applied (make db-rollback deployed=COMMIT: what the later deploys applied); otherwise the last steps. check: only
+    check every one (make script-rollback deployed=COMMIT does, before it changes anything) and return their names."""
     require_enabled(project)
     applied_migrations(project)
     # Translation migrations (translations:<file>, project_translations) have no way back: not rolled back.
@@ -529,6 +530,8 @@ def rollback(project, steps=1, to=None, dry=False, names=None):
         if OPEN.search(sql):
             raise ValueError(f'{identity} has a TODO in its rollback; finish it first')
         plans.append((identity, schema, sql))
+    if check:
+        return [identity for identity, *_ in plans]
     for identity, schema, sql in plans:
         if dry:
             print(f'-- Would roll back {identity}' + (f' in {schema}' if schema else '') + '\n' + sql)

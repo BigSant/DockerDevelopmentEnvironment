@@ -458,7 +458,7 @@ missing and locked (`images` + `external` digests) so `docker save` ships them; 
 that is not on the build machine stops before writing the lock.
 `make deploy ref=TAG` builds the code release (git archive, composer `--no-dev`, `PS_RELEASE_PATHS`,
 `config/deploy/build.sh`, all run as this machine's user; before setup's first own use of the database in a deploy
-(the backup, module upgrades, migrations, translations) it waits up to 60 s for `SELECT 1` over TCP
+(the backup, migrations, translations) it waits up to 60 s for `SELECT 1` over TCP
 (`DatabaseClient.wait_ready`, `READY`), because a database deploy-images just restarted passes its socket healthcheck
 before it listens on TCP; with `HOME`/Composer caches in `/tmp` and on the Docker network
 `RELEASE_BUILD_NETWORK` (`host` by default, `bridge` or `none` keep the project's build code off the host's network).
@@ -546,40 +546,52 @@ them; `make setup` fills the same directories locally with `tar --skip-old-files
 previous release shipped and never a protected path,
 runs the project's after-rsync scripts in the target's php-fpm (`sh -e`; failure stops the deploy and records
 it as `failed` with the script's label, so later removals and `rollback=1` follow the code the target really holds),
-upgrades changed modules, runs setup migrations when the project has them, reports and clears caches (cache=auto,
-the default and the pipeline's CACHE: only when the deploy changes what they hold, `cache_needed`: a rollback, the
-first deploy, a failed previous one, applied translation migrations, another PS_VERSION, or shop commits touching
-`*.yml`/`*.yaml`/`*.xlf`/`*.twig`, adding or removing an override, or DEPLOY_CACHE_CLEAR_PATHS; a module upgrade
-is no reason),
-raises PrestaShop's CSS/JS versions (media=auto, the pipeline's MEDIA_VERSION, `media_needed` from the same diff:
-a rollback, the first deploy, a failed previous one, another PS_VERSION, or changed `DEPLOY_MEDIA_PATHS`, default
-`*.js *.css *.scss`; `raise_media_version` is `Media::clearCache()`: `themes/*/assets/cache/` and `themes/*/cache/`
-emptied but `index.php`, a link refused, and `PS_CCCJS_VERSION`/`PS_CCCCSS_VERSION` +1 in every configuration row,
-the global one created when missing), then reloads php-fpm for every profile (`USR2` to PID 1 via the shell builtin;
-the CORE image sets `process_control_timeout = 30s` so workers finish their requests) so OPcache serves the new code
-(`DEPLOY_PHP_RELOAD=off` opts out), and last runs the after-deploy scripts and the asked-for `scripts=`.
+runs setup migrations when the project has them, translation migrations, the schema report, the pending script
+migrations (`script_migrations`), and last the project's after-deploy scripts. A rollback deploy applies no setup,
+translation or script migration: the code is older, and a separate shop repository's environment checkout still holds
+what `make script-rollback` / `db-rollback deployed=` just undid. Setup clears no application cache, reloads no php-fpm, upgrades no module and raises no CSS/JS
+version on a deploy: what the deployed code needs is the project's after-rsync / after-deploy scripts, which decide from
+what they get (below). `clear_cache` and `reload_php` remain for `make translations-migrate` on a server only.
 **Deploy scripts** (`project_scripts`): `config/deploy/<phase>/common/*.sh` then `<phase>/<ENV>/*.sh`, phase `build`
 (release image, and ENV=local/test via `project_build`; groups also `local`, `test`), `after-rsync`, `after-deploy`;
-`config/deploy/scripts/<name>.sh` only when named. Names `NNN-name.sh`, groups `common` or an environment of the phase:
-anything else, and an unknown script name, is refused by `check_all` before a deploy changes anything. After the copy a
-script runs through `wrapper` on `sh -s` stdin (container: `exec -T php-fpm sh -s`; files target: `Target.script`):
-the script and the changed-path list go into temporary files (never a command-line argument), `DEPLOY_ENV`,
-`DEPLOY_COMMIT`, `DEPLOY_PREVIOUS_COMMIT`, `DEPLOY_CHANGED_FILES` exported (`script_values`: one `changed_code` diff per
-deploy, shared with `cache_needed` and `media_needed`). Build scripts get `DEPLOY_ENV` and `DEPLOY_COMMIT` only (a built
-release is reused). The single hooks of earlier setups (`build.sh`, `after-rsync.sh`, `after-rsync-files.sh`) run first
-in their phase exactly as before (plain `sh` for build.sh, `sh -e -c` in php-fpm, the stage name `after-rsync`).
+Names `NNN-name.sh`, groups `common` or an environment of the phase: anything else, and a non-empty
+`config/deploy/scripts/` (the retired asked-for scripts), is refused by `check_all` before a deploy changes anything.
+**Script migrations** (`script_migrations`): `scripts/migrations/<YYYYMMDDHHMMSS>-<name>.sh` of the environment
+repository, each run once per environment in name order (`sh -e` in php-fpm from the code root, through
+`project_scripts.wrapper`: the deploy scripts' values plus `DEPLOY_SCRIPT_MIGRATION`), recorded in
+`setup_script_migrations` of the main database (name, checksum, applied_at; setup's like `setup_migrations`: out of the
+snapshot, the registry and the backup UI, dropped with the tables by `db-load`). A failing one is not recorded and
+stops the run (a deploy records `script-migrations/<file>`); a changed applied one is only reported. A deploy runs them
+after the schema report and records them in the history entry (`script_migrations`, `DEPLOY_SCRIPT_MIGRATIONS` for the
+after-deploy scripts); `after_load` runs them after `db-import` / `db-load` once php-fpm runs, `test-prepare` after it
+starts ENV=test. `<name>.rollback.sh` is the way back: `make script-rollback [steps|to|deployed]`, newest first,
+every one checked first; `make pipeline-rollback` runs it (`deployed=`, which also checks the setup migrations'
+rollback parts) before `db-rollback`. A files target has no database to record them in: left out there.
+After the copy a script runs through `wrapper` on `sh -s` stdin (container: `exec -T php-fpm sh -s`; files target:
+`Target.script`): the script and the changed-path list go into temporary files (never a command-line argument), and
+`script_environment` exports `DEPLOY_ENV`, `DEPLOY_COMMIT`, `DEPLOY_PREVIOUS_COMMIT` (the history's last entry, empty on
+the first deploy), `DEPLOY_PREVIOUS_FAILED`, `DEPLOY_ROLLBACK`, on PrestaShop `DEPLOY_PS_VERSION` /
+`DEPLOY_PREVIOUS_PS_VERSION` (entries record `ps_version`), `DEPLOY_CHANGED_FILES` only when `changed_code` could
+compare, after-deploy also `DEPLOY_MIGRATIONS` / `DEPLOY_TRANSLATIONS` (`applied_values`: this deploy's, or on a
+`to=` rollback the ones `make db-rollback` undid, `migrations_after`), and the **project variables**: `make deploy
+vars="NAME=value NAME"` (`parse_variables`; a bare name takes the environment's value), each checked by
+`check_variable` (`[A-Z][A-Z0-9_]*`, not setup's own nor `DEPLOY_`/`SETUP_`/`BITBUCKET_`/`GITHUB_`, one line, at most
+1024 characters) and recorded in the history entry (`variables`). Build scripts get `DEPLOY_ENV` and `DEPLOY_COMMIT`
+only (a built release is reused). The single hooks of earlier setups (`build.sh`, `after-rsync.sh`,
+`after-rsync-files.sh`) run first in their phase exactly as before (plain `sh` for build.sh, `sh -e -c` in php-fpm, the
+stage name `after-rsync`).
 Every application-specific step follows `PROFILE`: protected paths are `PRESTASHOP_WRITABLE` (with
 `.htaccess`, `robots.txt`, `sitemap*.xml`, and the module/theme-module translations, mail subjects
 (`mails/<iso>/lang.php`, also a theme's) and `translations/export/` the back office writes, and the language packs in `translations/<locale>/` that pack installs and translation modules write
 on the server; the mail templates in `mails/` stay code) only for PrestaShop, plus tool folders and
-`DEPLOY_PROTECTED_PATHS` for all; `ps_module`, module upgrades, target-only module protection,
-`module-pull` and the PS cache clear are PrestaShop-only; generic projects clear with `CACHE_CLEAR_COMMAND`.
+`DEPLOY_PROTECTED_PATHS` for all; target-only module protection and `module-pull` are PrestaShop-only.
 `rollback=1` redeploys the previous completed release (failed ones and redeploys of the current commit are skipped);
 `to=COMMIT` the latest completed deploy of that commit (`deployed_entry`; not the live one), its release built again
 when pruned. `db-rollback deployed=COMMIT` undoes the setup migrations the later deploys recorded
 (`migrations_after`, by name, those still applied, every rollback part checked first). `make pipeline-rollback`
 (`pipeline_deploy(kind='rollback')`) runs, before its checkout and from the live tree that holds those migrations:
-`make db-backup`, `make db-rollback deployed=…`, then `make deploy rollback=1 to=… cache=yes media=yes`.
+`make db-backup`, `make db-rollback deployed=…`, then `make deploy rollback=1 to=…` (its after-deploy scripts run with
+`DEPLOY_ROLLBACK=1`).
 `files-backup` (`project_files`) copies the code tree paths of `backup_file_patterns` (files the server writes and git
 ignores: for PrestaShop always the module, theme-module and language pack translations and the mail subjects, then
 `BACKUP_FILE_PATHS` (only its entries warn when they match nothing),
@@ -587,7 +599,7 @@ validated as `DEPLOY_PROTECTED_PATHS` by `code_tree_patterns`) from the target, 
 include chain into a mirror `.generated/backups/.files-<env>/`, then an atomic `files-<env>-<UTC>Z.tar.gz` (members named
 from the code root). The setup-server worker runs it nightly and rotates the series. `media-set` (`project_media`) copies the same way a data set's media: the image ids, categories, manufacturers and locales read from the set's own files, plus `DEPLOY_PROTECTED_PATHS` and `MEDIA_SET_PATHS`, code and configuration always excluded, bounded by `MEDIA_SET_MB`; `test-prepare media=` extracts it into ENV=test's copy. `project_translations` brings the module translations developers make as migrations in the environment repository
 (`translations/migrations/<14 digits>-<name>.json`: `legacy` $_MODULE files and $_LANGMAIL mail subject files by code-tree path, `database` translation
-table rows by locale and domain[@theme]). A PrestaShop deploy, after the module upgrades, applies each pending one once,
+table rows by locale and domain[@theme]). A PrestaShop deploy, after the setup migrations, applies each pending one once,
 in name order, writing its translations over the target's and recording it in `setup_migrations` as
 `translations:<file>` (no table of its own; `db-rollback` skips them). Nothing else is touched or deleted. Drafts
 (`translations-migration`, ENV=local) hold what the local shop changed since the base `.generated/translations/base.json`,
@@ -602,17 +614,14 @@ Docker takes the code only. `make release` still builds the images here (the rel
 image) and `make deploy` builds and copies the release exactly as above (protected paths, protected release files,
 manifests, removals, history, rollback; the code tree is created first, `mkdir -p`, as no deploy-images prepares it).
 It skips everything that needs a container or the database there: `check_project_root`, the backup (refused before
-anything changes), `sync_environment`, the php-fpm hook, module upgrades, setup and translation migrations, the
-schema report, the php-fpm reload, `publish_release_info` and the traffic-classes check. `finish_files_deploy` runs
+anything changes), `sync_environment`, the php-fpm hook, setup and translation migrations, the
+schema report, `publish_release_info` and the traffic-classes check. `finish_files_deploy` runs
 the after-rsync scripts (an earlier setup's `config/deploy/after-rsync-files.sh` first) on the target (`Target.script`:
 `sh -e -s` in the code tree, the script on stdin, over ssh `cd PATH && sh -e -s`; failure records the script), then the
-cache clear `cache_needed`
-decides, on the target too: PrestaShop's cache directories as a shell script (`var/cache/prod|dev`; 1.6: the smarty and
-cachefs contents but `index.php`/`.htaccess`, and `class_index.php`; a link on the way refused) or `CACHE_CLEAR_COMMAND`
-re-quoted word by word. `make deploy-images` and `make tool-access` have nothing to do there, `make cron-reload` says so,
-MEDIA_VERSION empties the theme caches there but raises no version (no database), the after-deploy and asked-for scripts
-run there last, `make deploy-health` asks `https://DOMAIN` whatever `DEPLOY_SSH`, release isolation refuses the mode (the hook and the
-cache clear run outside a sandbox), and the Deployment variables are the project's two lists only (setup's secrets and
+after-deploy scripts the same way. `make deploy-images` and `make tool-access` have nothing to do there, `make cron-reload` says so,
+the after-deploy scripts
+run there last, `make deploy-health` asks `https://DOMAIN` whatever `DEPLOY_SSH`, release isolation refuses the mode (the scripts run
+outside a sandbox), and the Deployment variables are the project's two lists only (setup's secrets and
 `APP_ENVIRONMENT` are container settings). `make pipeline-deploy` runs `make release` only for IMAGES, and skips
 `BACKUP=yes` and `CRON` with a note. `make files-backup` needs no container and works unchanged. Absent or `docker`:
 everything as before.
@@ -643,9 +652,13 @@ and `expand_json` sets every valid name the process lacks (never `GITHUB_*`, `RU
 the job's env wins, a secret wins over a variable); the JSON itself is dropped from the child steps.
 It runs in the build root's environment checkout:
 ENV from the deployment environment (staging/production); `REF` (aliases `APP_REF`, `SHOP_REF`), `IMAGES`
-(`yes`/`no`/`auto`), `CRON` (`auto` by default), `CACHE`, `MEDIA_VERSION` (both `auto`, passed to make deploy), `BACKUP`,
-`SCRIPTS` (names checked against the deployed commit's `config/deploy/scripts/` before images or code change), `ROLLBACK`
-(kept for old pipelines; the templates use `make pipeline-rollback`). Layout decides the ref: one repository (no
+(`yes`/`no`/`auto`), `CRON` (`auto` by default), `BACKUP`, `ROLLBACK` (kept for old pipelines; the templates use
+`make pipeline-rollback`). Every other variable the deployed commit's own pipeline file declares
+(`project_scripts.declared_variables`: `- name:` entries of bitbucket-pipelines.yml `variables:` lists, GitHub
+`workflow_dispatch` inputs upper-cased; read line by line, no YAML library) and the step's environment sets is a project
+variable (`project_variables`, checked after the checkout, before images or code change): make deploy gets
+`vars=<names>` and the values stay in its environment. `CACHE`, `MEDIA_VERSION` and `SCRIPTS` of earlier setups that the
+project does not declare are ignored with a note (`RETIRED_SWITCHES`; Server OPS still sends `CACHE=yes`). Layout decides the ref: one repository (no
 `app/public/.git`) checks out the deployed commit (REF, the pipeline commit, or the history's rollback target) and
 follows the history afterwards; a separate code repository keeps the environment checkout on the pipeline commit and
 deploys REF of `app/public`, which is only fetched; an empty REF there is the tip of `origin/<DEPLOY_BRANCH>`
@@ -682,7 +695,7 @@ for another), `make deploy` and `make deploy-health`. A run passes the lock's de
 `SETUP_DEPLOY_LOCK` and do not wait, and the lock is released by closing, never unlocked. `make deploy` records its
 entry right after the rsync as `"failed": "incomplete"` and replaces it when it completes, or names the step that
 failed after the copy (`protected-files`, `manifest`, `removals`, `after-rsync`, `modules`, `migrations`,
-`translations`, `schema`, `cache`, `media`, `reload`, or a deploy script's label such as `after-deploy/common/010-x.sh`): the history always names the code the target holds; every history write
+`translations`, `schema`, or a deploy script's label such as `after-deploy/common/010-x.sh`): the history always names the code the target holds; every history write
 is atomic. Release pruning keeps the newest `KEEP_RELEASES` completed releases (the rollback target among them) and the
 one the target holds, however many failed since.
 A monorepo build root (`Step.monorepo`: `app/Makefile` under the build root, which is the git top level) keeps
@@ -696,7 +709,7 @@ event `setup`). `DEPLOY_EXPECTED_LIVE` (40 hex or `none`) must equal the history
 attempt file `attempts/<id>.json` holds `outcome`/`reason` (updated) and `events` (appended only), each write a
 temporary file renamed into place: the pipeline's `accepted`, `settings` (empty optional names), `images`, `rollback`,
 `repair`; `make deploy attempt=` adds `attempt` to its history entries and, for a deploy, `backup` (file name, bytes),
-`code`, `hook` (seconds), `migrations`, `cache`, `media`, `reload`, `after-deploy`, `scripts`. A refused new attempt gets a file with outcome `refused`.
+`code`, `hook` (seconds), `migrations`, `after-deploy`. A refused new attempt gets a file with outcome `refused`.
 `make deploy-health` (`project_deploy_health`, before `Project`: a workflow step without secrets runs it) asks
 `DEPLOY_HEALTH_PATHS` + the caller's `DEPLOY_HEALTH_EXTRA` (≤30, validated) with `http.client` (no redirects; 10 s
 for the whole request, a watchdog shuts the socket down at that deadline, or at the release wait's when earlier; one retry after a timeout, connection error or 5xx; 200-399 pass): this host's `PUBLISH_ADDRESS:LOCALHOST_PORT` with
@@ -782,7 +795,7 @@ checkout keeps its scoped credentials for publication; test checkouts use `persi
 6. Stage/prod refuse to start without limits, allowlists for tools, and (for releases) `APP_UID`.
 7. Tests run only against ENV=test; deploys never delete files the code does not track, nor protected paths.
 8. Every setup step that reads or changes application-specific things follows `PROFILE`; an empty
-   (generic) profile never reads or touches PrestaShop things (`ps_module`, module upgrades, PS paths).
+   (generic) profile never reads or touches PrestaShop things (`ps_module`, PS paths).
    Checked per step (`project_prestashop.is_prestashop`): keys, PHP start/`check`/`doctor` adapter,
    `PS_RELEASE*`/`PS_ADMIN_DIR` (refused), `app-prepare`, safe after-import SQL, `${DB_PREFIX}`/`${PS_SSL}`
    and the registry/recipe `{p}` (refused), shop policy after a load, PS 1.6 data-set key, cache-clear,

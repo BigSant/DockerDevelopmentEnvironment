@@ -33,16 +33,18 @@ images yet, when setup moved since they were built, or when the commits from the
 one touch what the images or the containers are made of; a rollback stays code-only. CRON (default auto:
 when those commits touch config/cron/) runs make cron-reload after the deploy, because the running cron
 container reads its crontab only at start and nothing above recreates it for a changed mounted file.
-CACHE (default auto) goes to make deploy, which clears the application cache when the deploy changes what it
-holds (cache_needed); yes always, no never. MEDIA_VERSION (default auto) too: PrestaShop's theme asset cache and CSS/JS
-versions, raised when the deployed commits change DEPLOY_MEDIA_PATHS (media_needed). SCRIPTS names deploy scripts of
-config/deploy/scripts/ (space-separated) that make deploy runs last; an unknown one is refused before anything changes.
-
+What the deployed code needs (the application cache, module upgrades, CSS/JS versions) is the project's own deploy
+scripts' (project_scripts). A project steers them with its own pipeline variables: every variable its pipeline file
+declares (bitbucket-pipelines.yml variables:, GitHub workflow_dispatch inputs) besides setup's own goes, when set, to
+make deploy vars=<names> and from there unchanged to the after-rsync and after-deploy scripts (a name or value setup
+cannot pass on is refused before anything changes). CACHE, MEDIA_VERSION and SCRIPTS of earlier setups that the
+project does not declare are ignored with a note (Server OPS still sends CACHE=yes).
 make pipeline-rollback (kind rollback: the custom rollback-stage / rollback-production pipelines) returns to an earlier
 completed deploy: REF names its code commit (empty: the deploy before the last, as ROLLBACK=yes), IMAGES as above
-(auto: no). Before the checkout changes anything: make db-backup, then make db-rollback deployed=<commit> undoes the
-setup migrations the later deploys applied (refused before any change when one has no usable rollback part), then make
-deploy rollback=1 to=<commit> cache=yes media=yes. Translation migrations stay (they have no way back). A files target
+(auto: no). Before the checkout changes anything: make db-backup, then make script-rollback deployed=<commit> runs the
+.rollback.sh of the script migrations the later deploys ran, newest first, and make db-rollback deployed=<commit> undoes
+the setup migrations they applied (refused before any change when one has no .rollback.sh or no usable rollback part),
+then make deploy rollback=1 to=<commit> (the scripts get DEPLOY_ROLLBACK=1 and the undone names). Translation migrations stay (they have no way back). A files target
 has no database there: no backup, no migrations. ROLLBACK=yes of pipeline-deploy still works as before.
 A files target (target.env DEPLOY_MODE=files: the code goes to a server without Docker) keeps all of this but what
 needs containers or a database there: IMAGES only builds the release images here (make release, which the release
@@ -71,8 +73,8 @@ Opt-in, for a caller that tracks its deploys (AI OS; project_attempts):
       that commit (none: no deploy yet).
   HEALTH=auto|yes|no (auto): after the deploy, make deploy-health when the deployed commit configures it
       (DEPLOY_HEALTH_PATHS or DEPLOY_HEALTH_RELEASE_PATH) or the caller passes DEPLOY_HEALTH_EXTRA; no leaves it to the
-      caller's own step. On prod, a failed check (or any failure after the code was copied: the hook, migrations,
-      cache, reload) rolls back automatically (make deploy rollback=1) and checks again; the attempt is rolled_back
+      caller's own step. On prod, a failed check (or any failure after the code was copied: a script, migrations)
+      rolls back automatically (make deploy rollback=1) and checks again; the attempt is rolled_back
       only when that check passes. A project that configures none of it deploys as before.
 GitHub's DEPLOY_VARIABLES_JSON / DEPLOY_SECRETS_JSON are expanded first, so each of these may come from them too.
 """
@@ -100,11 +102,13 @@ RESERVED_PREFIXES = ('GITHUB_', 'RUNNER_', 'ACTIONS_')
 ENVIRONMENT_NAME = re.compile(r'[A-Za-z_][A-Za-z0-9_]*')
 # One ref variable; the per-layout names of the former project scripts keep working.
 REF_VARIABLES = ('REF', 'APP_REF', 'SHOP_REF')
-SWITCHES = (('IMAGES', 'no'), ('CRON', 'auto'), ('CACHE', 'auto'), ('MEDIA_VERSION', 'auto'), ('ROLLBACK', 'no'),
-            ('BACKUP', 'no'), ('HEALTH', 'auto'))
-# Switches that take auto: the step decides IMAGES and CRON from the commits it deploys, make deploy decides CACHE,
-# and HEALTH runs make deploy-health when the deployed commit configures a check.
-AUTO_SWITCHES = ('IMAGES', 'CRON', 'CACHE', 'MEDIA_VERSION', 'HEALTH')
+SWITCHES = (('IMAGES', 'no'), ('CRON', 'auto'), ('ROLLBACK', 'no'), ('BACKUP', 'no'), ('HEALTH', 'auto'))
+# Switches that take auto: the step decides IMAGES and CRON from the commits it deploys, and HEALTH runs
+# make deploy-health when the deployed commit configures a check.
+AUTO_SWITCHES = ('IMAGES', 'CRON', 'HEALTH')
+# Switches of earlier setups that are the project's now (its scripts): ignored with a note unless the project
+# declares them as its own pipeline variables.
+RETIRED_SWITCHES = ('CACHE', 'MEDIA_VERSION', 'SCRIPTS')
 ATTEMPT_VARIABLE, EXPECTED_VARIABLE = 'DEPLOY_ATTEMPT', 'DEPLOY_EXPECTED_LIVE'
 RUN_MARKER = 'pipeline-run.json'
 # setup-server's deploy target files at a monorepo build root, which the repository must not track.
@@ -479,12 +483,8 @@ def checked_step(directory, root, environment, environ, provider, deployment, ou
             if switches[name] not in allowed:
                 raise Refusal(f"{name} must be {', '.join(allowed[:-1])} or {allowed[-1]}, not {switches[name]!r}")
         if kind == 'rollback':
-            switches.update(ROLLBACK='yes', CACHE='yes', MEDIA_VERSION='yes', BACKUP='no')
+            switches.update(ROLLBACK='yes', BACKUP='no')
         rollback = switches['ROLLBACK'] == 'yes'
-        switches['SCRIPTS'] = '' if rollback else ' '.join(project_scripts.parse_names(environ.get('SCRIPTS')))
-        bad = [name for name in switches['SCRIPTS'].split() if not project_scripts.NAME.fullmatch(name.removesuffix('.sh'))]
-        if bad:
-            raise Refusal(f"SCRIPTS names deploy scripts of config/deploy/scripts/ (letters, digits, . _ -): {' '.join(bad)}")
         if mode == 'follow' and not rollback:
             mode = 'known'
         if mode == 'known':
@@ -642,7 +642,7 @@ def auto_rollback(step, record, switches):
     try:
         if not step.separate:
             step.checkout(to)
-        step.make('deploy', 'rollback=1', f'cache={switches["CACHE"]}', *attempt)
+        step.make('deploy', 'rollback=1', *project_vars(switches), *attempt)
     except (Refusal, subprocess.CalledProcessError, OSError, ValueError) as error:
         step.say(f'The rollback failed ({error}); ENV={step.environment} may not be serving. Check it and run '
                  f'make deploy ENV={step.environment} rollback=1 or deploy a known release.')
@@ -698,8 +698,9 @@ def rollback_code(step, ref):
 
 
 def rollback_database(step, record, code):
-    """make pipeline-rollback, before the checkout: a backup of the target database, then the setup migrations the
-    deploys after code's applied undone (db-rollback checks every one before it changes anything). A files target
+    """make pipeline-rollback, before the checkout: a backup of the target database, then the script migrations and
+    the setup migrations the deploys after code's applied undone (script-rollback checks both before it changes
+    anything, db-rollback its own). A files target
     has no database setup manages there."""
     from project_deploy import migrations_after
     try:
@@ -710,15 +711,46 @@ def rollback_database(step, record, code):
         step.say(f'Note: ENV={step.environment} is a files deploy target: {NO_DATABASE}, no backup and no migrations to '
                  'undo.')
         return
-    names = migrations_after(read_history(step.directory, step.environment), code)
+    entries = read_history(step.directory, step.environment)
+    names = migrations_after(entries, code)
+    scripts = migrations_after(entries, code, 'script_migrations')
     step.make('db-backup')
     record.event('backup', 'ok')
+    if scripts:
+        # First, while the live checkout still has their files; it checks the setup migrations' rollback parts too.
+        step.make('script-rollback', f'deployed={code}')
+        record.event('script-migrations', 'ok', rolled_back=scripts)
     if names:
         step.make('db-rollback', f'deployed={code}')
         record.event('migrations', 'ok', rolled_back=names)
-    else:
-        print(f'==> No setup migrations to undo: the deploys after {code[:12]} applied none', file=step.out, flush=True)
+    elif not scripts:
+        print(f'==> No setup or script migrations to undo: the deploys after {code[:12]} applied none', file=step.out,
+              flush=True)
     step.say('Note: translation migrations are not undone (they have no way back); the back office keeps their texts.')
+
+
+def project_variables(step, environ):
+    """The project variables of this run: the names the deployed commit's pipeline file declares (setup's own aside)
+    that the step's environment sets, each checked (project_scripts.check_variable). The values stay in the
+    environment make deploy inherits; a retired switch the project does not declare is ignored with a note."""
+    declared = project_scripts.declared_variables(step.directory)
+    ignored = [name for name in RETIRED_SWITCHES if environ.get(name) and name not in declared]
+    if ignored:
+        step.say(f"Note: {' '.join(ignored)} ignored: setup no longer clears the cache, raises the CSS/JS versions or runs "
+                 "asked-for scripts on a deploy; the project's deploy scripts do, steered by the variables its own "
+                 'pipeline file declares.')
+    names = []
+    for name in declared:
+        if name in environ:
+            project_scripts.check_variable(name, environ[name])
+            names.append(name)
+    return names
+
+
+def project_vars(switches):
+    """make deploy's vars= for the project variables (names only: the values are in its environment)."""
+    names = switches.get('VARIABLES') or []
+    return [f'vars={" ".join(names)}'] if names else []
 
 
 def run_step(step, environ, provider, deployment, ref, switches, record=None, follow=False, kind='deploy'):
@@ -790,12 +822,12 @@ def run_step(step, environ, provider, deployment, ref, switches, record=None, fo
             step.say(f"Warning: empty Deployment variables, their integrations stay off: {' '.join(empty)}")
         health, checked = health_wanted(step, switches['HEALTH'], environ)
         record.event('settings', 'ok', empty_settings=empty)
-        if switches['SCRIPTS']:
-            # The deployed commit's scripts: one it lacks is refused before the images or the code change.
-            try:
-                project_scripts.manual_scripts(step.directory, switches['SCRIPTS'].split())
-            except ValueError as error:
-                raise Refusal(str(error)) from None
+        # The deployed commit's scripts and the project variables they get, checked before the images or the code change.
+        try:
+            project_scripts.check_all(step.directory)
+            switches['VARIABLES'] = project_variables(step, environ)
+        except ValueError as error:
+            raise Refusal(str(error)) from None
         # The deployed commit's target: a files target runs no container and has no database setup manages.
         files = files_only(file_settings(step.directory, step.environment)[0])
         backup = switches['BACKUP'] == 'yes'
@@ -819,13 +851,11 @@ def run_step(step, environ, provider, deployment, ref, switches, record=None, fo
             record.event('images', 'skipped', reason=why)
         state['deploy'] = True
         if kind == 'rollback':
-            step.make('deploy', 'rollback=1', f'to={code}', 'cache=yes', 'media=yes', *attempt)
+            step.make('deploy', 'rollback=1', f'to={code}', *project_vars(switches), *attempt)
         elif rollback:
-            step.make('deploy', 'rollback=1', f'cache={switches["CACHE"]}', *attempt)
+            step.make('deploy', 'rollback=1', *project_vars(switches), *attempt)
         else:
-            step.make('deploy', f'ref={ref}', f'backup={1 if backup else 0}', f'cache={switches["CACHE"]}',
-                      *([f'media={switches["MEDIA_VERSION"]}'] if switches['MEDIA_VERSION'] != 'auto' else []),
-                      *([f'scripts={switches["SCRIPTS"]}'] if switches['SCRIPTS'] else []), *attempt)
+            step.make('deploy', f'ref={ref}', f'backup={1 if backup else 0}', *project_vars(switches), *attempt)
         state['restore'], state['deployed'] = False, True
         if rollback:
             record.event('rollback', 'ok', to=history_commit(step.history, 'last'), checked=health)
@@ -879,7 +909,7 @@ def run_step(step, environ, provider, deployment, ref, switches, record=None, fo
         if reached and history[-1].get('failed'):
             # make deploy records the step that failed after the copy (incomplete: it was killed).
             failed = history[-1]['failed']
-            reason = 'hook' if failed.startswith(('after-rsync', 'after-deploy/', 'scripts/')) else \
+            reason = 'hook' if failed.startswith(('after-rsync', 'after-deploy/')) else \
                 {'incomplete': 'interrupted'}.get(failed, failed)
         if reached and health and step.environment == 'prod' and not rollback:
             record.update(outcome='failed_after_code', reason=reason)

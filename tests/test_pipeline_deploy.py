@@ -197,29 +197,29 @@ class OneRepositoryTest(Fixture):
         self.assert_root("A")
 
         self.run_step(0, REF=c["A"])
-        self.assert_log(f"make deploy ENV=prod ref={c['A']} backup=0 cache=auto | head=A config=A env=A")
+        self.assert_log(f"make deploy ENV=prod ref={c['A']} backup=0 | head=A config=A env=A")
         env = parse_dotenv((self.app / "env/prod.env").read_text())
         self.assertEqual((env["APP_UID"], env["APP_GID"]), (str(os.getuid()), str(os.getgid())))
         self.run_step(0, APP_REF=c["B"])
         self.assert_log("head=B config=B env=B")
         self.run_step(0, BACKUP="yes")
-        self.assert_log(f"make deploy ENV=prod ref={c['C']} backup=1 cache=auto | head=C config=C env=C")
+        self.assert_log(f"make deploy ENV=prod ref={c['C']} backup=1 | head=C config=C env=C")
         self.assert_root("C")
 
         # rollback runs the previous release with its own config
         self.run_step(0, ROLLBACK="yes")
-        self.assert_log("make deploy ENV=prod rollback=1 cache=auto | head=B config=B env=B")
+        self.assert_log("make deploy ENV=prod rollback=1 | head=B config=B env=B")
         self.assert_root("B")
 
         # failed after the rsync: the config returns to the live commit
         self.run_step(3, FAIL="after-rsync")
-        self.assert_log(f"make deploy ENV=prod ref={c['C']} backup=0 cache=auto | head=C config=C env=C")
+        self.assert_log(f"make deploy ENV=prod ref={c['C']} backup=0 | head=C config=C env=C")
         self.assert_out("back at the previously live commit")
         self.assert_root("B")
 
         # rollback after a failed deploy returns to the last completed release
         self.run_step(0, ROLLBACK="yes")
-        self.assert_log("rollback=1 cache=auto | head=B config=B env=B")
+        self.assert_log("rollback=1 | head=B config=B env=B")
         self.assert_root("B")
 
         # failed before the rsync (nothing recorded)
@@ -258,7 +258,7 @@ class OneRepositoryTest(Fixture):
         warning = next(line for line in self.output.splitlines() if line.startswith("Warning: empty Deployment variables"))
         self.assertEqual(warning.rsplit(":", 1)[1].split(),
                          ["DATABASE_MONITOR_PASSWORD", "METRICS_HTPASSWD", "HTPASSWD_BUILDER", "ERP_API_KEY", "GRAFANA_TOKEN", "GRAFANA_BASE_URL"])
-        self.assert_log(f"make deploy ENV=prod ref={self.commits['C']} backup=0 cache=auto | head=C config=C env=C")
+        self.assert_log(f"make deploy ENV=prod ref={self.commits['C']} backup=0 | head=C config=C env=C")
         every = {name: "set-VALUE" for name in deployment_variables(self.app, "prod")}
         self.run_step(0, **every)
         self.assertNotIn("Warning", self.output)
@@ -324,7 +324,7 @@ class OneRepositoryTest(Fixture):
                          {"DEPLOY_MODE": "files", "DEPLOY_SSH": "shop@client.example", "DEPLOY_PATH": "/var/www/shop",
                           "DEPLOY_CONTEXT": None, "APP_UID": None})
         self.assertEqual([line.split(" |")[0] for line in self.make_log().splitlines()],
-                         ["make release ENV=prod", f"make deploy ENV=prod ref={self.commits['G']} backup=0 cache=auto"],
+                         ["make release ENV=prod", f"make deploy ENV=prod ref={self.commits['G']} backup=0"],
                          "the release images stay here for the build; no deploy-images, no cron-reload")
         self.assert_out("Note: BACKUP=yes skipped: files deploy target: no database managed here")
         self.assert_out("Note: CRON skipped")
@@ -358,7 +358,7 @@ class OneRepositoryTest(Fixture):
         self.assert_out("ENV=stage does not match the Bitbucket deployment environment production")
         # A deployment environment with another name needs ENV.
         self.run_step(0, environment="prod", BITBUCKET_DEPLOYMENT_ENVIRONMENT="production-eu")
-        self.assert_log(f"make deploy ENV=prod ref={self.commits['C']} backup=0 cache=auto")
+        self.assert_log(f"make deploy ENV=prod ref={self.commits['C']} backup=0")
         self.assert_root("C")
 
 
@@ -369,8 +369,12 @@ class SeparateCodeRepositoryTest(Fixture):
         super().setUp()
         common = "PROJECT_NAME=shop\nPROFILE=prestashop\nPS_VERSION=9.0.2\nSERVICES=pma\n"
         example = "MARK={0}\nAPP_UID=1012\nAPP_GID=1013\nDEPLOY_CONTEXT=shop-prod\nDEPLOY_SSH=user@shop\nDEPLOY_PATH=/home/user/shop\n"
+        # The project's own pipeline file declares MEDIA_VERSION: its scripts get it.
+        pipelines = ("pipelines:\n  custom:\n    deploy-production:\n      - variables:\n          - name: REF\n"
+                     "          - name: MEDIA_VERSION\n            default: \"auto\"\n")
         origin, self.environments = self.repository("environment", [
-            (name, {"env/common.env": common, "env/prod.env.example": example.format(name), "config/mark": f"{name}\n"})
+            (name, {"env/common.env": common, "env/prod.env.example": example.format(name), "config/mark": f"{name}\n",
+                    "bitbucket-pipelines.yml": pipelines})
             for name in ("E1", "E2")])
         shop, self.shop = self.repository("shop", [(name, {"index.php": f"<?php // {name}\n"}) for name in ("V1", "V2")])
         self.app = self.work / "root/app"
@@ -394,22 +398,22 @@ class SeparateCodeRepositoryTest(Fixture):
         self.run_step(0, SHOP_REF="v1", IMAGES="yes")
         self.assert_log("make release ENV=prod | head=E2 config=E2 env=E2")
         self.assert_log("make deploy-images ENV=prod | head=E2")
-        self.assert_log("make deploy ENV=prod ref=v1 backup=0 cache=auto | head=E2 config=E2 env=E2")
+        self.assert_log("make deploy ENV=prod ref=v1 backup=0 | head=E2 config=E2 env=E2")
         self.assert_root("E2")
         # The example names the hosting account; nothing is added for a remote target.
         self.assertEqual((self.app / "env/prod.env").read_text(), (self.app / "env/prod.env.example").read_text())
         self.assertEqual(git(self.app / "public", "rev-parse", "HEAD"), self.shop["V1"])
 
         self.run_step(0, REF="v2")
-        self.assert_log("make deploy ENV=prod ref=v2 backup=0 cache=auto")
+        self.assert_log("make deploy ENV=prod ref=v2 backup=0")
         self.run_step(0, ROLLBACK="yes")
-        self.assert_log("make deploy ENV=prod rollback=1 cache=auto | head=E2")
+        self.assert_log("make deploy ENV=prod rollback=1 | head=E2")
         history = json.loads((self.app / ".generated/release/prod/deployments.json").read_text())
         self.assertEqual(history[-1]["commit"], self.shop["V1"])
         # No REF: the tip of the shop's deploy branch (origin/HEAD), logged with its commit.
         self.run_step(0)
         self.assert_out(f"REF is empty: the tip of master in the shop repository, {self.shop['V2'][:12]}")
-        self.assert_log(f"make deploy ENV=prod ref={self.shop['V2']} backup=0 cache=auto | head=E2")
+        self.assert_log(f"make deploy ENV=prod ref={self.shop['V2']} backup=0 | head=E2")
         # DEPLOY_BRANCH names another branch: a missing one is refused before anything changes.
         common = self.app / "env/common.env"
         common.write_text(common.read_text() + "DEPLOY_BRANCH=release\n")
@@ -417,16 +421,26 @@ class SeparateCodeRepositoryTest(Fixture):
         self.assert_out("the shop repository has no branch origin/release (DEPLOY_BRANCH)")
         git(self.app, "checkout", "-q", "--", "env/common.env")
 
-    def test_media_version_and_scripts_go_to_make_deploy_and_unknown_scripts_are_refused(self):
-        self.run_step(0, REF="v1", MEDIA_VERSION="no")
-        self.assert_log("make deploy ENV=prod ref=v1 backup=0 cache=auto media=no | head=E2")
-        self.run_step(64, REF="v2", MEDIA_VERSION="maybe")
-        self.assert_out("MEDIA_VERSION must be yes, no or auto, not 'maybe'")
-        self.run_step(64, REF="v2", SCRIPTS="re index!")
-        self.assert_out("SCRIPTS names deploy scripts of config/deploy/scripts/")
-        self.run_step(64, REF="v2", SCRIPTS="reindex")
-        self.assert_out("No deploy script reindex in config/deploy/scripts/ (it has: none)")
-        self.assertEqual(self.make_log(), "", "refused before the images or the code change")
+    def test_project_variables_go_to_make_deploy_and_retired_switches_are_ignored(self):
+        # MEDIA_VERSION is the project's own (its pipeline file declares it); CACHE and SCRIPTS are setup's old ones.
+        self.run_step(0, REF="v1", MEDIA_VERSION="yes", CACHE="yes", SCRIPTS="reindex", OTHER="not declared")
+        self.assert_log("make deploy ENV=prod ref=v1 backup=0 vars=MEDIA_VERSION | head=E2")
+        self.assert_out("Note: CACHE SCRIPTS ignored")
+        self.run_step(0, REF="v2")
+        self.assert_log("make deploy ENV=prod ref=v2 backup=0 | head=E2")
+        self.run_step(64, REF="v2", MEDIA_VERSION="yes\nno")
+        self.assert_out("The project variable MEDIA_VERSION must be one line")
+        self.run_step(0, ROLLBACK="yes", MEDIA_VERSION="no")
+        self.assert_log("make deploy ENV=prod rollback=1 vars=MEDIA_VERSION | head=E2")
+        (self.app / "config/deploy/scripts").mkdir(parents=True)
+        (self.app / "config/deploy/scripts/reindex.sh").write_text("true\n")
+        git(self.app, "add", "config/deploy")
+        git(self.app, "-c", "user.email=t@example.invalid", "-c", "user.name=T", "-c", "commit.gpgsign=false", "commit",
+            "-q", "-m", "E3")
+        git(self.app, "push", "-q", "origin", "HEAD:refs/heads/e3")
+        self.pipeline_commit = git(self.app, "rev-parse", "HEAD")
+        self.run_step(64, REF="v2")
+        self.assert_out("config/deploy/scripts/ is no longer run")
 
     def test_the_rollback_pipeline_backs_up_undoes_the_later_migrations_and_returns_to_ref(self):
         self.run_step(0, REF="v1")
@@ -440,14 +454,14 @@ class SeparateCodeRepositoryTest(Fixture):
         v1 = self.shop["V1"]
         self.assertEqual([line.split(" |")[0] for line in self.make_log().splitlines()],
                          ["make db-backup ENV=prod", f"make db-rollback ENV=prod deployed={v1}",
-                          f"make deploy ENV=prod rollback=1 to={v1} cache=yes media=yes"])
+                          f"make deploy ENV=prod rollback=1 to={v1}"])
         self.assert_out("translation migrations are not undone")
         history = json.loads((self.app / ".generated/release/prod/deployments.json").read_text())
         self.assertEqual((history[-1]["commit"], history[-1]["rollback"]), (v1, True))
         # Empty REF: the deploy before the last, here v2 again; its later deploys applied no migrations.
         self.run_step(0, action="pipeline-rollback")
         self.assertEqual([line.split(" |")[0] for line in self.make_log().splitlines()],
-                         ["make db-backup ENV=prod", f"make deploy ENV=prod rollback=1 to={self.shop['V2']} cache=yes media=yes"])
+                         ["make db-backup ENV=prod", f"make deploy ENV=prod rollback=1 to={self.shop['V2']}"])
 
     def test_a_failed_deploy_returns_the_environment_checkout(self):
         self.run_step(2, SHOP_REF="v2", FAIL="deploy", BITBUCKET_COMMIT=self.environments["E2"])
@@ -511,7 +525,7 @@ class GitHubOneRepositoryTest(GitHub, OneRepositoryTest):
         self.run_step(64, environment="stage")
         self.assert_out("ENV=stage does not match the GitHub deployment environment production")
         self.run_step(0, environment="prod", DEPLOY_ENVIRONMENT="Production-EU")
-        self.assert_log(f"make deploy ENV=prod ref={self.commits['C']} backup=0 cache=auto")
+        self.assert_log(f"make deploy ENV=prod ref={self.commits['C']} backup=0")
         # GitHub's environment names are matched without case, as Bitbucket's.
         self.run_step(0, DEPLOY_ENVIRONMENT="Production")
         self.assert_root("C")
@@ -560,11 +574,11 @@ class GitHubSeparateCodeRepositoryTest(GitHub, SeparateCodeRepositoryTest):
         self.assert_root("E1")
         self.secrets["PS_SECRET"] = "PS_SECRET-VALUE"
         self.run_step(0, SHOP_REF="v1", IMAGES="yes")
-        self.assert_log("make deploy ENV=prod ref=v1 backup=0 cache=auto | head=E2 config=E2 env=E2")
+        self.assert_log("make deploy ENV=prod ref=v1 backup=0 | head=E2 config=E2 env=E2")
         self.assert_root("E2")
         self.run_step(0, SHOP_REF="v2")
         self.run_step(0, ROLLBACK="yes", REF="")
-        self.assert_log("make deploy ENV=prod rollback=1 cache=auto | head=E2")
+        self.assert_log("make deploy ENV=prod rollback=1 | head=E2")
 
 
 class ExtraEnvironmentTest(Fixture):
@@ -591,7 +605,7 @@ class ExtraEnvironmentTest(Fixture):
 
     def test_the_deployment_environment_of_its_own_name_deploys_that_environment(self):
         self.run_step(0, REF=self.commits["A"])
-        self.assert_log(f"make deploy ENV=demo ref={self.commits['A']} backup=0 cache=auto | head=A config=A env=A")
+        self.assert_log(f"make deploy ENV=demo ref={self.commits['A']} backup=0 | head=A config=A env=A")
         self.assertTrue((self.app / "env/demo.env").is_file())
         self.assertTrue((self.app / ".generated/release/demo/deployments.json").is_file())
         self.run_step(64, REF=self.commits["B"])
@@ -707,7 +721,7 @@ class AutoSwitchTest(Fixture):
         self.write_lock()
         self.run_step(0, IMAGES="auto", ROLLBACK="yes")
         self.assertNotIn("make release", self.make_log(), "a rollback stays code-only")
-        self.assert_log("make deploy ENV=prod rollback=1 cache=auto")
+        self.assert_log("make deploy ENV=prod rollback=1")
 
     def test_cron_auto_reloads_after_the_deploy_when_the_crontab_changed(self):
         c = self.commits
@@ -717,7 +731,7 @@ class AutoSwitchTest(Fixture):
         self.run_step(0, REF=c["C"])
         self.assert_out(f"CRON=auto: yes (changed since {c['B'][:12]}: config/cron/crontab)")
         self.assertEqual([line.split(" |")[0] for line in self.make_log().splitlines()],
-                         [f"make deploy ENV=prod ref={c['C']} backup=0 cache=auto", "make cron-reload ENV=prod"],
+                         [f"make deploy ENV=prod ref={c['C']} backup=0", "make cron-reload ENV=prod"],
                          "after the deploy, on the deployed checkout")
         self.assert_log("make cron-reload ENV=prod | head=C")
         # a rollback over a crontab change reloads too
@@ -748,7 +762,7 @@ class TemplateTest(unittest.TestCase):
         self.assertEqual(list(model["pipelines"]["custom"]),
                          ["deploy-stage", "deploy-production", "rollback-stage", "rollback-production"])
         for name, deployment, target, names in (
-                ("deploy-stage", "Staging", "pipeline-deploy", ["REF", "IMAGES", "CRON", "CACHE", "MEDIA_VERSION", "BACKUP", "SCRIPTS"]),
+                ("deploy-stage", "Staging", "pipeline-deploy", ["REF", "IMAGES", "CRON", "BACKUP"]),
                 ("deploy-production", "Production", "pipeline-deploy", None),
                 ("rollback-stage", "Staging", "pipeline-rollback", ["REF", "IMAGES"]),
                 ("rollback-production", "Production", "pipeline-rollback", None)):
@@ -775,12 +789,11 @@ class TemplateTest(unittest.TestCase):
         self.assertEqual([line for line in text.splitlines() if line.lstrip().startswith("#")], [])
         model = yaml.safe_load(text)
         inputs = model[True]["workflow_dispatch"]["inputs"]  # YAML 1.1 reads the key on as true
-        self.assertEqual(list(inputs), ["environment", "operation", "ref", "images", "cron", "cache", "media_version",
-                                        "backup", "scripts"])
+        self.assertEqual(list(inputs), ["environment", "operation", "ref", "images", "cron", "backup"])
         self.assertEqual(inputs["environment"]["options"], list(DEPLOYMENT_ENVIRONMENTS))
         for name, options, default in (("images", ["auto", "no", "yes"], "auto"), ("cron", ["auto", "no", "yes"], "auto"),
                                        ("operation", ["deploy", "rollback"], "deploy"),
-                                       ("media_version", ["auto", "no", "yes"], "auto"), ("backup", ["no", "yes"], "no")):
+                                       ("backup", ["no", "yes"], "no")):
             self.assertEqual((inputs[name]["type"], sorted(inputs[name]["options"]), inputs[name]["default"]),
                              ("choice", options, default))
         job = model["jobs"]["deploy"]
@@ -792,8 +805,7 @@ class TemplateTest(unittest.TestCase):
         self.assertEqual(step["env"], {
             "DEPLOY_ENVIRONMENT": "${{ inputs.environment }}", "OPERATION": "${{ inputs.operation }}",
             "REF": "${{ inputs.ref }}", "IMAGES": "${{ inputs.images }}", "CRON": "${{ inputs.cron }}",
-            "CACHE": "${{ inputs.cache }}", "MEDIA_VERSION": "${{ inputs.media_version }}", "BACKUP": "${{ inputs.backup }}",
-            "SCRIPTS": "${{ inputs.scripts }}",
+            "BACKUP": "${{ inputs.backup }}",
             "BUILD_ROOT": "${{ vars.BUILD_ROOT }}", SECRETS_JSON: "${{ toJSON(secrets) }}",
             VARIABLES_JSON: "${{ toJSON(vars) }}"})
         self.assertIn('make -C "$BUILD_ROOT/app" "pipeline-$OPERATION"', step["run"])

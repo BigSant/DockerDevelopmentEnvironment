@@ -28,25 +28,11 @@ on:
         type: choice
         options: ["auto", "no", "yes"]
         default: "auto"
-      cache:
-        description: Clear the application cache (auto = when the deploy changes what it holds)
-        type: choice
-        options: ["auto", "no", "yes"]
-        default: "auto"
-      media_version:
-        description: Raise the CSS/JS versions (auto = when .js, .css or .scss files changed)
-        type: choice
-        options: ["auto", "no", "yes"]
-        default: "auto"
       backup:
-        description: Back up the database before the scripts, upgrades and migrations
+        description: Back up the database before the scripts and migrations
         type: choice
         options: ["no", "yes"]
         default: "no"
-      scripts:
-        description: Scripts of config/deploy/scripts/ to run after the deploy (space-separated names)
-        type: string
-        default: ""
 
 permissions:
   contents: read
@@ -67,10 +53,7 @@ jobs:
           REF: ${{ inputs.ref }}
           IMAGES: ${{ inputs.images }}
           CRON: ${{ inputs.cron }}
-          CACHE: ${{ inputs.cache }}
-          MEDIA_VERSION: ${{ inputs.media_version }}
           BACKUP: ${{ inputs.backup }}
-          SCRIPTS: ${{ inputs.scripts }}
           BUILD_ROOT: ${{ vars.BUILD_ROOT }}
           DEPLOY_SECRETS_JSON: ${{ toJSON(secrets) }}
           DEPLOY_VARIABLES_JSON: ${{ toJSON(vars) }}

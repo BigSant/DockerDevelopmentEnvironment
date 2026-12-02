@@ -40,7 +40,7 @@ CAPABILITY = 'release-hardened-v1'
 BASE_CAPABILITIES = ('deploy-attempt-v1', 'deploy-health-v1', 'deploy-status-v1', 'release-build-network-v1',
                      'test-session-v1', 'test-session-v2', 'test-session-v3', 'test-session-v4',
                      'test-session-v5', 'test-session-v6', 'test-session-v7', 'media-set-v1', 'e2e-shop-source-v1',
-                     'app-build-v1', 'deploy-scripts-v1', 'media-version-v1', 'rollback-pipeline-v1')
+                     'app-build-v1', 'deploy-scripts-v2', 'rollback-pipeline-v1', 'script-migrations-v1')
 
 
 # The job's request for a hardened deploy: a workflow that probed release-hardened-v1 passes it, and make deploy then
@@ -62,8 +62,8 @@ def refusal(settings):
     """Why isolation cannot apply to these settings (None: it can)."""
     from project_target import files_only
     if files_only(settings):
-        return ('RELEASE_ISOLATION=container needs a Docker deploy target: with DEPLOY_MODE=files the after-rsync-files '
-                'hook and the cache clear run on the target itself, outside any sandbox')
+        return ('RELEASE_ISOLATION=container needs a Docker deploy target: with DEPLOY_MODE=files the deploy scripts '
+                'run on the target itself, outside any sandbox')
     if settings.get('DEPLOY_SSH'):
         return ('RELEASE_ISOLATION=container needs a deploy target on this machine (no DEPLOY_SSH): the sandbox '
                 'container mounts the release and the target code here. Untrusted deploys to another server stay refused')
@@ -362,16 +362,6 @@ class Sandbox:
                    'options': [option for option in options if option != '--ignore-existing'],
                    'ignore_existing': '--ignore-existing' in options}
         self.call('push', data=json.dumps(request).encode(), deploy=True)
-
-    def module_versions(self):
-        """{module: version} of the release's PrestaShop modules, read in the sandbox (no link followed, regular files
-        only, size-capped) and checked here."""
-        versions = json.loads(self.call('modules', capture=True) or b'{}')
-        if not isinstance(versions, dict):
-            raise ValueError('The release sandbox gave no module list: refused')
-        return {name: version for name, version in versions.items()
-                if isinstance(name, str) and isinstance(version, str) and re.fullmatch(r'[A-Za-z0-9_]{1,64}', name)
-                and re.fullmatch(r'[A-Za-z0-9._+-]{1,32}', version)}
 
     def release_directories(self, path):
         """The directory names in the release's path (not following links), checked."""
