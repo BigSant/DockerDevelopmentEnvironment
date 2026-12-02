@@ -13,6 +13,8 @@ change (say how). An empty section still releases a patch.
 
 ## Unreleased
 
+## 7.0.2
+
 - **nginx-proxy starts with long host names.** A test session's `<PROJECT_NAME>-<12 hex>.test.local` and its tools'
   subdomains (or a long `PROJECT_NAME`, a project's own server names) overflowed nginx's default
   `server_names_hash_bucket_size` on some hosts: "could not build server_names_hash", and the proxy restarted forever
