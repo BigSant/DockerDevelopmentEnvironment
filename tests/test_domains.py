@@ -21,6 +21,24 @@ from project_metrics import resolve_metrics
 VALUES = {'DOMAIN_LT': 'demo.local', 'DOMAIN_LV': 'lv.demo.local', 'DOMAIN_EE': 'Ee.Demo.Local'}
 
 
+class ServerNamesHashTest(unittest.TestCase):
+    """A long host name (a long PROJECT_NAME, a test session's <name>-<12 hex>.test.local, its tools' www.mailpit.
+    subdomains, a project's own server names) overflowed nginx's default bucket on some hosts: nginx-proxy stopped with
+    "could not build server_names_hash, you should increase server_names_hash_bucket_size: 64" and restarted forever.
+    Every ENV's proxy sets room for names far longer than any of setup's."""
+
+    def test_the_proxy_has_room_for_long_host_names(self):
+        text = (ROOT / 'docker/docker/nginx-proxy/conf/nginx.conf').read_text()
+        http = text[text.index('http {'):]
+        bucket = re.search(r'^\s*server_names_hash_bucket_size\s+(\d+);', http, re.M)
+        size = re.search(r'^\s*server_names_hash_max_size\s+(\d+);', http, re.M)
+        self.assertTrue(bucket and size, 'both set in the http block')
+        self.assertGreaterEqual(int(bucket[1]), 128)
+        self.assertGreaterEqual(int(size[1]), 1024)
+        longest = 'www.mailpit.' + 'delta-new-e43671c346be.test.local'
+        self.assertLess(len(longest) + 16, int(bucket[1]), 'a session\'s longest tool name fits with room to spare')
+
+
 class ResolveTest(unittest.TestCase):
     def test_a_single_hostname_stays_exactly_as_before(self):
         for raw in ('demo.local', 'Demo.Local', 'localhost'):
