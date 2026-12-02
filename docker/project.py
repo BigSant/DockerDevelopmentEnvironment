@@ -38,6 +38,8 @@ ALLOWLISTED_TOOLS = ('pma', 'mailpit', 'cron', 'dbmonitor', 'backup', 'metrics')
 # and model rendering stay on this build machine, and lifecycle commands use the release model.
 LOCAL_COMPOSE_COMMANDS = ('build', 'config', 'images', 'pull')
 RELEASE_COMPOSE_COMMANDS = ('up', 'down', 'run', 'create', 'start', 'rm')
+# PLAYWRIGHT_COMMAND when a project has no config/playwright/ of its own and sets none.
+E2E_RUNNER_COMMAND = 'sh /e2e/config/run-e2e.sh --server-ops-session'
 LEGACY_CORE_INCLUDE = re.compile(r"ROOT_DIRECTORY\}?/docker/(nginx-proxy|apache|mysql|mariadb|php-fpm)/docker-compose\.yml")
 def env_file_keys(env_files):
     """Keys the env files name, with the value the last one gives ('' when it leaves it blank)."""
@@ -152,6 +154,21 @@ class Project:
             self.process_env.update(PROJECT_E2E_TESTS_DIRECTORY=str(self.session['tests']),
                                     PROJECT_E2E_CONFIG_DIRECTORY=str(self.session['config']),
                                     PROJECT_E2E_SHOP_DIRECTORY=str(self.session['app']))
+        # The e2e configuration: the project's (or a session's) config/playwright/ when it holds any file, else setup's
+        # own runner (docker/runtime/e2e: run-e2e.sh for make autotest-prepare / autotest-e2e and Server OPS sessions,
+        # with the autotest overlay in ENV=test). A project's own directory replaces setup's as a whole.
+        own_e2e = Path(self.process_env['PROJECT_E2E_CONFIG_DIRECTORY'])
+        self.e2e_runner = 'project' if own_e2e.is_dir() and any(own_e2e.iterdir()) else 'setup'
+        if self.e2e_runner == 'setup':
+            self.process_env['PROJECT_E2E_CONFIG_DIRECTORY'] = str(DOCKER_ROOT / 'runtime/e2e')
+        if not settings.get('PLAYWRIGHT_COMMAND'):
+            settings['PLAYWRIGHT_COMMAND'] = (E2E_RUNNER_COMMAND if self.e2e_runner == 'setup' else 'npx playwright test')
+        settings['E2E_SHOP'] = settings.get('E2E_SHOP') or settings['PROJECT_NAME']
+        if not re.fullmatch(r'[a-z0-9_]+', settings['E2E_SHOP']) and self.e2e_runner == 'setup' and 'playwright' in \
+                settings.get('SERVICES', '').split():
+            raise ValueError(f"E2E_SHOP '{settings['E2E_SHOP']}' is not a framework shop key (a-z, 0-9, _): set E2E_SHOP in "
+                             'env/common.env')
+        self.process_env['E2E_SHOP'] = settings['E2E_SHOP']
         stage_environments(settings)  # a bad name stops here, whatever ENV this command is for
         profile = settings['PROFILE']
         if profile == 'ps': profile = 'prestashop'
@@ -272,6 +289,9 @@ class Project:
         # Selected catalogue services load right after the project's base sources.
         for name in services:
             self.command += ["-f", str(DOCKER_ROOT / "docker" / name / "docker-compose.yml")]
+        # setup's e2e runner in ENV=test: the stack has no way out (the project's compose/test.yaml merges on top).
+        if environment == 'test' and 'playwright' in services and self.e2e_runner == 'setup':
+            self.command += ["-f", str(DOCKER_ROOT / "docker/playwright/autotest.yml")]
         # The metrics service reads the cron history only when the project runs cron.
         if 'metrics' in services and 'cron' in services:
             self.command += ["-f", str(DOCKER_ROOT / "docker/metrics/cron.yml")]

@@ -20,6 +20,25 @@ be served (an old Symfony container, OPcache with `validate_timestamps=0` on pro
 `/proc/1/comm` being `php-fpm*` so a files target never signals the host's PID 1). Module upgrades are not a deploy
 step any more: run them when a module is updated. `doc/lt/09-aplinkos.md` (Deploy scriptai) has an example of each. A project with `config/deploy/scripts/` must move those scripts into a phase directory (refused
 otherwise). `DEPLOY_CACHE_CLEAR_PATHS`, `DEPLOY_MEDIA_PATHS` and `DEPLOY_PHP_RELOAD` are gone.
+A project that copied the framework autotest runner (FORSENA's files) deletes its copies: `bin/autotest-prepare`,
+`bin/autotest-e2e`, `bin/autotest-lib.sh`, `config/playwright/{run-e2e.sh,e2e-lib.sh,e2e-probe.cjs,session-env.cjs}`,
+`compose/test.yaml` when it only isolates the stack, the tests of those scripts in `tests/autotest/` and
+`PLAYWRIGHT_COMMAND`; it sets `E2E_SHOP` when the framework's shop key is not `PROJECT_NAME`. A `config/playwright/`
+that keeps any file still replaces setup's runner as a whole.
+
+- **The framework e2e runner in setup (`autotest-v1`).** What every project with the shared Playwright framework
+  copied now comes with setup: `make autotest-prepare` (after `make test-prepare`: the ENV=test stack proven to have no
+  way out, fresh BO/FO accounts and a tie marker in the test database only, the runner's npm packages) and
+  `make autotest-e2e [args=…]` (the run, the stack checked right before and after: RUN INVALID when it changed), both
+  from `docker/autotest/`; `make autotest-egress-probe` proves a running stack read-only. `docker/runtime/e2e/` is
+  mounted as `/e2e/config` when the project has no `config/playwright/` with files of its own (a test session: when
+  the session's configuration directory is empty), and `PLAYWRIGHT_COMMAND` then defaults to
+  `sh /e2e/config/run-e2e.sh --server-ops-session`. In ENV=test with `playwright` in `SERVICES`,
+  `docker/docker/playwright/autotest.yml` makes the project network internal (nginx-proxy alone also joins an edge
+  network) and passes `E2E_SHOP` (default `PROJECT_NAME`; a-z, 0-9, `_`), `AUTOTEST_SESSION` (from `TEST_SESSION`),
+  Server OPS' `AUTOTEST_WORKERS` / `AUTOTEST_EGRESS_*` and `AUTOTEST_BO_PATH` (`PS_ADMIN_DIR`); a project's
+  `compose/test.yaml` still merges on top. `make e2e url=` passes `E2E_SHOP` too. The offline tests of the scripts
+  (fakes for docker, curl, make, node, playwright) are `tests/autotest/test-scripts.sh`, run by `tests/test_autotest.py`.
 
 - **The build step in ENV=local and ENV=test (`app-build-v1`).** A project's `config/deploy/build.sh` (front-end
   assets: `npm ci && npm run build` in `_dev` folders, with `SETUP_BUILD_CACHE`) ran only in a deploy's release copy, so

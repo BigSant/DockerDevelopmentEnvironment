@@ -26,7 +26,9 @@ setup/
     docker/<service>/                 Dockerfile + docker-compose.yml per service (catalogue)
     profile/<profile>/                image-baked per-profile config (prestashop, akeneo)
     database-profile/<profile>/       NOT baked: default table registry, data-set recipe, safe after-import SQL
-    runtime/                          scripts used inside containers (start, templates, PS adapters, cron, dbmonitor, metrics)
+    runtime/                          scripts used inside containers (start, templates, PS adapters, cron, dbmonitor, metrics,
+                                      e2e/: the framework e2e runner mounted as /e2e/config)
+    autotest/                         host side of the e2e runner: make autotest-prepare / autotest-e2e / autotest-egress-probe
     compatibility.json                PrestaShop line -> supported PHP / MySQL / MariaDB
   templates/                          create-project sources (minimal, shared Makefile), pipelines/ (Bitbucket, GitHub)
   tools/live-probe/                   setup-probe.php: read-only PHP 5.6+ probe uploaded to a LIVE server -> setup settings report

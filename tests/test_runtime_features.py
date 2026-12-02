@@ -171,7 +171,7 @@ define('_DB_PREFIX_', 'custom_');
             initialize_test(project)
         session=Project(app,'test').model()
         self.assertFalse(session['services']['nginx-proxy'].get('ports'), 'TEST_HOST_ROUTE=off publishes no port, whatever PUBLISH_ADDRESS says')
-        self.assertTrue(next(iter(session['networks'].values())).get('internal'), 'the session reaches nothing but itself')
+        self.assertTrue(session['networks']['network_app'].get('internal'), 'the session reaches nothing but itself')
         playwright=session['services']['playwright']
         self.assertEqual((playwright['mem_limit'], playwright['memswap_limit'], playwright['cpus'], playwright['pids_limit']),
                          ('1073741824', '1073741824', 1.5, 1024))
@@ -181,7 +181,12 @@ define('_DB_PREFIX_', 'custom_');
         (app/'env/test.env').write_text((app/'env/test.env').read_text().replace('TEST_HOST_ROUTE=off', 'TEST_HOST_ROUTE=on'))
         local_test=Project(app,'test').model()
         self.assertTrue(local_test['services']['nginx-proxy'].get('ports'), 'a developer\'s ENV=test keeps its ports')
-        self.assertFalse(next(iter(local_test['networks'].values())).get('internal'))
+        self.assertTrue(local_test['networks']['network_app'].get('internal'), 'setup\'s e2e runner: no way out of the stack')
+        self.assertFalse(local_test['networks']['autotest_edge'].get('internal'), 'only nginx-proxy reaches the published ports')
+        (app/'config/playwright').mkdir(parents=True)
+        (app/'config/playwright/playwright.config.cjs').write_text('module.exports = {};\n')
+        own_runner=Project(app,'test').model()
+        self.assertFalse(own_runner['networks']['network_app'].get('internal'), 'a project runner: the network as before')
 
     def session_project(self, services='playwright metrics cron'):
         """A project with metrics and cron as setup-server's test session renders it (TEST_SESSION=on)."""
@@ -260,8 +265,12 @@ define('_DB_PREFIX_', 'custom_');
         self.assertTrue(playwright['read_only'])
         self.assertEqual(playwright['tmpfs'], ['/tmp:size=256m,mode=1777'])
         mounts={volume['target']: volume for volume in playwright['volumes']}
-        for target, source in (('/e2e/tests', content/'tests'), ('/e2e/config', content/'config')):
+        # An empty configuration directory: setup's own e2e runner, read-only; one with files: the session's.
+        for target, source in (('/e2e/tests', content/'tests'), ('/e2e/config', ROOT/'docker/runtime/e2e')):
             self.assertEqual((Path(mounts[target]['source']), mounts[target].get('read_only')), (source, True), target)
+        (content/'config/playwright.config.cjs').write_text('module.exports = {};\n')
+        own={volume['target']: volume for volume in Project(app,'test').model()['services']['playwright']['volumes']}
+        self.assertEqual((Path(own['/e2e/config']['source']), own['/e2e/config'].get('read_only')), (content/'config', True))
 
     def test_the_session_validator_refuses_what_the_overlay_would_not_allow(self):
         app, content = self.session_project('playwright')

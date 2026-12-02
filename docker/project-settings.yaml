@@ -96,7 +96,8 @@ services:
       POST_IMPORT_SQL_DIRECTORY: ${POST_IMPORT_SQL_DIRECTORY-}
       FIXTURES_DIRECTORY: ${FIXTURES_DIRECTORY-}
       PHPSTAN_BASELINE_FILE: ${PHPSTAN_BASELINE_FILE-}
-      PLAYWRIGHT_COMMAND: ${PLAYWRIGHT_COMMAND-npx playwright test}
+      PLAYWRIGHT_COMMAND: ${PLAYWRIGHT_COMMAND-}
+      E2E_SHOP: ${E2E_SHOP-}
       CACHE_CLEAR_COMMAND: ${CACHE_CLEAR_COMMAND-}
       # The shop repository branch a pipeline deploys when REF is empty; empty: the branch origin/HEAD names.
       DEPLOY_BRANCH: ${DEPLOY_BRANCH-}

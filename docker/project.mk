@@ -12,7 +12,7 @@ PROJECT_RUNNER := $(SETUP_DIRECTORY)/docker/project.py
 #   make -s -f <setup>/docker/project.mk setup-capabilities PROJECT_DOCKER_DIRECTORY=<root>/app ENV=stage
 # The second also says release-hardened-v1 when that environment isolates its deploys (RELEASE_ISOLATION=container,
 # a target on this machine, Docker here); it reads the project's env files as data and runs none of its code.
-SETUP_CAPABILITIES := deploy-attempt-v1 deploy-health-v1 deploy-status-v1 release-build-network-v1 test-session-v1 test-session-v2 test-session-v3 test-session-v4 test-session-v5 test-session-v6 test-session-v7 media-set-v1 e2e-shop-source-v1 app-build-v1 deploy-scripts-v2 rollback-pipeline-v1 script-migrations-v1
+SETUP_CAPABILITIES := deploy-attempt-v1 deploy-health-v1 deploy-status-v1 release-build-network-v1 test-session-v1 test-session-v2 test-session-v3 test-session-v4 test-session-v5 test-session-v6 test-session-v7 media-set-v1 e2e-shop-source-v1 app-build-v1 deploy-scripts-v2 rollback-pipeline-v1 script-migrations-v1 autotest-v1
 setup-capabilities:
 	@$(if $(PROJECT_DOCKER_DIRECTORY),$(RUN_PROJECT) $@,echo '$(SETUP_CAPABILITIES)')
 
@@ -20,7 +20,7 @@ image-prune:
 	@$(RUN_PROJECT) $@ $(if $(filter 1,$(apply)),--apply,) $(if $(filter 1,$(cache)),--cache,)
 
 .PHONY: app-prepare app-build image-prune db-restrict-grants db-monitor-user setup schema-resolve db-migrate db-rollback migration-draft db-dataset db-load test-prepare test-sync phpunit release deploy-images deploy deploy-health deploy-status cron-reload tool-access pipeline-deploy pipeline-rollback deploy-variables module-pull
-.PHONY: help check config up build down ps logs phpstan phpstan-baseline phpcs e2e e2e-install doctrine doctrine-diff doctrine-build db-import db-import-plan schema-export schema-check schema-hook-install git-hooks restart composer npm cache-clear db-backup-prune runtime-info
+.PHONY: help check config up build down ps logs phpstan phpstan-baseline phpcs e2e e2e-install autotest-prepare autotest-e2e autotest-egress-probe doctrine doctrine-diff doctrine-build db-import db-import-plan schema-export schema-check schema-hook-install git-hooks restart composer npm cache-clear db-backup-prune runtime-info
 
 # Quote each value as one shell argument, including paths with whitespace.
 quote = '$(subst ','"'"',$(1))'
@@ -60,6 +60,9 @@ help:
 	@echo 'e2e [grep=RE] [grep_invert=RE] [files="a.spec.ts b.spec.ts:12"] [json=1] [storage_states="ROLE=/file.json ..."] [container=NAME] [memory=3072m] [run_env="AUTOTEST_WORKERS=2 ..."]: Playwright in ENV=test; json=1 adds data/playwright/report.json'
 	@echo 'e2e url=https://… [data=DIR] [...]: the same Playwright against a real address (STAGE/LIVE), on its own network'
 	@echo 'e2e-install: npm ci of tests/playwright from its package-lock.json (cached by the lock file; the runs stay read-only)'
+	@echo 'autotest-prepare: after make test-prepare, prove the ENV=test stack has no way out and give the framework fresh BO/FO accounts (setup e2e runner)'
+	@echo 'autotest-e2e [args="tests/sanity --read-only"]: the framework suite in ENV=test, the stack checked before and after the run'
+	@echo 'autotest-egress-probe: read-only live proof that the running ENV=test stack has no way out'
 	@echo 'phpstan-baseline / doctrine cmd=status: baseline and schema tools'
 	@echo 'doctrine-build: build only the optional migration tool, independently of application PHP'
 	@echo 'doctrine-diff [ref=HEAD]: generate a migration from committed schema to the local DB'
@@ -134,6 +137,18 @@ e2e:
 
 e2e-install:
 	@$(RUN_PROJECT) $@ $(call option,--container,container)
+
+# setup's e2e runner on a developer machine (docker/autotest): after make test-prepare, prove the ENV=test stack has no
+# way out and give the framework fresh accounts (autotest-prepare); run the suite checked before and after (autotest-e2e).
+AUTOTEST_RUN = AUTOTEST_PROJECT_ROOT=$(call quote,$(PROJECT_DOCKER_DIRECTORY)) SETUP_DIRECTORY=$(call quote,$(SETUP_DIRECTORY)) bash
+autotest-prepare:
+	@$(AUTOTEST_RUN) $(call quote,$(SETUP_DIRECTORY)/docker/autotest/autotest-prepare)
+
+autotest-e2e:
+	@$(AUTOTEST_RUN) $(call quote,$(SETUP_DIRECTORY)/docker/autotest/autotest-e2e) $(call given,args)
+
+autotest-egress-probe:
+	@$(AUTOTEST_RUN) $(call quote,$(SETUP_DIRECTORY)/docker/autotest/live-egress-probe.sh)
 
 doctrine-diff:
 	@$(RUN_PROJECT) $@ $(if $(ref),--ref $(call quote,$(ref)),)

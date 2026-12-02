@@ -1,0 +1,70 @@
+#!/usr/bin/env bash
+# Starts an e2e run (rounds 4-5): the container state is proven right BEFORE and again right AFTER
+# the run - a run during which it changed is declared invalid.
+#   make autotest-e2e [args='run-e2e.sh arguments']   e.g. make autotest-e2e args=tests/sanity | args=--read-only
+# 1. no developer credentials in the mounted tests directory; one verified local Docker endpoint;
+# 2. the expected compose config hashes (make config ENV=test + docker compose config --hash) and
+#    stack_check: EXACT networks by id for every container (nginx-proxy included), exact network
+#    members, config hashes; equal to the attestation make autotest-prepare wrote; php-fpm cannot
+#    connect out;
+# 3. a one-time grant for THIS run: tests/playwright/.autotest-run/<run id> (the e2e container sees
+#    tests/playwright READ-ONLY, so the run cannot write or alter grants), holding the run id, its
+#    creation time and the attestation's sha256; removed by a trap on every exit of this script.
+#    run-e2e.sh accepts it once, only for the run id it was started with, only for 120 s;
+# 4. `make e2e` (setup) runs; this script does NOT exec it;
+# 5. stack_check AGAIN: anything different from the attestation (a dependency recreated by
+#    `compose run`, a container moved) => "RUN INVALID", a marker file next to the results, exit 3.
+# Limit: a change that is reverted before step 5 is not seen.
+set -euo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"
+die() { echo "autotest-e2e: $*" >&2; exit "${2:-3}"; }
+# The environment repository (make passes it; by hand: run from its root).
+ROOT="${AUTOTEST_PROJECT_ROOT:-$PWD}"
+[ -f "$ROOT/env/common.env" ] || die "$ROOT is not an environment repository (no env/common.env) - run make autotest-e2e" 2
+ROOT="$(cd "$ROOT" && pwd)"
+cd "$ROOT"
+# shellcheck source=autotest-lib.sh
+. "$HERE/autotest-lib.sh"
+
+PROJECT="$(get PROJECT_NAME env/common.env)"
+[[ "$PROJECT" =~ ^[a-z0-9][a-z0-9_-]*$ ]] || die "PROJECT_NAME '$PROJECT' is not a setup project name"
+OUT=".generated/test/data/playwright"
+[ -f "$OUT/stack.attest" ] && [ -f "$OUT/autotest.env" ] || die "run make autotest-prepare first" 2
+why="$(dev_credentials_in tests/playwright/framework)" || die "refusing: $why"
+ENDPOINT="$(docker_endpoint)" || die "refusing: no verified local Docker endpoint (see above)"
+dk() { env -u DOCKER_HOST -u DOCKER_CONTEXT docker -H "$ENDPOINT" "$@"; }
+COMPOSE="${PROJECT}-test"
+NET="${PROJECT}-test-network"
+EDGE="${PROJECT}-test-edge"
+ATTEST="$(cat "$OUT/stack.attest")"
+
+[ "$(dk network inspect --format '{{.Internal}}' "$NET")" = true ] || die "refusing: $NET is not an internal network"
+HASHES="$(compose_hashes)" || die "refusing: the ENV=test compose model could not be hashed (see above)"
+NOW="$(stack_check "$HASHES")" || die "refusing: the ENV=test containers are not proven to have no way out (see above)"
+[ "$NOW" = "$ATTEST" ] || die "refusing: the ENV=test containers changed since make autotest-prepare (recreated, moved or another configuration) - run it again"
+PHP_CT="$(awk '$1 == "php-fpm" { print $2; exit }' <<<"$NOW")"
+probe="$(dk exec -i "$PHP_CT" php -r '$s = @fsockopen("1.1.1.1", 443, $e, $m, 5); echo $s ? "OPEN" : "CLOSED";' 2>/dev/null || true)"
+[ "$probe" = CLOSED ] || die "refusing: php-fpm can open a connection to the internet (probe: '${probe:-no answer}')"
+
+RUN_ID="$(new_run_id)"
+[[ "$RUN_ID" =~ ^[0-9a-f]{32}$ ]] || die "could not make a run id"
+GDIR="tests/playwright/.autotest-run"
+GRANT="$GDIR/$RUN_ID"
+mkdir -p "$GDIR"
+trap 'rm -f "$GRANT" "$GRANT.tmp"' EXIT
+SHA="$(printf '%s\n' "$ATTEST" | sha256sum | cut -d' ' -f1)"
+(umask 022; printf 'run %s\ncreated %s\nattestation %s\n' "$RUN_ID" "$(date +%s)" "$SHA" > "$GRANT.tmp" && mv -f "$GRANT.tmp" "$GRANT") || die "could not write $GRANT"
+
+cmd="sh /e2e/config/run-e2e.sh --run-id $RUN_ID --owner $(id -u):$(id -g)"
+for a in "$@"; do cmd+=" $(printf '%q' "$a")"; done
+set +e
+make e2e cmd="$cmd"
+rc=$?
+set -e
+# (the grant is removed by the EXIT trap - on this path, the RUN INVALID path and any failure)
+
+AFTER="$(stack_check "$HASHES" 2>&1)" && [ "$AFTER" = "$ATTEST" ] && exit "$rc"
+MARK="$OUT/RUN-INVALID-$RUN_ID.txt"
+{ echo "RUN INVALID: the ENV=test containers after run $RUN_ID differ from the attestation they were checked against before it."; echo "$AFTER"; } > "$MARK"
+echo "autotest-e2e: RUN INVALID - the containers changed during the run (see $MARK); its results prove nothing" >&2
+exit 3
