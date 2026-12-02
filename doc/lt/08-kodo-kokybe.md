@@ -135,7 +135,24 @@ Projektams su bendru Playwright framework'u (`tests/playwright/framework`, git s
 Projekte lieka tik tai, kas jo:
 
 - `env/common.env`: `SERVICES` su `playwright`; `E2E_SHOP=<framework'o raktas>`, jei jis ne `PROJECT_NAME`;
-- `tests/playwright/<raktas>/<raktas>.ts` (BO kelias, `isolatedSentinels`, `isolatedModules`), `package.json` / `package-lock.json` (`dotenv`, `mysql2`), framework'o submodulis;
+- `tests/playwright/` – aplinkos repo laiko tik savo parduotuvės testus, todėl katalogo parduotuvės vardu nėra:
+
+  ```text
+  tests/playwright/
+    framework/             framework'o submodulis
+    shop.ts                parduotuvės nustatymai testų aplinkai (BO kelias, isolatedSentinels, isolatedModules),
+                           eksportuoja default (arba E2E_SHOP vardu) ShopConfig
+    specs/**/*.spec.ts     projekto savi testai; framework'o fixtures importuoja iš ../framework (pvz. ../framework/fixtures)
+    package.json, package-lock.json   dotenv, mysql2
+  ```
+
+  `E2E_SHOP` lieka tik framework'o `data/shops` raktas. Jei `shop.ts` nėra, skaitomas senesnis
+  `tests/playwright/<E2E_SHOP>/<E2E_SHOP>.ts` (kol projektas neperkeltas). Projekto testai – tik iš `specs/`:
+  `ENV=test` paleidiklis juos leidžia kartu su framework'o testais (framework'o `PROJECT_TEST_DIR`, Playwright
+  projektas `project`), tik skaitymui, su tais pačiais `grep` / `grep_invert` / `files` filtrais; framework'o
+  `tests/shops/<raktas>/` kopijos tada praleidžiamos. Be projekto spec'ų – kaip anksčiau. STAGE/LIVE paleidimai
+  (`url=`) projekto spec'ų neleidžia;
+- `tests/mocks/<paslauga>/` – projekto imitatoriaus rinkiniai (žr. žemiau);
 - `config/autotest/egress-allow.txt` (Server OPS jį skaito), `database/after-import/test/*.sql`, `config/after-load/test/*.php` ir savo patikros (pvz. `tests/autotest/check_after_import.py`).
 
 `ENV=test` su `playwright` setup'as prideda `docker/docker/playwright/autotest.yml`: projekto tinklas tampa vidinis (išorės kelią turi tik nginx-proxy, per atskirą tinklą), o Playwright konteineris gauna `E2E_SHOP`, `AUTOTEST_SESSION`, Server OPS `AUTOTEST_WORKERS` / `AUTOTEST_EGRESS_*` ir `AUTOTEST_BO_PATH` (`PS_ADMIN_DIR`). Projekto `compose/test.yaml` jungiamas po jo.
@@ -148,6 +165,102 @@ make autotest-egress-probe                     # veikiančios aplinkos patikra b
 ```
 
 Server OPS testų sesija ir STAGE/LIVE paleidimai (`make e2e url=`) naudoja tą patį `run-e2e.sh`. Scriptų patikros be tinklo: setup'o `tests/autotest/test-scripts.sh`.
+
+### Išorės paslaugų imitatorius
+
+`ENV=test` kopija niekur nesikreipia, todėl kodas, kuris kalbasi su išore (mokėjimo šliuzas, kurjerio lipdukas ar
+siuntos sekimas, ERP, rinkodara), iki šiol buvo išjungiamas. Imitatorius leidžia jį testuoti nepakeistą: konteineris
+`mock` ([WireMock](https://wiremock.org) 3) izoliuotame testų tinkle apsimeta tomis paslaugomis ir atsako taip, kaip
+nurodo stub'ai ir testas. Jis aptarnauja **visą `ENV=test`**: PHP (php-fpm), cron, after-load scriptus ir testus.
+
+Imitatorius **visada veikia `ENV=test`** ir atsako už visus rinkinius. Išjungti galima tik nustatymu `MOCKS=off`
+(`env/common.env` arba `env/test.env`): tada nėra nei `mock` konteinerio, nei CA, nei `AUTOTEST_MOCK_*`, o framework'o
+imitatoriaus testai praleidžiami.
+
+**Stub'ų rinkiniai** – visi katalogai dviejose vietose:
+
+1. **setup'e** – `docker/mocks/<paslauga>/`: bendri rinkiniai, kuriuos naudoja keli projektai (pvz. `everypay`);
+2. **projekte** – `tests/mocks/<paslauga>/` aplinkos repo (`MOCKS_DIRECTORY` keičia kelią): projekto savi rinkiniai
+   arba jo duomenys bendram rinkiniui.
+
+```text
+<paslauga>/
+  hosts.txt            perimami vardai, po vieną eilutėje (HTTPS 443), pvz. igw-demo.every-pay.com
+  mappings/*.json      WireMock stub'ai, vienas elgesys – vienas failas, kiekvienas su "name"
+  __files/<paslauga>/… atsakymų failai, per dideli stub'ui (lipduko PDF, XML), neprivaloma
+```
+
+Tas pats vardas abiejose vietose – sujungiama, **projektas laimi**:
+
+- projekto `hosts.txt` vardai pridedami prie setup'o;
+- kiekvieno setup'o stub'o `priority` padidinamas 1000. Stub'o savas `priority` (1–999, numatyta 5) tvarką rinkinio
+  viduje išlaiko, bet bet kuris projekto stub'as visada laimi prieš setup'o stub'ą tai pačiai užklausai (WireMock:
+  mažesnis skaičius – aukštesnis prioritetas). Pvz. setup'o numatytasis (5) tampa 1005, setup'o scenarijaus atsakymas
+  (1) – 1001, projekto (5) lieka 5;
+- projekto `__files` failas pakeičia to paties vardo setup'o failą.
+
+Prieš startą setup tikrina: kiekvienas rinkinio katalogas (vardas – mažosios raidės, skaitmenys, `-`) turi `hosts.txt`
+(projekto katalogas bendram rinkiniui gali palikti jį tuščią), kiekviena paslauga – bent vieną vardą (tikrą, ne IP, ne
+`.local` / `.internal`) ir bent vieną stub'ą, dvi paslaugos neturi to paties vardo, stub'ai – galiojantis JSON, `priority`
+1–999, `id` nesikartoja, **be `proxyBaseUrl` ir webhook'ų** (imitatorius pats niekur nesikreipia), be nuorodų,
+skirtingų paslaugų `__files` nesikerta, dydžiai riboti. Klaida – niekas nestartuoja.
+
+**Kaip rašyti rinkinį.**
+
+- Pirma perskaityk modulio kodą: kokius adresus, metodus, autentifikaciją ir laukus jis tikrai naudoja ir ką daro su
+  kiekvienu atsakymu. Aprašyk tai, ne visą viešą API.
+- Stub'as tikrina, ką modulis privalo siųsti (kelią, metodą, Basic auth su testiniais prisijungimais, privalomus JSON
+  laukus). Neatitikusi užklausa tampa „neatpažinta“ – taip išryškėja neteisingi prisijungimai ar trūkstamas laukas.
+- Elgesiai, tarp kurių testas perjungia, yra vieno scenarijaus, pavadinto paslaugos vardu, būsenos
+  (`"scenarioName": "everypay"`): numatytasis elgesys – be scenarijaus (`priority` 5), kiekviena alternatyva su
+  `"requiredScenarioState"` ir aukštesniu prioritetu (1). Vieno žingsnio pokytis – `"newScenarioState"` (pvz. laukiama
+  → apmokėta po pirmo užklausimo).
+- Atsakymo šablonai (`"transformers": ["response-template"]`) atkartoja užklausos reikšmes:
+  `{{jsonPath request.body '$.order_reference'}}`, `{{request.pathSegments.[3]}}`, `{{request.query.x}}`;
+  `{{#assign 'ref'}}…{{/assign}}` – sugeneruota reikšmė kelis kartus tame pačiame atsakyme. Sąrašo reikšmei prieš
+  `contains` reikia `join`.
+- Talpinamas puslapis (mokėjimo forma, lipduko atsisiuntimas) – stub'as, grąžinantis HTML su pastoviais `id`, kuriuos
+  testas spaudžia.
+- Serverio pranešimus (callback, webhook), kuriuos siunčia tikra paslauga, siunčia **testas** (jis sprendžia jų tvarką,
+  gali kartoti ar suklastoti) į adresą, kurį parduotuvė davė paslaugai (jį randa užklausų žurnale).
+- Jokių tikrų duomenų: tik pavyzdinės reikšmės, jokių įrašytų klientų duomenų ir tikrų raktų.
+- Projekto testinės DB SQL (`database/after-import/test/`) nukreipia modulį į stub'us: testinis režimas, prisijungimai,
+  kurių stub'ai tikisi, ir adresas, jei modulis leidžia jį nustatyti.
+
+**setup'o rinkiniai:**
+
+| Paslauga | Vardai | Scenarijaus būsenos | Modulis ir testiniai duomenys |
+|---|---|---|---|
+| `everypay` | `igw-demo.every-pay.com` | `Started` (apmokėta), `failed`, `pending-then-settled`, `amount-mismatch`, `gateway-error`, `gateway-timeout`, `refund-refused` | `paymentmodule`: `PAYMENTMODULE_TEST_*` – `autotest-everypay` / `autotest-everypay-secret`, apdorojimo paskyra `autotest-account`, live režimas išjungtas, `PAYMENTMODULE_BASE_URL_TEST` = `https://igw-demo.every-pay.com` |
+
+**Kaip veikia.**
+
+- `mock` jungiasi prie projekto tinklo, o kiekvienas vardas tampa jo tinklo vardu: PHP, cron ir naršyklė tą adresą
+  randa imitatoriuje. HTTPS – 443, HTTP ir administravimo API – 8080 (`http://mock:8080/__admin`).
+- Sertifikatas: kiekvienas `make test-prepare` sukuria vienkartinį CA, juo pasirašo sertifikatą visiems vardams ir CA
+  raktą ištrina. CA pasitiki **tik `ENV=test` PHP** (php-fpm ir cron: `curl.cainfo`, `openssl.cafile`, `SSL_CERT_FILE`,
+  `CURL_CA_BUNDLE` rodo į CA ir įprastą rinkinį). Modulis su savo įdėtu sertifikatų rinkiniu jo nepriims – tada jį
+  reikia nukreipti nustatymu (testinės DB SQL), kaip EveryPay.
+- Tinklas be išėjimo: su imitatoriumi projekto tinklas visada vidinis (kaip setup'o e2e paleidiklio), kad tikras
+  host'as niekada neatsakytų vietoj stub'o.
+- Playwright gauna `AUTOTEST_MOCK_ADMIN=mock:8080`, `AUTOTEST_MOCK_CA=/e2e/mock-ca/ca.pem`, `AUTOTEST_MOCK_HOSTS`
+  (vardai per kablelį), `AUTOTEST_MOCK_SERVICES` (įkelti rinkiniai per kablelį – be jo framework'o imitatoriaus testai
+  praleidžiami) ir `AUTOTEST_MOCK_ADDRESSES` – patvirtintą `mock` konteinerio adresą: `make autotest-prepare`
+  jį ima iš konteinerių patikros (ir `make autotest-e2e` lygina prieš ir po paleidimo), sesijoje `session-env.cjs`
+  patikrina, kad kiekvienas imituojamas vardas veda būtent į jį. Framework'as per juos nustato scenarijus
+  (`mock.setScenario`), tikrina gautas užklausas (`mock.expectCall`) ir leidžia naršyklei pasiekti tik tuos vardus ir
+  tik tuo adresu; jo `mock` fixture testą nutraukia, jei imitatorius gavo neatpažintą užklausą.
+- Po `make e2e` setup nuskaito užklausas, kurioms neatsirado stub'o (netikėtas išorinis kreipinys), į
+  `.generated/test/results/mock-unmatched.json` (ir šalia Playwright rezultatų) ir parašo eilutę
+  `mock: N unmatched outside requests …`. Paleidimo rezultatas lieka testų.
+
+```bash
+make mock-status ENV=test   # rinkiniai, paslaugos, vardai, stub'ų skaičius, kiek neatpažintų užklausų
+make mock-reset ENV=test    # stub'ai iš failų, scenarijai iš pradžių, užklausų žurnalas tuščias
+```
+
+Pakeisti stub'ai ar vardai įsigalioja kitą kartą startuojant `ENV=test` (konteineris atkuriamas pats). Server OPS
+sesijoje projekto rinkiniai imami iš patikimo aplinkos repo commit'o.
 
 ### Specų priklausomybės (`make e2e-install`)
 

@@ -307,7 +307,12 @@ def run(project, command=None, grep=None, grep_invert=None, files=None, json_rep
     mount_points(test)
     options = ['--entrypoint', arguments.pop(0), *(['--name', name] if name else []), *env_options, *mounts]
     # The shared Playwright service otherwise starts `tail -f /dev/null`.
-    test.run(['run', '--rm', *options, 'playwright', *arguments, *extra, *reporter], profiles='playwright')
+    try:
+        test.run(['run', '--rm', *options, 'playwright', *arguments, *extra, *reporter], profiles='playwright')
+    finally:
+        # The outside-service simulator's unmatched requests (project_mock), whatever the run's exit.
+        from project_mock import report as mock_report
+        mock_report(test, Path(test.process_env['PROJECT_DATA_DIRECTORY']) / 'playwright')
 
 
 def playwright_image(project):

@@ -83,6 +83,7 @@ Setup repozitorijoje yra dvi komandos be `make`:
 | `make autotest-prepare` | Setup'o e2e paleidiklis: po `make test-prepare` įrodo, kad `ENV=test` neturi kelio į išorę, testinėje DB sukuria naujus BO/FO slaptažodžius ir žymeklį, įdiegia paleidiklio npm paketus. |
 | `make autotest-e2e [args='tests/sanity --read-only']` | Framework'o testai `ENV=test`; konteineriai patikrinami prieš ir po paleidimo (pasikeitę – `RUN INVALID`). |
 | `make autotest-egress-probe` | Veikiančios `ENV=test` aplinkos patikra be rašymo: niekas, išskyrus nginx-proxy, neturi kelio į išorę. |
+| `make mock-status ENV=test` / `make mock-reset ENV=test` | Išorės paslaugų imitatorius (`ENV=test`, nebent `MOCKS=off`): rinkiniai, vardai, stub'ai, neatpažintos užklausos; stub'ų, scenarijų ir užklausų žurnalo atstatymas. |
 | `make e2e-install` | `npm ci --ignore-scripts` į `.generated/e2e/node_modules` iš `tests/playwright` `package.json`, `package-lock.json`, `.npmrc` (tik jiems pasikeitus); paleidimai jį mato tik skaitymui. |
 | `make phpstan [cmd=…]` / `make phpstan-baseline` | PHPStan / baseline. |
 | `make phpcs [cmd=…]` | PHP-CS-Fixer (numatyta – tik patikra). |

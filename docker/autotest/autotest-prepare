@@ -78,6 +78,14 @@ probe="$(dk exec -i "$PHP_CT" php -r '$s = @fsockopen("1.1.1.1", 443, $e, $m, 5)
 [ "$probe" = CLOSED ] || die "refusing: php-fpm can open a connection to the internet (probe: '${probe:-no answer}')"
 WEB_IP="$(dk inspect --format "{{(index .NetworkSettings.Networks \"$NET\").IPAddress}}" "$WEB_CT")"
 [[ "$WEB_IP" =~ ^(10\.|172\.(1[6-9]|2[0-9]|3[01])\.|192\.168\.)[0-9.]+$ ]] || die "the web entry container has no private address on $NET ('$WEB_IP')"
+# The outside-service simulator (unless MOCKS=off): its address on NET as the stack check attested it (the
+# attestation make autotest-e2e compares before and after a run); the framework pins every mocked host to it.
+MOCK_ENV=()
+if awk '$1 == "mock"' <<<"$STACK" | grep -q .; then
+  MOCK_IP="$(awk '$1 == "mock" { print $4 }' <<<"$STACK")"
+  [[ "$MOCK_IP" =~ ^(10\.|172\.(1[6-9]|2[0-9]|3[01])\.|192\.168\.)[0-9.]+$ ]] || die "the mock container has no private address on $NET ('$MOCK_IP') - is it running?"
+  MOCK_ENV=(AUTOTEST_MOCK_ADDRESSES "$MOCK_IP")
+fi
 # The schema the TEST shop really uses (round 4 item 5): php-fpm's own database settings, not only
 # env/test.env - a second *_test schema in the same DB container must not be the one changed below.
 # Round 5 P6: what the RUNNING shop connects to - its own app/config/parameters.php, read by the
@@ -167,7 +175,7 @@ ${WL}COMMIT;"
 write_env_atomic "$OUT/autotest.env" \
   BO_PATH "$ADMIN_DIR" BO_USER "$BO_EMAIL" BO_PASSWORD "$BO_PASS" FO_USER "$FO_EMAIL" FO_PASSWORD "$FO_PASS" \
   AUTOTEST_DB_HOST database AUTOTEST_DB_NAME "$DB_NAME" AUTOTEST_DB_USER "$DB_USER" AUTOTEST_DB_PASSWORD "$DB_PASS" \
-  AUTOTEST_DB_PREFIX "$PREFIX" AUTOTEST_WEB_ADDRESSES "$WEB_IP" AUTOTEST_TIE_MARKER "$MARKER" \
+  AUTOTEST_DB_PREFIX "$PREFIX" AUTOTEST_WEB_ADDRESSES "$WEB_IP" AUTOTEST_TIE_MARKER "$MARKER" "${MOCK_ENV[@]}" \
   || die "could not write $OUT/autotest.env"
 # The container state these checks proved; make autotest-e2e compares it right before every run.
 (umask 077; printf '%s\n' "$STACK" > "$OUT/stack.attest.tmp" && mv -f "$OUT/stack.attest.tmp" "$OUT/stack.attest") || die "could not write $OUT/stack.attest"

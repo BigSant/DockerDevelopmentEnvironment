@@ -1,0 +1,29 @@
+{
+  "name": "everypay: payment state failed",
+  "priority": 1,
+  "scenarioName": "everypay",
+  "requiredScenarioState": "failed",
+  "request": {
+    "method": "GET",
+    "urlPathPattern": "/api/v3/payments/[A-Za-z0-9]+",
+    "queryParameters": {
+      "api_username": {
+        "equalTo": "autotest-everypay"
+      }
+    },
+    "basicAuthCredentials": {
+      "username": "autotest-everypay",
+      "password": "autotest-everypay-secret"
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "body": "{\"payment_reference\":\"{{request.pathSegments.[3]}}\",\"payment_state\":\"failed\",\"account_name\":\"autotest-account\"}",
+    "transformers": [
+      "response-template"
+    ]
+  }
+}
