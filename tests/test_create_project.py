@@ -48,7 +48,8 @@ class CreateProjectTest(unittest.TestCase):
         project = Project(app)
         active = json.loads(project.capture(['config', '--format', 'json']))['services']
         self.assertEqual(set(active), {'nginx-proxy', 'webserver', 'php-fpm', 'database'})
-        self.assertEqual(set(project.model()['services']), set(active) | {'php-fpm-base', 'php-fpm-core'})
+        # The build-only images ENV=local builds and never starts: the PHP chain and ENV=test's simulator (mock).
+        self.assertEqual(set(project.model()['services']), set(active) | {'php-fpm-base', 'php-fpm-core', 'mock'})
         self.assertEqual(Path(active['php-fpm']['build']['dockerfile']), ROOT / 'docker/docker/php-fpm/project/Dockerfile')
         self.assertEqual(project.settings['EXTRA_COMPOSE_FILES'], '')
         self.assertEqual((app / 'env/common.env').read_text(), '# Project\nPROJECT_NAME=new-shop\nCI_PROVIDER=bitbucket\n')
