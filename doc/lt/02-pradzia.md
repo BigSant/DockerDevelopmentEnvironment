@@ -157,7 +157,7 @@ Komanda paklausia, o kiekvienas klausimas turi numatytąjį atsakymą (Enter):
 | --- | --- | --- |
 | Projekto vardas | – | Pvz. `demo`, `Nova`, `GardenAkeneo`. |
 | Profilis | `prestashop` | `prestashop` arba `generic` (bendras PHP). |
-| PrestaShop versija | `9.0.2` | Klausiama tik `prestashop` profiliui. |
+| PrestaShop versija | `9.2.1` | Klausiama tik `prestashop` profiliui. |
 | PHP versija | naujausia tinkama | Siūlomos tik tos versijos, kurias palaiko PS šaka ir kurioms setup turi image'ą. |
 | DB variklis | `mysql` | `mysql` arba `mariadb`. |
 | DB versija | naujausia tinkama | Iš suderinamumo lentelės. |
@@ -171,7 +171,7 @@ Prieš rašant failus parodoma santrauka (vardas, domenas, profilis, versijos, s
 ### Tie patys atsakymai parametrais
 
 ```bash
-./create-project demo --profile prestashop --ps-version 9.0.2 --php-version 8.4 \
+./create-project demo --profile prestashop --ps-version 9.2.1 --php-version 8.5 \
   --database mysql --database-version 8.4 --services "pma mailpit" --ci bitbucket
 ```
 
