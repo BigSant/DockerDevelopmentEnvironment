@@ -125,7 +125,7 @@ Vienas katalogas negali būti dviejose versijose. Sukurk atskirą worktree ir pr
 
 ```bash
 git -C ~/Projects/setup worktree add --detach ~/Projects/setup-kita v2.0.0
-make SETUP_DIRECTORY=/home/user/Projects/setup-kita check
+make SETUP_DIRECTORY=$HOME/Projects/setup-kita check
 ```
 
 Naudok absoliutų kelią ir susitarimą užrašyk projekte, kad terminalas, IDE ir hook'ai naudotų tą pačią versiją.

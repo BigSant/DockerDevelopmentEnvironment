@@ -11,8 +11,13 @@ Every merge to `master` is released by itself once its CI passed (`.github/workf
 `## Unreleased (minor)` something new with nothing to change in projects, `## Unreleased (major)` projects must
 change (say how). An empty section still releases a patch.
 
-## Unreleased (minor)
+## Unreleased (major)
 
+- **`make e2e url=` reads its stage hosts from `E2E_STAGE_HOSTS`.** The runner treated one hosting provider's host
+  pattern as a stage target besides `stage.*`; that pattern is gone. A project whose stage address is not `stage.*`
+  sets `E2E_STAGE_HOSTS` (space-separated shell patterns, e.g. `*.hosting.example`) in `env/common.env`; otherwise the
+  run takes it for LIVE (`@live`/`@deploy` tests, read-only). Examples, comments and tests name no real projects, shops,
+  hosts or module vendors any more.
 - **A media set without a data set (`media-set-v2`).** `make media-set ENV=stage set=stage` works for a project with
   no `database/data/<set>/` (or `DATABASE_AS_CODE=off`), e.g. one whose test database is always the newest server
   backup: the set then holds the paths alone, `MEDIA_SET_PATHS` (e.g. `"img/p/ img/c/ img/m/ img/su/ img/st/ img/cms/

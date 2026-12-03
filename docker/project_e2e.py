@@ -348,6 +348,7 @@ def run_external(project, url, command, extra, options, data, name, memory=None)
               '--env', 'PLAYWRIGHT_TEST_DIR=/e2e/tests',
               '--env', 'PLAYWRIGHT_DATA_DIR=/e2e/data', '--env', 'E2E_EXTERNAL=1',
               '--env', f'E2E_SHOP={project.settings.get("E2E_SHOP") or project.settings["PROJECT_NAME"]}',
+              '--env', f'E2E_STAGE_HOSTS={project.settings.get("E2E_STAGE_HOSTS") or ""}',
               '--volume', f'{config_directory(project)}:/e2e/config:ro', '--volume', f'{tests_directory(project)}:/e2e/tests:ro',
               '--volume', f'{modules}:/e2e/tests/node_modules:ro',
               '--volume', f'{output}:/e2e/data', *options, '--workdir', '/e2e', '--entrypoint', arguments.pop(0),

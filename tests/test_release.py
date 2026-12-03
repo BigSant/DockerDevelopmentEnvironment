@@ -361,7 +361,7 @@ class ReleaseTest(unittest.TestCase):
                   'sha256:fresh': image('sha256:fresh', ['mysql-stage-8.4-snew'], '2026-10-27T09:00:00Z'),
                   'sha256:unknown': image('sha256:unknown', ['pma-stage-5.2-sold'], '0001-01-01T00:00:00Z'),
                   'sha256:refused': image('sha256:refused', ['mailpit-stage-1-sold'], '2026-10-01T00:00:00Z')}
-        daemons = {'local': 'build-machine', 'remote': 'stage-host'}
+        daemons = {'local': 'build-machine', 'remote': 'remote-host'}
         calls = []
 
         def run(command, **kwargs):
@@ -385,13 +385,13 @@ class ReleaseTest(unittest.TestCase):
             self.fail(f'unexpected {command}')
 
         with patch('project_release.subprocess.run', run), contextlib.redirect_stdout(io.StringIO()) as out:
-            removed = project_release.prune_target_images('stage-host-stage', now=now)
+            removed = project_release.prune_target_images('remote-host-stage', now=now)
         self.assertEqual(removed, ['sha256:dangling', 'shop-php-fpm-stage-sold', 'other-php-fpm-stage-sold'],
                          'every name of an old build goes; an untagged one goes by its ID')
         # Used, tagged within the day or at an unknown time: not tried. Refused by Docker: kept, and not counted.
         self.assertEqual([call[-1] for call in calls if call[3:5] == ['image', 'rm']],
                          ['sha256:dangling', 'shop-php-fpm-stage-sold', 'other-php-fpm-stage-sold', 'mailpit-stage-1-sold'])
-        self.assertIn('removed 2 setup images no container on stage-host-stage uses (3.0 GB): sha256:dangling, ', out.getvalue())
+        self.assertIn('removed 2 setup images no container on remote-host-stage uses (3.0 GB): sha256:dangling, ', out.getvalue())
         # A target on this machine's own Docker keeps the build machine's images.
         daemons['remote'] = 'build-machine'
         calls.clear()

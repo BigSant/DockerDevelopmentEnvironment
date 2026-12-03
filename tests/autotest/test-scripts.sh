@@ -460,8 +460,10 @@ check "external: work copy and tmp removed afterwards" test ! -e "$D/work" -a ! 
 external BASE_URL=https://alpha.lt
 check "external on the LIVE host: target live, @live AND @deploy, read-only" \
   grep -q "^node scripts/run-target.mjs @live --also @deploy --exclude @stage-write --read-only -- .*|AUTOTEST_TARGET=live|" "$T/elog"
-external BASE_URL=https://stage-host.example.test/alpha/
-check "external on *.hosting.example.test: target stage" grep -q "|AUTOTEST_TARGET=stage|" "$T/elog"
+external BASE_URL=https://shop.hosting.example/alpha/
+check "external on another host: target live" grep -q "|AUTOTEST_TARGET=live|" "$T/elog"
+external BASE_URL=https://shop.hosting.example/alpha/ 'E2E_STAGE_HOSTS=*.other.example *.hosting.example'
+check "external on a host E2E_STAGE_HOSTS names: target stage" grep -q "|AUTOTEST_TARGET=stage|" "$T/elog"
 external BASE_URL=http://stage.alpha.lt
 check "external: a non-https BASE_URL => refused" test "$rc" = 2
 external BASE_URL=

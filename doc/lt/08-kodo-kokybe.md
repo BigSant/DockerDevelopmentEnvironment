@@ -318,7 +318,7 @@ make e2e grep='@cart' grep_invert='@slow' files='cart.spec.ts checkout/pay.spec.
 make e2e url=https://stage.example.com grep='@stage' json=1 data=/kelias/rezultatams
 ```
 
-Tas pats Playwright image'as, specai ir konfigūracija, bet `BASE_URL` – nurodytas adresas, konteineris Docker numatytame `bridge` tinkle (jokio projekto tinklo), šios paskyros vardu, `E2E_EXTERNAL=1`. Paleidžiama iš `ENV=local` (ne `ENV=test`). `data=` – rezultatų katalogas (numatyta – aplinkos `data/playwright`). Kurie testai tinka STAGE ar LIVE, sprendžia kviečiantysis (setup-server tai daro tagais `@stage`, `@stage-write`, `@live`, `@deploy`).
+Tas pats Playwright image'as, specai ir konfigūracija, bet `BASE_URL` – nurodytas adresas, konteineris Docker numatytame `bridge` tinkle (jokio projekto tinklo), šios paskyros vardu, `E2E_EXTERNAL=1`. Paleidžiama iš `ENV=local` (ne `ENV=test`). `data=` – rezultatų katalogas (numatyta – aplinkos `data/playwright`). Kurie testai tinka STAGE ar LIVE, sprendžia kviečiantysis (setup-server tai daro tagais `@stage`, `@stage-write`, `@live`, `@deploy`). Setup'o paleidiklis `stage.*` hostą laiko STAGE, kitą – LIVE; kitus STAGE hostus nurodo `E2E_STAGE_HOSTS` (pvz. `*.hosting.example`).
 
 Naršyklė kreipiasi į `https://<testinis domenas>` (`BASE_URL`) projekto tinkle. Ataskaita: `app/.generated/test/data/playwright/report/index.html`, nepavykusių testų medžiaga – `…/playwright/test-results`. Konkretus testas: `make e2e cmd='npx playwright test --config=/e2e/config/playwright.config.cjs --grep checkout'` (perduodama visa komanda, todėl nepamiršk `--config`). Konfigūracija: [Playwright](https://playwright.dev/docs/test-configuration).
 

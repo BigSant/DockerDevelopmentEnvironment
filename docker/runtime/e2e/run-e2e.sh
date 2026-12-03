@@ -18,8 +18,8 @@
 #   SERVER OPS STAGE / LIVE RUN (no session) - setup's `make e2e url=<target address> data=<dir> json=1`
 #   with the same PLAYWRIGHT_COMMAND: setup runs the image on Docker's bridge network with
 #   E2E_EXTERNAL=1 and BASE_URL=<target address>. EXTERNAL mode: no stack, no database, no session
-#   check and no egress probe (the target is outside by definition). AUTOTEST_TARGET=stage (a stage.* /
-#   *.hosting.example.test host) or live (anything else) and the framework's scripts/run-target.mjs: read-only,
+#   check and no egress probe (the target is outside by definition). AUTOTEST_TARGET=stage (a stage.* host
+#   or one E2E_STAGE_HOSTS names) or live (anything else) and the framework's scripts/run-target.mjs: read-only,
 #   only tests that DECLARE @stage (not @stage-write) - for live @live AND @deploy - AND-ed with setup's
 #   own --grep (Server OPS' tag rule); the framework checks BASE_URL against that target.
 #
@@ -68,10 +68,14 @@ if [ "${E2E_EXTERNAL:-}" = 1 ]; then
   SESSION=0
   host="$(printf '%s' "${BASE_URL:-}" | sed -n -E 's#^https://([A-Za-z0-9.-]+)(/.*)?$#\1#p' | tr 'A-Z' 'a-z')"
   [ -n "$host" ] || die "E2E_EXTERNAL=1 needs BASE_URL=https://<host>[/path] (setup's url=)" 2
-  case "$host" in
-    stage.*|*.hosting.example.test) TARGET=stage ;;
-    *) TARGET=live ;;
-  esac
+  TARGET=live
+  case "$host" in stage.*) TARGET=stage ;; esac
+  # E2E_STAGE_HOSTS: the project's other stage hosts, space-separated shell patterns (e.g. *.hosting.example).
+  set -f
+  for pattern in ${E2E_STAGE_HOSTS:-}; do
+    case "$host" in $pattern) TARGET=stage ;; esac
+  done
+  set +f
 elif [ "$SESSION" = 1 ]; then
   [ "${AUTOTEST_SESSION:-}" = on ] || die "--server-ops-session only inside a Server OPS test session (AUTOTEST_SESSION=on comes from setup's autotest overlay (docker/playwright/autotest.yml) and setup's TEST_SESSION) - on a developer machine run make autotest-e2e" 2
   [ -z "$RUN_ID$OWNER" ] && [ "$READ_ONLY" = 0 ] || die "--server-ops-session takes no --run-id, --owner or --read-only" 2

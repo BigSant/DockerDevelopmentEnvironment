@@ -98,6 +98,8 @@ services:
       PHPSTAN_BASELINE_FILE: ${PHPSTAN_BASELINE_FILE-}
       PLAYWRIGHT_COMMAND: ${PLAYWRIGHT_COMMAND-}
       E2E_SHOP: ${E2E_SHOP-}
+      # make e2e url=: hosts besides stage.* that are a stage target, space-separated shell patterns.
+      E2E_STAGE_HOSTS: ${E2E_STAGE_HOSTS-}
       # ENV=test's outside-service simulator: on (default) or off, and the project's own stub sets (merged over setup's
       # docker/mocks; default tests/mocks).
       MOCKS: ${MOCKS-}
