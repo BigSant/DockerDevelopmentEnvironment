@@ -40,12 +40,6 @@ class ProjectTemplatesTest(unittest.TestCase):
         (directory / "Makefile").write_bytes((ROOT / "templates/shared/Makefile").read_bytes())
         return root, directory
 
-    def test_root_level_sources_are_rejected(self):
-        _, directory = self.prepare()
-        (directory / ".env").write_text("PROJECT_NAME=wrong\n")
-        with self.assertRaisesRegex(ValueError, "no longer supported"):
-            Project(directory)
-
     def test_native_model_paths_profiles_and_literal_credentials(self):
         root, directory = self.prepare()
         project = Project(directory)

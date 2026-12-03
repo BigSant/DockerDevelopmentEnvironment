@@ -11,7 +11,15 @@ Every merge to `master` is released by itself once its CI passed (`.github/workf
 `## Unreleased (minor)` something new with nothing to change in projects, `## Unreleased (major)` projects must
 change (say how). An empty section still releases a patch.
 
-## Unreleased
+## Unreleased (major)
+
+- **Only the current project layout.** The old shared limit names (`PHP_CONTAINER_MEMORY`, `DB_CONTAINER_MEMORY`,
+  `WEB_CONTAINER_MEMORY`, `CONTAINER_CPUS`) are no longer read: a project that still sets them uses
+  `<SERVICE>_MEMORY` / `<SERVICE>_CPUS` instead (stage/prod refuse to start without the four core ones). The checks
+  for a root-level `.env` / `compose.yaml` and for a `compose/base.yaml` that includes setup's core services are gone,
+  with the old-version migration notes in the guide and in this file.
+- **English outside the Lithuanian guide; MIT licence.** `README.md` and the LIVE probe's README are in English;
+  `doc/lt/` stays the Lithuanian guide. The repository is MIT-licensed (`LICENSE`).
 
 ## 8.0.0
 
@@ -676,12 +684,12 @@ Internal changes only (tests, tooling, documentation); nothing to change in proj
 
 ## 2.15.0
 
-The v1 `templates/grouped` scaffold and its `prepare_project.py` command are gone; `create-project` (templates/minimal)
+The `templates/grouped` scaffold and its `prepare_project.py` command are gone; `create-project` (templates/minimal)
 is the only scaffold. Nothing to change in a project: setup never read those files at run time. `make ssh` opens a
 terminal on a stage/prod server through the setup-server worker. `STAGE_ENVIRONMENTS` adds server environments that
 behave like stage (e.g. a temporary `demo`).
 
-- **No more `templates/grouped`.** It still described the v1 layout (`qa/`, `compose/qa.yaml`, root `.env` rules in
+- **No more `templates/grouped`.** It still described an old layout (`qa/`, `compose/qa.yaml`, root `.env` rules in
   `.gitignore`, a `date.timezone` line), and the guide told you to copy QA and Doctrine files from it. The guide now
   shows those files itself: Playwright, PHPStan and PHP-CS-Fixer use the default mounts `config/playwright/`,
   `tests/playwright/`, `config/phpstan/` (baseline `PHPSTAN_BASELINE_FILE=/tmp/phpstan/config/baseline.neon`) and
@@ -1001,7 +1009,7 @@ maintenance.
   their Dockerfiles or build args changed (no change inside the images apart from PHP 5.6 below).
   - **`MEMCACHED_MEMORY` is a container limit only.** A plain number (the cache size in MB of the never-released
     first memcached version) is refused; the cache size is `MEMCACHED_CACHE_MB`. `MEMCACHED_CONTAINER_MEMORY` is
-    gone; the other pre-2.0 resource names still work.
+    gone.
   - **PHP 5.6 local images no longer print `Failed loading xdebug.so`** on every start; Xdebug was never
     installed there.
   - **`make db-dataset` no longer passes `replace=`/`backup=`**, which only `db-load` reads.
@@ -1567,19 +1575,14 @@ Images change (php-fpm, nginx-proxy, Apache, metrics): run `make build` / `make 
 
 ## 2.0.0
 
-One way to run projects from local development to LIVE. Version 1 projects do not run unchanged:
-the last v1-compatible commit is `f9c4da9`.
+One way to run projects from local development to LIVE. Projects use `env/` + `compose/` only.
 
-### What changes for projects
+### What it brings
 
-- **Removed**: `docker/Makefile`, `Makefile.local`, `new_host.sh`, `db-init.sh`, the root
-  `docker-compose.yml` and root-level project layouts, `templates/project`, `prepare_project.py
-  --from-legacy`, and the nginx webserver service. Projects use `env/` + `compose/` only.
 - **Services** are switched on with `SERVICES="pma mailpit …"` (per env file), not by including setup
   Compose files. An unknown name is an error. The four core services come from the runner too
   (`DATABASE_ENGINE=mysql|mariadb`); `compose/base.yaml` is optional and holds only project additions.
-- **Settings**: per-service limits `<SERVICE>_MEMORY/_CPUS` (old `*_CONTAINER_MEMORY`/`CONTAINER_CPUS`
-  still accepted), one `TZ` (default `Europe/Vilnius`), `XDEBUG_MODE`, `ALLOWED_IPS` /
+- **Settings**: per-service limits `<SERVICE>_MEMORY/_CPUS`, one `TZ` (default `Europe/Vilnius`), `XDEBUG_MODE`, `ALLOWED_IPS` /
   `<NAME>_ALLOWED_IPS`, `DATABASE_ROOT_PASSWORD` (separate from the application password),
   `PS_VERSION`, PrestaShop keys (`PS_COOKIE_KEY`, …) in the private env file, `PS_RELEASE(_PATHS)`.
 - **Stage/prod** refuse to start without the four core limits and without an allowlist for tools.
@@ -1602,35 +1605,3 @@ the last v1-compatible commit is `f9c4da9`.
 - Mailpit and Memcached are configured through env values (`MEMCACHED_MEMORY`, `MEMCACHED_CACHE_MB`) or a
   `compose/<env>.yaml` `environment:` entry; they read no configuration files, so they have no drop-in
   directory. PMA reads `config/pma/*.php`.
-
-### Migrating a v1 project
-
-1. Update the shared checkout (`master` locally, `v2.0.0` on the build server) and run `setup/install-host`
-   once per machine.
-2. In the project, keep `env/common.env` and the private `env/<env>.env`; move service selection to
-   `SERVICES=`; remove the `include` of setup's core services and the network from `compose/base.yaml`
-   (the runner loads them; `DATABASE_ENGINE=mariadb` selects MariaDB) and delete files left empty; keep
-   real overrides in `compose/`.
-3. Add `PS_VERSION` and `PROFILE=prestashop` for shops. Copy the six PS keys from the current
-   `parameters.php` (or the cookie key for 1.6) into `env/local.env`; `make bootstrap` fills missing
-   local keys and `DATABASE_ROOT_PASSWORD`.
-4. Existing databases: run `make db-restrict-grants` once (root gets its own password, the application
-   user keeps rights on its own database only).
-5. `make setup` (no sudo after install-host), then `make schema-export`, `make schema-resolve` and
-   commit `database/schema`, `database/table-registry.txt`; `make schema-hook-install`.
-6. Remove the per-environment after-import copies of domain/mail SQL: setup's safe defaults and
-   `MAIL_MODE` cover them; put integration switches in `database/after-import/integrations/<name>.sql`.
-7. Servers: fill `APP_UID`, `APP_GID`, `DEPLOY_CONTEXT`, `DEPLOY_SSH`, `DEPLOY_PATH` and the limits in the
-   stage/prod env (example files without secrets), then `make release` / `make deploy-images` / `make deploy`.
-
-The `beta` shop is the reference migration (`beta_docker`, branch `feature/setup-v2-docker-aplinka`,
-`doc/v2-acceptance.md`).
-
-## Release procedure
-
-1. Run `python3 -m unittest discover -s tests` and the B tests for the touched areas; verify a fresh
-   project and an existing project migration.
-2. Update `VERSION`, this file and the guide; record migration steps for anything renamed.
-3. The owner tags the tested commit `v<version>`; keep the previous tag and images for rollback.
-4. The build server moves its setup checkout to the tag (developer machines follow `master`), then runs
-   `make setup-info`, `make doctor` and `make setup` for its projects.

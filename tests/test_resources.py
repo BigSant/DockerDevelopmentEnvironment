@@ -35,12 +35,9 @@ class ResourcePolicyTest(unittest.TestCase):
         self.assertEqual((explicit['DATABASE_BUFFER_POOL'], explicit['PHP_FPM_MAX_CHILDREN'],
                           explicit['MEMCACHED_CACHE_MB']), ('6G', '12', '700'))
 
-    def test_previous_shared_names_remain_accepted(self):
-        values = resolve_policy({'PHP_CONTAINER_MEMORY': '2g', 'DB_CONTAINER_MEMORY': '3g',
-                                 'WEB_CONTAINER_MEMORY': '384m', 'CONTAINER_CPUS': '1.5'}, 'local')
-        self.assertEqual((values['PHP_MEMORY'], values['DATABASE_MEMORY'], values['WEBSERVER_MEMORY'],
-                          values['PROXY_MEMORY']), ('2g', '3g', '384m', '384m'))
-        self.assertEqual({values[f'{n}_CPUS'] for n in ('PHP', 'DATABASE', 'CRON', 'PMA')}, {'1.5'})
+    def test_previous_shared_names_are_not_read(self):
+        values, defaults = resolve_policy({'PHP_CONTAINER_MEMORY': '2g', 'CONTAINER_CPUS': '1.5'}, 'local'), resolve_policy({}, 'local')
+        self.assertEqual((values['PHP_MEMORY'], values['PHP_CPUS']), (defaults['PHP_MEMORY'], defaults['PHP_CPUS']))
         # MEMCACHED_MEMORY is a container limit like the others; the cache size is MEMCACHED_CACHE_MB.
         with self.assertRaisesRegex(ValueError, "Invalid size '64'"):
             resolve_policy({'MEMCACHED_MEMORY': '64'}, 'local')

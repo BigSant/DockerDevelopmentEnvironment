@@ -161,7 +161,7 @@ Prieš perkraudamas DB sustabdyk vykstantį importą. Patikra DB kliente: `SHOW 
 
 InnoDB buffer pool CORE apskaičiuoja iš `DATABASE_MEMORY` (apie 60 %). Jei jį nurodai drop-in faile, tavo reikšmė laimi. Paprasčiau naudoti `DATABASE_BUFFER_POOL` env raktą ([resursai](12-cache-ir-hibridines-aplinkos.md#resursai-kiekvienam-servisui)). `performance_schema` įjungia `DATABASE_PERFORMANCE_SCHEMA=on`.
 
-Aplikacijos DB vartotojas turi teises tik į savo DB, root turi atskirą slaptažodį `DATABASE_ROOT_PASSWORD`. Senai (prieš v2 sukurtai) DB teises vieną kartą susiaurina `make db-restrict-grants`, žr. [DB skyrių](07-duomenu-baze.md#senos-db-teisės).
+Aplikacijos DB vartotojas turi teises tik į savo DB, root turi atskirą slaptažodį `DATABASE_ROOT_PASSWORD`. Kitur sukurtos DB teises vieną kartą susiaurina `make db-restrict-grants`, žr. [DB skyrių](07-duomenu-baze.md#senos-db-teisės).
 
 Visi serverio kintamieji: [MySQL 8.4](https://dev.mysql.com/doc/refman/8.4/en/server-system-variables.html), [MariaDB](https://mariadb.com/docs/server/server-management/variables-and-modes/server-system-variables).
 
@@ -449,7 +449,7 @@ Prieigą saugo IP sąrašas: ne iš jo – `403`. Token'as neprivalomas: tušči
 
 ## Metrikos (Prometheus)
 
-Taikinys (serveris, kuriame veikia projekto konteineriai) atiduoda Prometheus `metrics.<domain>/metrics` **tais pačiais vardais, etiketėmis ir vienetais**, kaip senas stebėjimo scriptas su tarpine programa. Esami Grafana dashboard'ai ir alert'ai veikia nepakeisti, o setup v2 projektui tarpinės programos nebereikia. Atiduodami **visi** dashboard'ų ir alert'ų naudojami vardai (išskyrus parduotuvės `monitoring_*` – PrestaShop modulio, ir PageSpeed `pagespeed_insight_*` – stebėjimo programos), grupėmis:
+Taikinys (serveris, kuriame veikia projekto konteineriai) atiduoda Prometheus `metrics.<domain>/metrics` **tais pačiais vardais, etiketėmis ir vienetais**, kaip senas stebėjimo scriptas su tarpine programa. Esami Grafana dashboard'ai ir alert'ai veikia nepakeisti, o setup projektui tarpinės programos nebereikia. Atiduodami **visi** dashboard'ų ir alert'ų naudojami vardai (išskyrus parduotuvės `monitoring_*` – PrestaShop modulio, ir PageSpeed `pagespeed_insight_*` – stebėjimo programos), grupėmis:
 
 - **sistema**: CPU (`cpu_usage_*{cpu="all"|"0"|…}`), RAM (`ram_*`), diskas ir inode'ai (`disk_*`, `disk_inodes_*`), I/O (`io_usage_*`, `iousage_usr`, `ip_usage_nice`), tinklas (`network_*`), `uptime` ir apkrova (`uptime_*`), `disk_write_speed`, `active_connections`;
 - **svetainė**: `website_response_time{url}`, `website_response_status{url}`, `support_level`, nauji `website_ssl_expiry_timestamp_seconds{domain}` (sertifikato galiojimo pabaiga, Unix laikas) ir `setup_website_probe_timestamp_seconds` (kada puslapiai tikrinti paskutinį kartą);
@@ -638,7 +638,7 @@ Portų servisas nepublikuoja ir projekto tinkle nėra: jo atskirame tinkle yra t
 
 ### HTTP log'ai
 
-Senas scriptas kas 5 minutes skaitė DirectAdmin domeno prieigos ir klaidų log'us. Setup v2 HTTP grupė skaito [log'ų istorijos](#logų-istorija) dienos failus (tomas `<PROJECT_NAME>-<ENV>-logs`, prijungtas tik skaitymui):
+Senas scriptas kas 5 minutes skaitė DirectAdmin domeno prieigos ir klaidų log'us. Setup'o HTTP grupė skaito [log'ų istorijos](#logų-istorija) dienos failus (tomas `<PROJECT_NAME>-<ENV>-logs`, prijungtas tik skaitymui):
 
 | Failas | Kas rašo | Pastabos |
 | --- | --- | --- |
@@ -742,7 +742,7 @@ Kol kopijos nebuvo, grupė nieko neatiduoda. Alert'o pavyzdys: `setup_database_u
 
 Socket'as prijungtas su `:ro`, bet tai **neriboja Docker API**: per jį vis tiek galima siųsti bet kokią užklausą, ir socket'as lieka root lygio prieiga. `:ro` tik neleidžia konteineriui pakeisti paties socket failo. Apsauga yra aukščiau išvardinta: kolektorius neturi tinklo ir capabilities, o jo kodas siunčia tik `GET`.
 
-Kodėl ne socket proxy (pvz. `docker-socket-proxy`): jam reikia to paties socket'o ir jis pasiekiamas tinklu, o čia socket'ą turintis procesas tinklo neturi visai. Kodėl ne serverio scriptas: DirectAdmin taikiniuose setup v2 nieko į serverį nediegia. Release'as socket'o prijungimą palieka (kaip `/proc`), nes jis yra kiekviename Docker taikinyje.
+Kodėl ne socket proxy (pvz. `docker-socket-proxy`): jam reikia to paties socket'o ir jis pasiekiamas tinklu, o čia socket'ą turintis procesas tinklo neturi visai. Kodėl ne serverio scriptas: DirectAdmin taikiniuose setup nieko į serverį nediegia. Release'as socket'o prijungimą palieka (kaip `/proc`), nes jis yra kiekviename Docker taikinyje.
 
 | Metrikos | Šaltinis | Vienetai, pastabos |
 | --- | --- | --- |

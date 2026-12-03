@@ -73,7 +73,7 @@ help:
 	@echo 'db-import file=dump.sql db-fixtures=local: append fixtures after the import hooks'
 	@echo 'db-prepare ENV=test: start only the isolated database before importing test data'
 	@echo 'db-after-load [ENV=…]: run config/after-load/common/*.php and config/after-load/<ENV>/*.php in php-fpm (after a load they run by themselves)'
-	@echo 'db-restrict-grants: one-time: own database (+ DATABASE_EXTRA_SCHEMAS) privileges only, separate root password (pre-v2 databases)'
+	@echo 'db-restrict-grants: one-time: own database (+ DATABASE_EXTRA_SCHEMAS) privileges only, separate root password'
 	@echo 'db-import file=dump.sql.gz backup=1: save a backup before importing a compressed dump'
 	@echo 'db-import file=dump.sql skip=1: leave out the data of tables the registry marks skip (default: everything)'
 	@echo 'schema-export / schema-check: export DB table definitions / compare with staged Git files'

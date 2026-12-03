@@ -1,4 +1,4 @@
-# Architecture (setup v2)
+# Architecture
 
 Reference for agents and maintainers: structure, contracts and the rules that keep projects safe.
 The user guide is Lithuanian (`doc/lt/`); this file is the only English document.

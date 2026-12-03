@@ -123,7 +123,7 @@ class ExtraSchemaIntegrationTest(unittest.TestCase):
         self.assertNotEqual(self.app("CREATE DATABASE shopXmain").returncode, 0, "look-alike database must be refused")
 
     def test_restrict_grants_covers_the_extra_schemas_of_a_pre_v2_database(self):
-        # Pre-v2: root shares the application password, the application holds everything, the code made its schemas.
+        # An older database: root shares the application password, the application holds everything, the code made its schemas.
         self.start(extras="", root_password=APP_PASSWORD)
         self.root("GRANT ALL PRIVILEGES ON *.* TO 'shop'@'%' WITH GRANT OPTION;"
                   "CREATE DATABASE shop_graph; CREATE TABLE shop_graph.kept (id INT); INSERT INTO shop_graph.kept VALUES (7);"

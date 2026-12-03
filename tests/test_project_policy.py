@@ -71,7 +71,7 @@ class PolicyTest(unittest.TestCase):
         self.assertEqual(policy['PHP_OPCACHE'],'off')
         self.assertEqual(policy['PHP_APCU'],'on')
         self.assertEqual(policy['PS_SMARTY_COMPILE'],'check')
-        for settings in ({'CACHE_MODE':'prod'},{'CONTAINER_CPUS':'0'},{'PHP_CONTAINER_MEMORY':'oops'},
+        for settings in ({'CACHE_MODE':'prod'},{'PHP_CPUS':'0'},{'PHP_MEMORY':'oops'},
                          {'MIN_FREE_DISK_MB':'-1'},{'PROFILE':'ps','PS_DEBUG_MODE':'ip'},
                          {'PROFILE':'ps','PS_DEBUG_MODE':'ip','PS_DEBUG_IPS':'10.0.0.0/8'}):
             with self.subTest(settings=settings), self.assertRaises(ValueError): resolve_policy(settings,'local')
