@@ -1,0 +1,17 @@
+{
+  "name": "everypay: one-off answered with a broken body (HTML instead of JSON)",
+  "priority": 1,
+  "scenarioName": "everypay",
+  "requiredScenarioState": "malformed",
+  "request": {
+    "method": "POST",
+    "urlPath": "/api/v3/payments/oneoff"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "text/html; charset=utf-8"
+    },
+    "body": "<html><body>autotest: bad gateway, not JSON</body></html>"
+  }
+}

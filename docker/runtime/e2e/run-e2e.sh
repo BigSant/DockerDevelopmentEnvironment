@@ -269,13 +269,29 @@ env -u PLAYWRIGHT_JSON_OUTPUT_FILE -u PLAYWRIGHT_HTML_OUTPUT_DIR \
   tests-unit/runTarget.unit.spec.ts tests-unit/targetGrant.unit.spec.ts --reporter=line \
   || die "refusing: the framework's confinement does not hold with this image's Playwright/Chromium (see the failed unit tests)"
 
+# ENV=test runs only the tests allowed there: a project test declares where it may run (@env:test|stage|live,
+# references/tags.md of the project-tests skill, 2026-12-03); one that declares environments but not @env:test
+# (a STAGE/LIVE-only check: sitemap freshness, imports running) is left out. Framework tests declare none and run.
+# Playwright keeps only the last --grep-invert, so a caller's own (Server OPS' tag rule) is OR-ed into this one.
+ENV_RULE='^(?!.*@env:test\b).*@env:'
+n=$#; inv=''
+while [ "$n" -gt 0 ]; do
+  a="$1"; shift; n=$((n - 1))
+  case "$a" in
+    --grep-invert=*) inv="${a#--grep-invert=}" ;;
+    --grep-invert|-gv) [ "$n" -gt 0 ] || die "refusing: $a without a value"; inv="$1"; shift; n=$((n - 1)) ;;
+    *) set -- "$@" "$a" ;;
+  esac
+done
+[ -z "$inv" ] || ENV_RULE="(?:$inv)|$ENV_RULE"
+
 if [ "$SESSION" = 1 ]; then
   # 6s. The suite with setup's own selection and reporters ("$@": --grep=.. --grep-invert=.. files..
   # --reporter=list,html,json) and its report variables (PLAYWRIGHT_JSON_OUTPUT_FILE=/e2e/data/report.json,
   # PLAYWRIGHT_HTML_OUTPUT_DIR=/e2e/data/report). Attachments: plain files under $DATA/test-output.
   # The work copy and temporary files are removed afterwards: only the report stays in /e2e/data.
   set +e
-  playwright test --config=playwright.config.ts --workers="$WORKERS" --output="$DATA/test-output" "$@"
+  playwright test --config=playwright.config.ts --workers="$WORKERS" --output="$DATA/test-output" --grep-invert="$ENV_RULE" "$@"
   rc=$?
   set -e
   cd "$DATA"
@@ -301,7 +317,7 @@ if [ "$READ_ONLY" = 1 ]; then
 else
   # A full run: the framework's gate stops it before the first test unless isolation is confirmed.
   playwright test --config=playwright.config.ts --reporter=list,json,junit,html \
-    --output="$RESULTS/test-output" "$@"
+    --output="$RESULTS/test-output" --grep-invert="$ENV_RULE" "$@"
 fi
 rc=$?
 set -e

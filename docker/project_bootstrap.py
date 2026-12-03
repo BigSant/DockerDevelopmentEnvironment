@@ -310,6 +310,10 @@ def initialize_test(project, refresh=False):
         cache_folders = PRESTASHOP_CACHE_FOLDERS if is_prestashop(project) else ()
         excludes = ['.git', 'node_modules', *('/' + folder for folder in cache_folders), '/.claude', '/.setup-tools',
                     '/.setup-tests', *str(project.settings.get('TEST_COPY_EXCLUDE') or '').split()]
+        # A refresh keeps the copy's own .htaccess: the load wrote it for the ENV=test domains and modules' rules
+        # (prutils' IP block without "Deny from all"); the working tree's one would lock the test shop out (403).
+        if refresh and is_prestashop(project) and (destination / '.htaccess').is_file():
+            excludes.append('/.htaccess')
         for pattern in excludes:
             if pattern.startswith('-') or '..' in pattern.split('/'):
                 raise ValueError(f'TEST_COPY_EXCLUDE entries are paths inside the shop: {pattern}')
