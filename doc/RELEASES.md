@@ -11,7 +11,9 @@ Every merge to `master` is released by itself once its CI passed (`.github/workf
 `## Unreleased (minor)` something new with nothing to change in projects, `## Unreleased (major)` projects must
 change (say how). An empty section still releases a patch.
 
-## Unreleased (major)
+## Unreleased
+
+## 9.0.0
 
 - **Only the current project layout.** The old shared limit names (`PHP_CONTAINER_MEMORY`, `DB_CONTAINER_MEMORY`,
   `WEB_CONTAINER_MEMORY`, `CONTAINER_CPUS`) are no longer read: a project that still sets them uses
