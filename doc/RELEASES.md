@@ -11,7 +11,9 @@ Every merge to `master` is released by itself once its CI passed (`.github/workf
 `## Unreleased (minor)` something new with nothing to change in projects, `## Unreleased (major)` projects must
 change (say how). An empty section still releases a patch.
 
-## Unreleased (major)
+## Unreleased
+
+## 8.0.0
 
 - **`make e2e url=` reads its stage hosts from `E2E_STAGE_HOSTS`.** The runner treated one hosting provider's host
   pattern as a stage target besides `stage.*`; that pattern is gone. A project whose stage address is not `stage.*`
