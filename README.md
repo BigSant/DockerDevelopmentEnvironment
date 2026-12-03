@@ -1,17 +1,17 @@
-# setup – bendra Docker aplinka PHP projektams
+# setup – a shared Docker environment for PHP projects
 
-Vienas bendras checkout'as (`~/Projects/setup`) paruošia ir paleidžia atskirą Docker aplinką kiekvienam PHP projektui (PrestaShop 1.6–9, Akeneo ar bendras PHP): nginx-proxy, Apache, PHP-FPM ir MySQL/MariaDB, o pagal poreikį phpMyAdmin, Mailpit, cron, Redis, Memcached ir kitus servisus. Tas pats CORE veikia lokaliai, testinėje, STAGE ir LIVE aplinkose, skiriasi tik env reikšmės.
+One shared checkout (`~/Projects/setup`) prepares and runs a separate Docker environment for every PHP project (PrestaShop 1.6–9, Akeneo or generic PHP): nginx-proxy, Apache, PHP-FPM and MySQL/MariaDB, plus phpMyAdmin, Mailpit, cron, Redis, Memcached and other services on demand. The same CORE runs locally and in test, STAGE and LIVE environments; only the env values differ.
 
-## Greita pradžia
+## Quick start
 
-Kompiuteris paruošiamas vieną kartą (sudo slaptažodis įvedamas vieną kartą):
+A machine is prepared once (the sudo password is asked once):
 
 ```bash
 git clone git@github.com:BigSant/DockerDevelopmentEnvironment.git ~/Projects/setup
 ~/Projects/setup/install-host
 ```
 
-Esamas projektas paleidžiamas iš švaraus clone'o viena komanda, be sudo:
+An existing project starts from a clean clone with one command, without sudo:
 
 ```bash
 cd ~/Projects/demo/app
@@ -19,49 +19,55 @@ make setup
 make db-load set=dev
 ```
 
-`make setup` paruošia env, vietinį domeną, TLS, image'us ir paleidžia servisus. DB jis neliečia: duomenis užkeli sąmoningai (`make db-load` arba `make db-import file=…`).
+`make setup` prepares the env, the local domain, TLS and the images, and starts the services. It does not touch the database: you load data on purpose (`make db-load` or `make db-import file=…`).
 
-Naujo projekto failai sukuriami su klausimais arba parametrais:
+A new project's files are created from questions or from parameters:
 
 ```bash
 cd ~/Projects/setup
 ./create-project
-./create-project demo --profile prestashop --ps-version 9.2.1 --php-version 8.5 \
+./create-project demo --profile prestashop --ps-version 9.0.2 --php-version 8.4 \
   --database mysql --database-version 8.4 --services "pma mailpit" --ci bitbucket
 ```
 
-## Dokumentacija
+## Documentation
 
-- **[Vadovas lietuviškai](doc/lt/README.md)** – nuo pirmo paleidimo iki servisų, DB kaip kodo, testų, release ir deploy'aus.
-- **[ARCHITECTURE.md](doc/ARCHITECTURE.md)** – trumpas angliškas architektūros aprašas agentams ir prižiūrėtojams.
-- **[RELEASES.md](doc/RELEASES.md)** – kas pasikeitė kiekvienoje versijoje ir kaip perkelti v1 projektą.
-- **[LIVE zondas](tools/live-probe/README.md)** – vienas PHP failas, kuris LIVE serveryje nustato setup env reikšmes ir paruošia ataskaitą LLM.
+- **[Guide (Lithuanian)](doc/lt/README.md)** – from the first start to services, database as code, tests, releases and deploys.
+- **[ARCHITECTURE.md](doc/ARCHITECTURE.md)** – a short architecture description for agents and maintainers.
+- **[RELEASES.md](doc/RELEASES.md)** – what changed in each version.
+- **[LIVE probe](tools/live-probe/README.md)** – one PHP file that reads setup's env values on a LIVE server and prepares a report for an LLM.
 
-Projekte `make help` parodo visas komandas.
+In a project, `make help` lists every command.
 
-## Priežiūros taisyklė
+## Maintenance rule
 
-Keičiant Docker logiką (Dockerfile, Compose, runner'į, profilius, drop-in taškus) tame pačiame pakeitime atnaujink `doc/lt/` ir `doc/ARCHITECTURE.md`. Naujas nustatymas įrašomas į `docker/project-settings.yaml`.
+A change to the Docker logic (Dockerfiles, Compose, the runner, profiles, drop-in points) updates `doc/lt/` and `doc/ARCHITECTURE.md` in the same change. A new setting goes into `docker/project-settings.yaml`.
 
-Kiekvienas sujungimas į `master` po sėkmingo CI tampa release'u pats (`.github/workflows/release.yml`): `doc/RELEASES.md`
-skyrius `## Unreleased` tampa nauja versija, `VERSION` pakeliamas, commit'as „Release X.Y.Z“ pažymimas `vX.Y.Z`. Todėl
-naujausias release tag'as visada yra `master`. Pakeitimas įrašo savo eilutę po `## Unreleased`; antraštė nurodo žingsnį:
-be žymės – patch, `(minor)` – nauja funkcija be pakeitimų projektuose, `(major)` – projektai turi keistis. `VERSION`
-ir tag'ų ranka nekeisk.
+Every merge to `master` releases itself once CI passed (`.github/workflows/release.yml`): the `## Unreleased` section
+of `doc/RELEASES.md` becomes the new version, `VERSION` moves, and the commit "Release X.Y.Z" is tagged `vX.Y.Z`. So
+the newest release tag is always `master`. A change adds its line under `## Unreleased`; the heading says the step:
+no mark – patch, `(minor)` – a new feature with nothing to change in projects, `(major)` – projects must change. Never
+change `VERSION` or tags by hand.
 
-Tas pats sėkmingas release atominiu push pastumia `deploy/local` šaką. setup-server
-`bin/install-auto-update` laikmatis gali iš jos automatiškai atnaujinti vietinį `master` kloną:
-tik fast-forward, tik be vietinių pakeitimų, su vietiniais testais ir grąžinimu po nesėkmės.
-Žr. [vietinio atnaujinimo paruošimą](doc/lt/02-pradzia.md#automatinis-bendro-setup-atnaujinimas).
+The same successful release pushes the `deploy/local` branch in one atomic push. setup-server's
+`bin/install-auto-update` timer can update a local `master` clone from it automatically:
+fast-forward only, only without local changes, with local tests and a rollback after a failure.
+See [preparing the local update](doc/lt/02-pradzia.md#automatinis-bendro-setup-atnaujinimas) (Lithuanian).
 
-`Release` workflow po release publikavimo taip pat paleidžia `local-update` job'ą šios repozitorijos
-runner'yje `[self-hosted, linux, setup.build]`. Jis paleidžia vietinę atnaujinimo paslaugą ir patikrina
-švarius klonus bei sutapimą su CI patvirtintais kanalais. Runner'į paruošia setup-server
-`bin/install-runner --provider github`; jo paskyrai reikia neinteraktyvaus leidimo paleisti
-`setup-server-auto-update.service`. Visi `Setup compatibility` ir `Release` job'ai vykdomi šiame vietiniame
-runner'yje. CI tikrina kiekvieną repozitorijos šakos push, todėl PR iš tos pačios repo patikras gauna iš savo
-šakos commit'o. Išorinių fork PR šie workflow automatiškai nepaleidžia; peržiūrėtą pakeitimą pirmiausia
-reikia perkelti į patikimą šios repo šaką. Neprijungus vietinio runner'io
-šis job'as lauks eilėje; esamas vietinis timer'is ir toliau tikrina kanalą nepriklausomai.
+After publishing a release, the `Release` workflow also runs the `local-update` job on this repository's
+runner `[self-hosted, linux, setup.build]`. It starts the local update service and checks the clean clones and that
+they match the channels CI approved. setup-server's `bin/install-runner --provider github` prepares the runner; its
+account needs a non-interactive permission to start `setup-server-auto-update.service`. Every `Setup compatibility`
+and `Release` job runs on this local runner. CI checks every push to a branch of this repository, so a PR from the
+same repository is checked from its branch's commit. These workflows do not run for pull requests from forks; a
+reviewed change is first moved to a trusted branch of this repository. Without the local runner the job waits in the
+queue; the existing local timer keeps checking the channel on its own.
 
-Testai: `python3 -m unittest discover -s tests`.
+Only the owner and the collaborators the owner adds push to this repository or open pull requests in it.
+
+Tests: `tests/run` (`tests/run --help` for the B levels).
+
+## License
+
+[MIT](LICENSE): free to use, copy, modify and distribute, including for commercial use, as long as the copyright and
+licence notice stay with the copies.

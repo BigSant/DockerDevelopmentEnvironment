@@ -108,7 +108,7 @@ class DatabaseGrantsIntegrationTest(unittest.TestCase):
         import sys
         sys.path.insert(0, str(ROOT / "docker"))
         from database_grants import RESTRICT
-        # Pre-v2 layout: root shares the application password; the application has everything.
+        # An older database: root shares the application password; the application has everything.
         name = self.start("app-test-only")
         self.sql(name, "root", "app-test-only", "GRANT ALL PRIVILEGES ON *.* TO 'shop'@'%' WITH GRANT OPTION")
         self.assertEqual(self.sql(name, "shop", "app-test-only", "CREATE DATABASE before_restrict").returncode, 0)

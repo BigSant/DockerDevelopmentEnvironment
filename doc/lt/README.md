@@ -1,4 +1,4 @@
-# Docker aplinkos vadovas (setup v2)
+# Docker aplinkos vadovas
 
 Šis vadovas skirtas žmogui, kuris nori paleisti projektą ir suprasti, ką keičia. Daug Docker žinių nereikia. Pavyzdžiai skirti Linux ir remiasi bendru `setup` bei projekto struktūra `env/` + `compose/`.
 
@@ -55,5 +55,3 @@ Blokas su `dotenv`, `yaml`, `ini`, `php` ar `sql` yra failo turinys. Blokas su `
 Aprašoma dabartinė setup versija (failas `VERSION`, pakeitimai – [RELEASES.md](../RELEASES.md)). Nustatymai sutikrinti su [bendrais numatytaisiais nustatymais](../../docker/.env), [nustatymų sąrašu](../../docker/project-settings.yaml), [runner'iu](../../docker/project.py), [Make komandomis](../../docker/project.mk) ir [servisų aprašais](../../docker/docker).
 
 PHP, Nginx, Apache ar MySQL patys turi šimtus nustatymų. Vadove aprašyta, **kur** juos dėti, o pilni sąrašai yra oficialiuose tų programų žinynuose. Savavališkai sukurtas env kintamasis pradeda veikti tik tada, kai jį perskaito runner'is, Compose, `.template` failas arba aplikacija.
-
-**v1 projektai be pakeitimų neveikia.** Jei projektas dar naudoja senąjį kelią, jį reikia perkelti pagal [RELEASES.md](../RELEASES.md) (skyrius „Migrating a v1 project“).

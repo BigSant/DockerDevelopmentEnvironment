@@ -59,13 +59,6 @@ RESOURCES = {
     'PLAYWRIGHT': ('2g', '2'),
 }
 REMOTE_REQUIRED = ('PHP', 'DATABASE', 'WEBSERVER', 'PROXY')
-# Previous shared names remain accepted as fallbacks during the transition.
-MEMORY_ALIASES = {
-    'PHP': 'PHP_CONTAINER_MEMORY', 'CRON': 'PHP_CONTAINER_MEMORY', 'PMA': 'PHP_CONTAINER_MEMORY',
-    'DATABASE': 'DB_CONTAINER_MEMORY', 'WEBSERVER': 'WEB_CONTAINER_MEMORY', 'PROXY': 'WEB_CONTAINER_MEMORY',
-    'MAILPIT': 'WEB_CONTAINER_MEMORY',
-}
-LEGACY_RESOURCE_KEYS = ('PHP_CONTAINER_MEMORY', 'DB_CONTAINER_MEMORY', 'WEB_CONTAINER_MEMORY', 'CONTAINER_CPUS')
 for _name, (_memory, _cpus) in RESOURCES.items():
     DEFAULTS[f'{_name}_MEMORY'] = ''
     DEFAULTS[f'{_name}_CPUS'] = ''
@@ -92,8 +85,8 @@ def resolve_resources(settings, values, environment):
     missing = []
     required = is_server(environment) and not files_only(settings)
     for name, (memory, cpus) in RESOURCES.items():
-        explicit_memory = get(f'{name}_MEMORY') or get(MEMORY_ALIASES.get(name, ''))
-        explicit_cpus = get(f'{name}_CPUS') or get('CONTAINER_CPUS')
+        explicit_memory = get(f'{name}_MEMORY')
+        explicit_cpus = get(f'{name}_CPUS')
         if required and name in REMOTE_REQUIRED:
             missing += [f'{name}_{kind}' for kind, value in (('MEMORY', explicit_memory), ('CPUS', explicit_cpus)) if not value]
         values[f'{name}_MEMORY'] = explicit_memory or memory
@@ -196,12 +189,6 @@ def resolve_policy(settings, environment):
         raise ValueError('BACKUP_KEEP_LAST and CONTAINER_LOG_MAX_FILES must be positive')
     if not re.fullmatch(r'[1-9]\d*[kmg]', values['CONTAINER_LOG_MAX_SIZE']):
         raise ValueError('CONTAINER_LOG_MAX_SIZE must be a positive size such as 10m')
-    for name in LEGACY_RESOURCE_KEYS[:-1]:
-        if settings.get(name):
-            megabytes(str(settings[name]))
-    if settings.get('CONTAINER_CPUS') and (not re.fullmatch(r'\d+(?:\.\d+)?', str(settings['CONTAINER_CPUS']))
-                                           or not 0 < float(settings['CONTAINER_CPUS']) <= 1024):
-        raise ValueError('CONTAINER_CPUS must be greater than 0 and at most 1024')
     values['SETUP_DIRECT_CLIENTS'] = '1' if publish_address(values['PUBLISH_ADDRESS']) == 'direct' else '0'
     # Clients reach directly published ports themselves, so a trusted range that covers them would let
     # them forge X-Forwarded-For past every allowlist. Only an explicit override keeps such a list.

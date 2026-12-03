@@ -1,6 +1,6 @@
-"""One-time narrowing of an existing database's accounts to the v2 privilege model."""
+"""Narrows an existing database's accounts to setup's privilege model."""
 
-# Runs inside the database container. Databases created before setup v2 gave the
+# Runs inside the database container. A database created outside setup may give the
 # application user ALL PRIVILEGES ON *.* WITH GRANT OPTION and used the application
 # password for root. Afterwards root uses DATABASE_ROOT_PASSWORD (MYSQL_ROOT_PASSWORD
 # in the container) and the application user has all privileges on its database only, plus the
@@ -28,7 +28,7 @@ run() {  # run USER PASSWORD SQL — socket first (root@localhost), then TCP ('%
     printf '%s\n' "$3" | MYSQL_PWD="$2" "$client" --protocol=socket --user="$1" --batch --skip-column-names mysql 2>/dev/null ||
     printf '%s\n' "$3" | MYSQL_PWD="$2" "$client" --protocol=TCP --host=127.0.0.1 --user="$1" --batch --skip-column-names mysql
 }
-# Pre-v2 databases may have any historical root password, but the application user then
+# Such a database may have any root password, but the application user then
 # held CREATE USER and GRANT OPTION globally, so it can perform the change itself.
 login_user=; login_password=
 for account in "root:root_new" "root:app" "app:app"; do

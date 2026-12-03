@@ -161,8 +161,6 @@ make restart
 
 **Stage/prod** be keturių pagrindinių servisų (`PHP`, `DATABASE`, `WEBSERVER`, `PROXY`) limitų nepasileidžia. Klaidos pranešimas pasiūlo pradines reikšmes pagal Docker host'o RAM ir CPU, skaičiuodamas vienam projektui. Jei serveryje keli projektai, reikšmes padalink. Papildomiems servisams tinka numatytosios.
 
-Seni pavadinimai dar veikia kaip atsarginės reikšmės: `PHP_CONTAINER_MEMORY` (php, cron, pma), `DB_CONTAINER_MEMORY`, `WEB_CONTAINER_MEMORY` (webserver, proxy, mailpit), `CONTAINER_CPUS`. Naujiems nustatymams naudok `<SERVISAS>_MEMORY/_CPUS`.
-
 ## Aplikacijos env reikalavimai
 
 Neprivalomas `config/environment.json` leidžia `make check` patikrinti, ar servisui tikrai perduoti reikiami env:

@@ -23,7 +23,7 @@ from database_client import extra_schemas, test_schemas
 from setup_release import image_suffixes, setup_info, suffix_variable
 from project_env_files import hides_process_value, project_root, read_dotenv
 from project_environments import is_server, require as require_environment, stage_environments
-from project_policy import DEFAULTS, LEGACY_RESOURCE_KEYS, MissingLimits, resolve_policy, suggested_limits, validate_configuration
+from project_policy import DEFAULTS, MissingLimits, resolve_policy, suggested_limits, validate_configuration
 
 
 DOCKER_ROOT = Path(__file__).resolve().parent
@@ -40,7 +40,6 @@ LOCAL_COMPOSE_COMMANDS = ('build', 'config', 'images', 'pull')
 RELEASE_COMPOSE_COMMANDS = ('up', 'down', 'run', 'create', 'start', 'rm')
 # PLAYWRIGHT_COMMAND when a project has no config/playwright/ of its own and sets none.
 E2E_RUNNER_COMMAND = 'sh /e2e/config/run-e2e.sh --server-ops-session'
-LEGACY_CORE_INCLUDE = re.compile(r"ROOT_DIRECTORY\}?/docker/(nginx-proxy|apache|mysql|mariadb|php-fpm)/docker-compose\.yml")
 def env_file_keys(env_files):
     """Keys the env files name, with the value the last one gives ('' when it leaves it blank)."""
     keys = {}
@@ -90,13 +89,8 @@ class Project:
         private_env = self.directory / f"env/{environment}.env"
         source = self.directory / "compose/base.yaml"
         overrides = [self.directory / "compose/common.yaml", self.directory / f"compose/{environment}.yaml"]
-        if (self.directory / ".env").exists() or (self.directory / "compose.yaml").exists():
-            raise ValueError("Root-level .env / compose.yaml sources are no longer supported; use env/ + compose/")
         if not common_env.is_file():
             raise ValueError(f"Missing {common_env}; create the project with create-project")
-        if source.is_file() and LEGACY_CORE_INCLUDE.search(source.read_text()):
-            raise ValueError(f"{source} includes setup's core services; the runner loads them now. Remove the include "
-                             "(and the network), set DATABASE_ENGINE=mariadb for MariaDB, keep only real overrides")
         if not private_env.is_file():
             raise ValueError(f"Create {private_env} from its example")
         self.env_files = [DOCKER_ROOT / ".env", common_env, private_env]
@@ -112,7 +106,7 @@ class Project:
         for key in ("COMPOSE_PROJECT_NAME", "COMPOSE_FILE", "COMPOSE_PROFILES",
                     "COMPOSE_ENV_FILES", "ENV_FILE"):
             self.process_env.pop(key, None)
-        for key in (*DEFAULTS, *LEGACY_RESOURCE_KEYS):
+        for key in DEFAULTS:
             self.process_env.pop(key, None)
         # A run's own limits (make e2e memory=): the only values a caller sets over the env files, checked by the caller.
         self.process_env.update(run_overrides or {})

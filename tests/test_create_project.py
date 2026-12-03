@@ -370,15 +370,10 @@ class WizardTest(unittest.TestCase):
         self.assertEqual((code, created), (1, []))
         self.assertIn('nothing was created', output)
 
-    def test_a_project_including_setup_core_files_gets_a_migration_hint(self):
+    def test_an_unknown_database_engine_is_refused(self):
         with contextlib.redirect_stdout(io.StringIO()):
-            app = scaffold('legacy-include', self.parent)
-        (app / 'compose').mkdir()
-        (app / 'compose/base.yaml').write_text('include:\n  - ${ROOT_DIRECTORY}/docker/mysql/docker-compose.yml\n')
-        with self.assertRaisesRegex(ValueError, "includes setup's core services; the runner loads them now"):
-            Project(app)
+            app = scaffold('engine', self.parent)
         (app / 'env/common.env').write_text((app / 'env/common.env').read_text() + 'DATABASE_ENGINE=postgres\n')
-        (app / 'compose/base.yaml').unlink()
         with self.assertRaisesRegex(ValueError, 'DATABASE_ENGINE must be mysql or mariadb'):
             Project(app)
 

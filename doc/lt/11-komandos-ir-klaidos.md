@@ -156,7 +156,6 @@ Pirmiau visada sugeneruok šviežią modelį su `make config`. Testinei aplinkai
 | Pranešimas arba požymis | Sprendimas |
 | --- | --- |
 | `Shared setup not found` | Setup nėra `~/Projects/setup`. Atsisiųsk arba perduok `SETUP_DIRECTORY=/absoliutus/kelias`. |
-| `Root-level .env / compose.yaml sources are no longer supported` | Senas (v1) projektas. Perkelk pagal [RELEASES.md](../RELEASES.md). |
 | `Create …/env/local.env from its example` | Nėra `env/local.env` ir jo pavyzdžio. Susikurk failą, žr. [pirmas paleidimas](02-pradzia.md#jei-make-setup-sustojo). |
 | `Local DNS entry is missing. Run setup/install-host once…` | Paleisk `~/Projects/setup/install-host`. |
 | `The host helpers changed with this setup version; rerun setup/install-host` | Paleisk `install-host` dar kartą. |

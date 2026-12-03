@@ -1,6 +1,6 @@
 <?php
 /**
- * setup LIVE environment probe (setup v2, github.com/BigSant/DockerDevelopmentEnvironment).
+ * setup LIVE environment probe (setup, github.com/BigSant/DockerDevelopmentEnvironment).
  *
  * One read-only PHP file that is uploaded to a LIVE server for a short time. It reports the
  * setup settings (env/common.env, env/prod.env, config/php, config/mysql, a project Dockerfile)
@@ -3532,7 +3532,7 @@ function sp_llm_instructions($r)
     $is_ps = sp_is_ps($r['application']);
     $directory = $r['setup']['database_cnf_directory'];
     $text = "## 5. Instructions for an LLM\n\n"
-        . "You prepare the environment repository of one project for **setup v2** (shared checkout `~/Projects/setup`, "
+        . "You prepare the environment repository of one project for **setup** (shared checkout `~/Projects/setup`, "
         . "github.com/BigSant/DockerDevelopmentEnvironment). Use only this report; it holds no secret values.\n\n"
         . "Repository layout (the project directory `app/` is the environment repository):\n\n"
         . "- `app/public/` is the application code (" . ($is_ps ? 'the shop' : 'the application') . "), usually a separate Git repository. "
@@ -3570,6 +3570,6 @@ function sp_llm_instructions($r)
         . "Servers: `make release ENV=prod`, `make deploy-images ENV=prod`, `make deploy ENV=prod ref=<tag>`.\n"
         . "5. Verify: `make doctor`; `make shell` then `php -m`, `php -r 'echo ini_get(\"max_input_vars\");'`; in the DB `SHOW VARIABLES LIKE 'sql_mode'`.\n"
         . "6. Never commit `env/*.env`, `.generated/`, dumps or keys. References: setup `doc/lt/03-nustatymai.md`, `05-servisai.md`, `07-duomenu-baze.md`, "
-        . "`09-aplinkos.md`, `doc/RELEASES.md` (Migrating a v1 project).\n";
+        . "`09-aplinkos.md`.\n";
     return $text;
 }

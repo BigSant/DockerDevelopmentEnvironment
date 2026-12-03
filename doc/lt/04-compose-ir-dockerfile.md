@@ -118,7 +118,7 @@ DATABASE_ENGINE=mariadb   # numatyta mysql
 MARIADB_VERSION=11.4
 ```
 
-`create-project` šią eilutę įrašo pagal atsakymą. Projekto `compose/base.yaml`, kuris dar `include`'ina setup'o pagrindinius servisus (v1 būdas), yra klaida su paaiškinimu: include ir tinklą reikia ištrinti, palikti tik tikrus skirtumus. MariaDB failai rašomi į `data/mariadb`. Esamą DB perkelk per dump ir importą į naują tuščią katalogą, ne prijungdamas senus MySQL failus.
+`create-project` šią eilutę įrašo pagal atsakymą. MariaDB failai rašomi į `data/mariadb`. Esamą DB perkelk per dump ir importą į naują tuščią katalogą, ne prijungdamas senus MySQL failus.
 
 ## Projekto Dockerfile
 
@@ -194,5 +194,3 @@ make image-prune cache=1 apply=1
 ```
 
 Pirma komanda parodo Docker build cache užimamą vietą, antra išvalo **visą** Docker build cache, ir kitų projektų.
-
-**Atsargiai su v1 projektais.** Senuoju keliu veikiančių projektų runner'is nebeperskaito, todėl jų image'ai be veikiančio konteinerio atrodo nenaudojami. Prieš `apply=1` peržiūrėk sąrašą.
