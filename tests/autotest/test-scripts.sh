@@ -358,8 +358,9 @@ session() {
 session AUTOTEST_SESSION=on --grep=@sanity --grep-invert=@slow tests/sanity --reporter=list,html,json
 eq "session: a run without any host step or grant" "$rc" "0"
 [ "$rc" = 0 ] || echo "$out"
-check "session: setup's selection, reporters and report variables reach the suite unchanged" \
-  grep -q "^playwright test --config=playwright.config.ts --workers=1 --output=$D/test-output --grep=@sanity --grep-invert=@slow tests/sanity --reporter=list,html,json|.*|JSONNAME=|JSONFILE=$D/report.json|" "$T/elog"
+check "session: setup's selection, reporters and report variables reach the suite; its --grep-invert is OR-ed with the @env: rule" \
+  grep -qF "playwright test --config=playwright.config.ts --workers=1 --output=$D/test-output --grep-invert=(?:@slow)|^(?!.*@env:test\\b).*@env: --grep=@sanity tests/sanity --reporter=list,html,json|" "$T/elog"
+check "session: the report variables reach the suite" grep -q "^playwright test --config=playwright.config.ts --workers=1 .*|JSONNAME=|JSONFILE=$D/report.json|" "$T/elog"
 check "session: the framework runs in session mode, without a host attestation, modules from the read-only mount" \
   grep -q "^playwright test --config=playwright.config.ts.*|ISOLATION=server-ops-session|ATTEST=|.*|NODE_PATH=$E/tests/node_modules|" "$T/elog"
 check "session: credentials from the gate account's read (dev set), never from an env file" grep -q '^playwright test --config=playwright.config.ts.*|FO_PASSWORD=dev12345|' "$T/elog"
@@ -369,7 +370,7 @@ check "session: only the report stays in /e2e/data (work copy, tmp and session.e
 # round 10: Server OPS decides the workers per run (AUTOTEST_WORKERS 1..8); the project default is
 # AUTOTEST_WORKERS_DEFAULT; nothing => 1
 session AUTOTEST_SESSION=on AUTOTEST_WORKERS=6 --reporter=list,html,json
-check "session: the run's AUTOTEST_WORKERS=6 => --workers=6, before setup's own arguments" grep -q "^playwright test --config=playwright.config.ts --workers=6 --output=$D/test-output --reporter=list,html,json|" "$T/elog"
+check "session: the run's AUTOTEST_WORKERS=6 => --workers=6, before setup's own arguments" grep -qF "playwright test --config=playwright.config.ts --workers=6 --output=$D/test-output --grep-invert=^(?!.*@env:test\\b).*@env: --reporter=list,html,json|" "$T/elog"
 session AUTOTEST_SESSION=on AUTOTEST_WORKERS_DEFAULT=3
 check "session: only the project default AUTOTEST_WORKERS_DEFAULT=3 => --workers=3" grep -q "^playwright test --config=playwright.config.ts --workers=3 " "$T/elog"
 session AUTOTEST_SESSION=on AUTOTEST_WORKERS=8 AUTOTEST_WORKERS_DEFAULT=3
