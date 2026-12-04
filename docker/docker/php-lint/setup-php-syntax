@@ -1,0 +1,23 @@
+#!/bin/sh
+# php -l of every file setup-php-lint scope listed (.generated/php-lint/targets.txt, relative to the shop root), with
+# the PHP of this image. The raw messages go to syntax-<x.y>.txt for setup-php-lint report: every message names its
+# file, so the parallel runs may interleave their lines. short_open_tag is off as in setup's php-fpm images, and
+# every error level is shown, so a compile-time deprecation is reported too.
+set -eu
+OUT=/tmp/php-lint/out
+version="$(php -r 'echo PHP_MAJOR_VERSION . "." . PHP_MINOR_VERSION;')"
+result="$OUT/syntax-$version.txt"
+if [ ! -f "$OUT/targets.txt" ]; then
+    echo "[error] $OUT/targets.txt is missing: setup-php-lint scope runs first" >&2
+    exit 2
+fi
+cd /var/www/html
+rm -f "$result"
+count="$(grep -c . "$OUT/targets.txt" || true)"
+# 25 files per php process loop, one loop per CPU; php -l exits 255 on a parse error, which is a finding, not a failure.
+tr '\n' '\0' < "$OUT/targets.txt" | xargs -0 -n 25 -P "$(nproc)" sh -c '
+    for file; do
+        php -n -d display_errors=stdout -d log_errors=0 -d error_reporting=-1 -d short_open_tag=0 -l "$file" 2>&1
+    done' setup-php-syntax > "$result.tmp" || true
+mv "$result.tmp" "$result"
+echo "[php -l] PHP $version: $count files checked"

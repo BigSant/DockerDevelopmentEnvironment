@@ -8,7 +8,7 @@ import subprocess
 # Images built before labels existed are recognised by their setup naming scheme.
 LEGACY_NAME = re.compile(
     r'^(php-fpm-base-|mysql-|mariadb-|webserver-apache-|nginx-proxy-|pma-|mailpit-|memcached-|'
-    r'playwright-|php-phpstan-|php-psalm-|semgrep-|sqlmap-|php-cs-|php-doctrine-migrations-|[a-z0-9][a-z0-9_-]*-php-fpm-(local|stage|prod|test))')
+    r'playwright-|php-phpstan-|php-lint-|php-psalm-|semgrep-|sqlmap-|php-cs-|php-doctrine-migrations-|[a-z0-9][a-z0-9_-]*-php-fpm-(local|stage|prod|test))')
 
 
 def build_images(project):

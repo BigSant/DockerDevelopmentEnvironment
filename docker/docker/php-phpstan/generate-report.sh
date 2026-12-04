@@ -1,7 +1,8 @@
 #!/bin/sh
 
-REPORT_JSON="/tmp/phpstan/cache/report.json"
-REPORT_HTML="/tmp/phpstan/cache/report.html"
+REPORT_DIR="${PHPSTAN_REPORT_DIR:-/tmp/phpstan/cache}"
+REPORT_JSON="$REPORT_DIR/report.json"
+REPORT_HTML="$REPORT_DIR/report.html"
 CONTAINER_PATH="/var/www/html"
 HOST_PROJECT_PATH="${HOST_PROJECT_PATH:-/var/www/html}"
 

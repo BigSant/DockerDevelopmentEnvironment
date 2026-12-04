@@ -21,9 +21,11 @@ def attach_optional_config_mounts(project):
         ('metrics', '/host/metrics-config'): {application / 'metrics'},
         ('backup', '/opt/setup/project-database'): {Path(project.process_env['PROJECT_DATABASE_DIRECTORY'])},
         ('php-phpstan', '/tmp/phpstan/config'): {application / 'phpstan'},
+        ('php-phpstan-ps', '/tmp/phpstan/config'): {application / 'phpstan'},
         ('php-cs', '/tmp/php-cs-fixer/config'): {application / 'php-cs'},
         ('php-psalm', '/tmp/psalm/config'): {application / 'psalm'},
         ('semgrep', '/tmp/semgrep/config'): {application / 'semgrep'},
+        ('php-lint-compat', '/tmp/php-lint/config'): {application / 'php-lint'},
         ('playwright', '/e2e/config'): {application / 'playwright'},
         ('pma', '/etc/phpmyadmin/conf.d'): {root / 'pma'},
     }

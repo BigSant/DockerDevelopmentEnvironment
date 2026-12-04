@@ -1,0 +1,63 @@
+# make php-lint / php-lint-baseline: two halves, run one after the other by the runner (project_upgrade.py).
+# php-lint is php -l with the PHP the code must run on (the project's PHP_VERSION, or php=<x.y> through
+# PHP_LINT_VERSION); php-lint-compat walks the scope, runs PHPCompatibility for the same version and writes the report.
+# Both read the shop read-only, have no network and write only .generated/php-lint/ (and php-lint-compat seeds
+# config/php-lint/ once).
+services:
+  php-lint:
+    image: php-lint-${PHP_LINT_VERSION:-${PHP_VERSION}}${SETUP_IMAGE_SUFFIX_PHP_LINT:-}
+    container_name: ${PROJECT_NAME}-${ENV}-php-lint
+    profiles:
+      - php-lint
+    restart: no
+    entrypoint: ["tail", "-f", "/dev/null"]
+    mem_limit: 2g
+    user: "${HOST_UID}:${HOST_GID}"
+    build:
+      labels:
+        setup.managed: "1"
+        setup.service: php-lint
+        setup.fingerprint: ${SETUP_IMAGE_SUFFIX_PHP_LINT:-}
+      context: ${ROOT_DIRECTORY}
+      dockerfile: ${ROOT_DIRECTORY}/docker/php-lint/Dockerfile
+      target: env-${BUILD_ENV:-${ENV}}
+      args:
+        PHP_LINT_VERSION: ${PHP_LINT_VERSION:-${PHP_VERSION}}
+    network_mode: none
+    volumes:
+      - ${PROJECT_WEB_DIRECTORY}:/var/www/html/:ro
+      - ${PROJECT_DOCKER_DIRECTORY}/.generated/php-lint/:/tmp/php-lint/out/
+
+  php-lint-compat:
+    image: php-lint-compat-${PHPCOMPATIBILITY_VERSION}${SETUP_IMAGE_SUFFIX_PHP_LINT_COMPAT:-}
+    container_name: ${PROJECT_NAME}-${ENV}-php-lint-compat
+    profiles:
+      - php-lint
+    restart: no
+    entrypoint: ["tail", "-f", "/dev/null"]
+    mem_limit: 4g
+    user: "${HOST_UID}:${HOST_GID}"
+    build:
+      labels:
+        setup.managed: "1"
+        setup.service: php-lint-compat
+        setup.fingerprint: ${SETUP_IMAGE_SUFFIX_PHP_LINT_COMPAT:-}
+      context: ${ROOT_DIRECTORY}
+      dockerfile: ${ROOT_DIRECTORY}/docker/php-lint/compat.Dockerfile
+      target: env-${BUILD_ENV:-${ENV}}
+      args:
+        PHP_LINT_TOOL_PHP_VERSION: ${PHP_LINT_TOOL_PHP_VERSION}
+        PHPCS_VERSION: ${PHPCS_VERSION}
+        PHPCS_SHA256: ${PHPCS_SHA256}
+        PHPCOMPATIBILITY_VERSION: ${PHPCOMPATIBILITY_VERSION}
+        PHPCOMPATIBILITY_SHA256: ${PHPCOMPATIBILITY_SHA256}
+        PHPCSUTILS_VERSION: ${PHPCSUTILS_VERSION}
+        PHPCSUTILS_SHA256: ${PHPCSUTILS_SHA256}
+    environment:
+      # The PHP version both halves check for: PHPCompatibility's testVersion, and the php -l result it reads.
+      PHP_LINT_TARGET: ${PHP_LINT_VERSION:-${PHP_VERSION}}
+    network_mode: none
+    volumes:
+      - ${PROJECT_WEB_DIRECTORY}:/var/www/html/:ro
+      - ${PROJECT_CONFIG_DIRECTORY}/php-lint/:/tmp/php-lint/config/
+      - ${PROJECT_DOCKER_DIRECTORY}/.generated/php-lint/:/tmp/php-lint/out/

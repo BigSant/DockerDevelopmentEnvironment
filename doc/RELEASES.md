@@ -13,6 +13,19 @@ change (say how). An empty section still releases a patch.
 
 ## Unreleased (minor)
 
+- **PHP syntax and compatibility (`php-lint`, `make php-lint [php=x.y]`, `make php-lint-baseline`).** `php -l` with
+  the PHP the code must run on (the project's `PHP_VERSION`, or `php=8.4` before a PHP upgrade) and PHPCompatibility
+  10 (PHP_CodeSniffer 4, pinned by version and sha256) with the same `testVersion`: syntax errors, compile-time
+  deprecations, and PHP features removed (error) or deprecated (warning) in that version. Scope in
+  `config/php-lint/scope.txt` (default `override/`, `modules/pr*`, `themes/*` without `vendor/`, `node_modules/`,
+  `_dev/`, `tests/`), accepted findings per PHP version with reasons in `config/php-lint/baseline.json`; reports in
+  `.generated/php-lint/`; a new error or a missing reason fails (`doc/lt/08-kodo-kokybe.md`, D1).
+- **PHPStan against another PrestaShop release (`make phpstan ps=<version>`).** The project's own `phpstan.neon`
+  with that release as the core: a PHPStan image per release holds it in `/var/www/html` (`prestashop/prestashop:
+  <version>` for 1.7+, the release zip for 1.6) and the shop's `modules/`, `override/` and `themes/` are mounted over
+  it read-only, so calls into core classes and methods the release removed or changed are found before an upgrade.
+  Reports in `data/phpstan/prestashop-<version>/`; baseline entries the release no longer matches do not fail the
+  run. `make phpstan` is unchanged (`doc/lt/08-kodo-kokybe.md`, D).
 - **Psalm taint analysis (`php-psalm`, `make psalm`, `make psalm-baseline`).** A new QA tool beside PHPStan: Psalm 6
   follows request input (`Tools::getValue`, `$_GET`, ...) to SQL (`Db::execute`/`executeS`/`getRow`/`getValue`/
   `query`/`insert`/`update`/`delete`, `DbQuery::where`/`orderBy`/...), HTML output (XSS), headers and redirects
