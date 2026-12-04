@@ -11,7 +11,9 @@ Every merge to `master` is released by itself once its CI passed (`.github/workf
 `## Unreleased (minor)` something new with nothing to change in projects, `## Unreleased (major)` projects must
 change (say how). An empty section still releases a patch.
 
-## Unreleased (minor)
+## Unreleased
+
+## 9.1.0
 
 - **PHP syntax and compatibility (`php-lint`, `make php-lint [php=x.y]`, `make php-lint-baseline`).** `php -l` with
   the PHP the code must run on (the project's `PHP_VERSION`, or `php=8.4` before a PHP upgrade) and PHPCompatibility
