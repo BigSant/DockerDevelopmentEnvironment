@@ -1,0 +1,31 @@
+services:
+  php-psalm:
+    image: php-psalm-${PSALM_VERSION}${SETUP_IMAGE_SUFFIX_PHP_PSALM:-}
+    container_name: ${PROJECT_NAME}-${ENV}-php-psalm-${PSALM_VERSION}
+    profiles:
+      - psalm
+    restart: no
+    entrypoint: ["tail", "-f", "/dev/null"]
+    mem_limit: 4g
+    # The reports and the cache belong to the developer, not root.
+    user: "${HOST_UID}:${HOST_GID}"
+    build:
+      labels:
+        setup.managed: "1"
+        setup.service: php-psalm
+        setup.fingerprint: ${SETUP_IMAGE_SUFFIX_PHP_PSALM:-}
+      context: ${ROOT_DIRECTORY}
+      dockerfile: ${ROOT_DIRECTORY}/docker/php-psalm/Dockerfile
+      target: env-${BUILD_ENV:-${ENV}}
+      args:
+        PSALM_PHP_VERSION: ${PSALM_PHP_VERSION}
+        PSALM_VERSION: ${PSALM_VERSION}
+        PSALM_SHA256: ${PSALM_SHA256}
+    environment:
+      # Analyse for the PHP the project runs on.
+      PSALM_PHP_VERSION_TARGET: ${PHP_VERSION:-}
+    network_mode: none
+    volumes:
+      - ${PROJECT_WEB_DIRECTORY}:/var/www/html/:ro
+      - ${PROJECT_CONFIG_DIRECTORY}/psalm/:/tmp/psalm/config/
+      - ${PROJECT_DOCKER_DIRECTORY}/.generated/psalm/:/tmp/psalm/cache/

@@ -371,6 +371,121 @@ git add config/phpstan/baseline.neon
 
 Baseline yra ne pataisymas: peržiūrėk skirtumą prieš commit'indamas. Nustatymai: [PHPStan](https://phpstan.org/config-reference).
 
+## D2. Psalm: taint analizė (saugumas)
+
+[Psalm](https://psalm.dev/docs/security_analysis/) seka vartotojo įvestį (`Tools::getValue`, `$_GET`, `$_POST`,
+`$_COOKIE`, ...) iki pavojingos vietos: SQL užklausos (`TaintedSql`), HTML išvesties (`TaintedHtml`, XSS), header'io ar
+redirect'o (`TaintedHeader`), failo kelio ar URL (`TaintedFile`, `TaintedSSRF`), shell komandos (`TaintedShell`),
+`include` (`TaintedInclude`) ir kt. PHPStan tikrina tipus, Psalm – ar įvestis pasiekia pavojingą vietą be išvalymo. Kodas
+nekeičiamas, todėl vykdoma įprastoje aplinkoje.
+
+1. `SERVICES` pridėk `php-psalm`.
+2. Sukurk aplinkos repozitorijoje katalogą `config/psalm/` (konteineryje `/tmp/psalm/config/`). Jei jame nėra
+   `psalm.xml` ir `baseline.xml`, pirmas `make psalm` įrašo numatytuosius, toliau jie tavo. Be katalogo veikia numatytasis
+   `psalm.xml`, bet niekas neišsaugoma (baseline taip pat).
+3. `make build`, tada `make psalm`.
+
+```bash
+make psalm                              # visas psalm.xml projectFiles, ataskaita .generated/psalm/
+make psalm cmd='taint THREADS=2'        # daugiau gijų (numatyta 1: daugiau gijų – daugiau atminties, ne greičiau)
+make psalm cmd=graph                    # .generated/psalm/taint-graph.dot (Graphviz) – visų srautų grafas
+make psalm-baseline                     # priimti dabartinius radinius į config/psalm/baseline.xml
+```
+
+Ataskaitos: aplinkos repozitorijos `.generated/psalm/taint-report.json` ir `taint-report.txt` (ne Git), ten pat ir Psalm
+cache. `make psalm` baigiasi klaida, kai randa naują srautą (jo nėra baseline) arba baseline turi įrašą be priežasties.
+Kodas analizuojamas projekto `PHP_VERSION` versijai (`--php-version`); pats Psalm veikia savo PHP (`PSALM_PHP_VERSION`),
+todėl vienas image'as tinka visiems projektams.
+
+**Ką analizuoja.** `psalm.xml` keliai – nuo parduotuvės šaknies. `projectFiles` – tavo kodas, jį Psalm analizuoja ir
+apie jį praneša: numatyta `override/` ir `modules/pr*` (be modulių `vendor/`, `node_modules/`, `_dev/`, `tests/`,
+`translations/`). `extraFiles` – branduolys (`classes/`, `controllers/`), jį Psalm tik skaito klasėms ir parašams. Kai
+modulių priešdėlis kitas, išvardink juos po vieną. Analizė visada eina per visus `projectFiles`: srautas kerta failus ir
+klases, todėl siaurink `psalm.xml`, o ne komandą.
+
+`config/psalm/psalm.xml`, kai tikrini kelis modulius ir override'us:
+
+```xml
+<?xml version="1.0"?>
+<psalm
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xmlns="https://getpsalm.org/schema/config"
+    errorLevel="8"
+    resolveFromConfigFile="false"
+    findUnusedCode="false"
+    findUnusedBaselineEntry="false"
+>
+    <projectFiles>
+        <directory name="override"/>
+        <directory name="modules/prexample"/>
+        <directory name="modules/prsearch"/>
+        <ignoreFiles allowMissingFiles="true">
+            <directory name="modules/*/vendor"/>
+            <directory name="modules/*/tests"/>
+        </ignoreFiles>
+    </projectFiles>
+    <extraFiles>
+        <directory name="classes"/>
+        <directory name="controllers"/>
+        <directory name="/tmp/psalm/cache/prestashop"/>
+    </extraFiles>
+    <stubs>
+        <file name="/opt/psalm/stubs/prestashop.phpstub"/>
+    </stubs>
+</psalm>
+```
+
+`/tmp/psalm/cache/prestashop` ir `/opt/psalm/stubs/prestashop.phpstub` palik: tai setup'o PrestaShop modelis (žemiau).
+
+**Baseline su priežastimis.** Kiekvienas priimtas radinys yra `config/psalm/baseline.xml` ir turi priežastį – komentarą
+`<!-- reason: ... -->` prieš savo `<code>`:
+
+```xml
+<file src="modules/prexample/controllers/admin/AdminPrExampleController.php">
+  <TaintedFile>
+    <!-- reason: plėtinį tikrina rejectInvalidImageUploads(), images/.htaccess draudžia PHP -->
+    <code><![CDATA[$dest]]></code>
+  </TaintedFile>
+</file>
+```
+
+`make psalm-baseline` perrašo baseline iš dabartinio paleidimo: įrašas su ta pačia vieta (failas, radinio tipas, kodas)
+pasilieka savo priežastį, naujas gauna `reason: TODO`, pataisyti dingsta. Kol yra `TODO` ar įrašas be priežasties,
+`make psalm` baigiasi klaida ir juos išvardija. Baseline – ne pataisymas: prieš commit'ą peržiūrėk `git diff -- config/psalm/`.
+
+**PrestaShop modelis** (`docker/docker/php-psalm/stubs/prestashop.phpstub`). Psalm nevykdo PrestaShop autoloaderio,
+todėl setup kiekvieno paleidimo pradžioje sugeneruoja `class X extends XCore {}` kiekvienai branduolio klasei, kurios
+parduotuvė neperrašo (`override/` klasės lieka savos), ir prideda šiuos stub'us:
+
+| Kas | Metodai |
+| --- | --- |
+| Šaltiniai (įvestis) | `Tools::getValue`, `Tools::getAllValues`; PHP `$_GET`, `$_POST`, `$_REQUEST`, `$_COOKIE`, `$_FILES`, užklausos `$_SERVER` laukai – pats Psalm. `Tools::getIsset` – ne šaltinis (grąžina bool). |
+| SQL | `Db::execute`, `executeS`, `getRow`, `getValue`, `query`, `insert`/`update` (`$data`, `$where`), `delete` (`$where`); `DbQuery::select`, `from`, `join`, `leftJoin`, `innerJoin`, `leftOuterJoin`, `rightJoin`, `where`, `having`, `orderBy`, `groupBy`. |
+| Header / redirect | `Tools::redirect`, `Tools::redirectAdmin`; PHP `header()` (`setcookie()` – `TaintedCookie`). |
+| Failai / SSRF | `Tools::file_get_contents`, `Tools::copy`, `Tools::deleteDirectory`, `Tools::deleteFile`; PHP `fopen`, `file_put_contents`, `move_uploaded_file`, `include` ir kt. |
+| HTML | `Controller::ajaxRender`, `ajaxDie` (1.7/8); PHP `echo`, `print`, `exit($x)`. |
+| Shell | PHP `exec`, `shell_exec`, `system`, `passthru`, `proc_open` ir kt. |
+| Išvalo | `pSQL`, `bqSQL`, `Db::escape` (SQL); `Tools::safeOutput`, `Tools::htmlentitiesUTF8`, `Tools::purifyHTML` (HTML); `(int)`, `(float)`, `(bool)`, `intval()`; `Validate::isUnsignedId`, `isUnsignedInt`, `isInt` – tik `if (...) { ... }` viduje. |
+
+**Ribos** (ko Psalm nemato – tikrink peržiūroje):
+
+- Smarty: `assign()` nėra pavojinga vieta, šablonai neanalizuojami. Išvedant HTML šablone, escape'ink jame
+  (`{$x|escape:'html':'UTF-8'}`).
+- `pSQL()` išvalo tik kabutėse esančiai reikšmei: `'WHERE id = ' . pSQL($id)` (be kabučių) Psalm laiko saugiu, bet jis
+  injekcinis. Skaičius – `(int)`.
+- Validatorius kaip ankstyvas išėjimas (`if (!Validate::isUnsignedId($id)) { exit; }`) taint'o nenuima, tas pats
+  validatorius aplink naudojimą (`if (Validate::isUnsignedId($id)) { ... }`) arba `(int)` – nuima.
+- Branduolio metodai be stub'o (pvz. `Tools::str2url`, `Tools::truncate`) neperduoda taint'o iš argumento į
+  rezultatą: Psalm analizuoja tik `projectFiles`. Stub'e įrašyti tik dažni eilučių pagalbininkai (`Tools::strtolower`,
+  `substr`, `ucfirst`, ...).
+- Antros eilės srautai: į DB įrašyta ir vėliau perskaityta įvestis (`Configuration::get`, `ObjectModel` laukai) nelaikoma
+  šaltiniu.
+- Kaip ir PHPStan, analizuoja tik tai, kas išsiskaido: dinaminiai kvietimai (`call_user_func`, `$this->{$method}()`)
+  ir nepasiekiamos klasės (trūkstamas `vendor/`) srautą nutraukia.
+
+Nustatymai: [Psalm konfigūracija](https://psalm.dev/docs/running_psalm/configuration/),
+[taint anotacijos](https://psalm.dev/docs/security_analysis/annotations/).
+
 ## E. PHP formatavimas (PHP-CS-Fixer)
 
 1. `SERVICES` pridėk `php-cs`.
@@ -443,5 +558,5 @@ exit 0
 | Kas | Kur |
 | --- | --- |
 | Modulio PHPUnit rinkinys | Modulyje, keliauja kartu su moduliu (parduotuvės repozitorijoje). |
-| E2e, PHPStan, PHP-CS konfigūracija | Aplinkos repozitorijoje: `config/playwright/`, `config/phpstan/`, `config/php-cs/`; e2e testai – `tests/playwright/`. |
-| Rezultatai, cache, ataskaitos | `data/<įrankis>/` (testui – `.generated/test/data/`). Ne Git. |
+| E2e, PHPStan, Psalm, PHP-CS konfigūracija | Aplinkos repozitorijoje: `config/playwright/`, `config/phpstan/`, `config/psalm/` (su `baseline.xml`), `config/php-cs/`; e2e testai – `tests/playwright/`. |
+| Rezultatai, cache, ataskaitos | `data/<įrankis>/` (testui – `.generated/test/data/`), Psalm – `.generated/psalm/`. Ne Git. |

@@ -11,7 +11,18 @@ Every merge to `master` is released by itself once its CI passed (`.github/workf
 `## Unreleased (minor)` something new with nothing to change in projects, `## Unreleased (major)` projects must
 change (say how). An empty section still releases a patch.
 
-## Unreleased
+## Unreleased (minor)
+
+- **Psalm taint analysis (`php-psalm`, `make psalm`, `make psalm-baseline`).** A new QA tool beside PHPStan: Psalm 6
+  follows request input (`Tools::getValue`, `$_GET`, ...) to SQL (`Db::execute`/`executeS`/`getRow`/`getValue`/
+  `query`/`insert`/`update`/`delete`, `DbQuery::where`/`orderBy`/...), HTML output (XSS), headers and redirects
+  (`Tools::redirect`), files/SSRF and shell, with `pSQL`/`bqSQL`, `(int)` casts and `Validate::isUnsignedId` as
+  escapers. Enable it with `SERVICES=… php-psalm` and a `config/psalm/` directory in the environment repository: the
+  first run writes the default `psalm.xml` (`override/` and `modules/pr*`, the core only read) and an empty
+  `baseline.xml`; reports go to `.generated/psalm/taint-report.{json,txt}`. Every accepted issue in the baseline
+  needs a `<!-- reason: … -->`; `make psalm-baseline` keeps the reasons it had and marks new entries `TODO`, and
+  `make psalm` fails on a new flow or a missing reason. Smarty templates, second-order input and core methods without a
+  stub are outside the model (`doc/lt/08-kodo-kokybe.md`, D2). Nothing changes for a project that does not enable it.
 
 ## 9.0.0
 

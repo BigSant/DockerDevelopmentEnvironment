@@ -23,9 +23,10 @@ SERVICES="pma mailpit cron"
 | `playwright` | Naršyklės testų įrankis | `make e2e`. |
 | `php-phpstan` | PHPStan įrankis | `make phpstan`. |
 | `php-cs` | PHP-CS-Fixer įrankis | `make phpcs`. |
+| `php-psalm` | Psalm taint analizė (SQL injekcijos, XSS, header/redirect, failų ir shell keliai) | `make psalm`, `make psalm-baseline`. Žr. [Psalm](08-kodo-kokybe.md#d2-psalm-taint-analizė-saugumas). |
 | `php-doctrine-migrations` | Doctrine migracijų įrankis | `make doctrine`. |
 
-Įrankiai (`playwright`, `php-phpstan`, `php-cs`) su `make up` nepasileidžia: jie paleidžiami tik savo komanda. Kiti servisai pasileidžia su `make up`.
+Įrankiai (`playwright`, `php-phpstan`, `php-cs`, `php-psalm`) su `make up` nepasileidžia: jie paleidžiami tik savo komanda. Kiti servisai pasileidžia su `make up`.
 
 Sąrašą gali nurodyti `env/common.env` ir perrašyti aplinkos faile. Aplinkos faile nurodytas sąrašas pakeičia visą bendrą sąrašą, o ne prideda prie jo. Projekto `beta` pavyzdys:
 

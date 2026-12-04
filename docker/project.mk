@@ -20,7 +20,7 @@ image-prune:
 	@$(RUN_PROJECT) $@ $(if $(filter 1,$(apply)),--apply,) $(if $(filter 1,$(cache)),--cache,)
 
 .PHONY: app-prepare app-build image-prune db-restrict-grants db-monitor-user setup schema-resolve db-migrate db-rollback migration-draft db-dataset db-load test-prepare test-sync phpunit release deploy-images deploy deploy-health deploy-status cron-reload tool-access pipeline-deploy pipeline-rollback deploy-variables module-pull
-.PHONY: help check config up build down ps logs phpstan phpstan-baseline phpcs e2e e2e-install autotest-prepare autotest-e2e autotest-egress-probe autotest-check mock-status mock-reset doctrine doctrine-diff doctrine-build db-import db-import-plan schema-export schema-check schema-hook-install git-hooks restart composer npm cache-clear db-backup-prune runtime-info
+.PHONY: help check config up build down ps logs phpstan phpstan-baseline phpcs psalm psalm-baseline e2e e2e-install autotest-prepare autotest-e2e autotest-egress-probe autotest-check mock-status mock-reset doctrine doctrine-diff doctrine-build db-import db-import-plan schema-export schema-check schema-hook-install git-hooks restart composer npm cache-clear db-backup-prune runtime-info
 
 # Quote each value as one shell argument, including paths with whitespace.
 quote = '$(subst ','"'"',$(1))'
@@ -56,7 +56,7 @@ help:
 	@echo 'composer / npm [dir=themes/example/_dev] [cmd="install"]: run package tools in application sources'
 	@echo 'db-backup-prune [apply=1]: preview / prune old backups'
 	@echo 'image-prune [apply=1] [cache=1]: preview / remove unused outdated setup images (and build cache)'
-	@echo 'phpstan / phpcs / e2e: run QA tools; ENV=local|test|stage|prod|<extra>; PROFILES= selects core only'
+	@echo 'phpstan / phpcs / psalm / e2e: run QA tools; ENV=local|test|stage|prod|<extra>; PROFILES= selects core only'
 	@echo 'e2e [grep=RE] [grep_invert=RE] [files="a.spec.ts b.spec.ts:12"] [json=1] [storage_states="ROLE=/file.json ..."] [container=NAME] [memory=3072m] [run_env="AUTOTEST_WORKERS=2 ..."]: Playwright in ENV=test; json=1 adds data/playwright/report.json'
 	@echo 'e2e url=https://… [data=DIR] [...]: the same Playwright against a real address (STAGE/LIVE), on its own network'
 	@echo 'e2e-install: npm ci of tests/playwright from its package-lock.json (cached by the lock file; the runs stay read-only)'
@@ -65,6 +65,8 @@ help:
 	@echo 'autotest-check: offline check of what the project owns for e2e (shop.ts, after-import SQL by its result, egress allowlist, module review); test-prepare runs it first'
 	@echo 'autotest-egress-probe: read-only live proof that the running ENV=test stack has no way out'
 	@echo 'mock-status ENV=test / mock-reset ENV=test: the outside-service simulator (always in ENV=test unless MOCKS=off): stub sets, hosts, unmatched requests; reset stubs, scenarios, journal'
+	@echo 'psalm [cmd="taint THREADS=2"]: Psalm taint analysis (SQL, XSS, header, file, shell) of config/psalm/psalm.xml; report in .generated/psalm/'
+	@echo 'psalm-baseline: accept the current taint findings into config/psalm/baseline.xml, each needing a reason comment'
 	@echo 'phpstan-baseline / doctrine cmd=status: baseline and schema tools'
 	@echo 'doctrine-build: build only the optional migration tool, independently of application PHP'
 	@echo 'doctrine-diff [ref=HEAD]: generate a migration from committed schema to the local DB'
@@ -104,7 +106,7 @@ help:
 	@echo 'pipeline-rollback [ENV=stage|prod|<extra>]: the rollback step: DB backup, the setup migrations of the later deploys undone, the code of REF (empty: the deploy before the last) again (REF, IMAGES)'
 	@echo 'deploy-variables [ENV=stage|prod|<extra>] [from=FILE [replace=1]] [token=PATH] [names=1]: check / fill Bitbucket Deployment variables or GitHub environment secrets'
 
-setup app-prepare app-build init doctor pull shell ide-refresh check config up build down ps phpstan-baseline schema-export schema-check schema-hook-install git-hooks schema-resolve test-sync db-monitor-user bootstrap setup-info db-prepare db-restrict-grants cache-clear runtime-info doctrine-build db-after-load:
+setup app-prepare app-build init doctor pull shell ide-refresh check config up build down ps phpstan-baseline psalm-baseline schema-export schema-check schema-hook-install git-hooks schema-resolve test-sync db-monitor-user bootstrap setup-info db-prepare db-restrict-grants cache-clear runtime-info doctrine-build db-after-load:
 	@$(RUN_PROJECT) $@
 
 restart:
@@ -131,7 +133,7 @@ db-backup-prune:
 ide-init:
 	@$(RUN_PROJECT) $@ $(if $(IDE_DOCKER_SERVER),--docker-server $(call quote,$(IDE_DOCKER_SERVER)),) $(if $(IDE_CONFIG_DIRECTORY),--ide-config-directory $(call quote,$(IDE_CONFIG_DIRECTORY)),)
 
-phpstan phpcs doctrine:
+phpstan phpcs psalm doctrine:
 	@$(RUN_PROJECT) $@ $(if $(cmd),--command $(call quote,$(cmd)),)
 
 e2e:

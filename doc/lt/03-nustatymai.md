@@ -50,7 +50,7 @@ Runner'is skaito tik raktus, išvardytus [project-settings.yaml](../../docker/pr
 | `PROJECT_NAME` | Privalomas | Konteinerių, tinklo ir image'ų vardų pagrindas. Mažosios raidės, skaitmenys, `_`, `-`. Laikyk `common.env`. |
 | `PROJECT_DISPLAY_NAME` | Tuščias | PhpStorm projekto pavadinimas. Be jo išsaugomas `.idea/.name` arba naudojamas `PROJECT_NAME`. |
 | `PROFILE` | Tuščias (bendras PHP) | `prestashop` įjungia PS veiksmus, `akeneo` – Akeneo image'o papildymus. Kitas vardas veikia kaip bendras PHP. |
-| `SERVICES` | Tuščias | Papildomi CORE servisai per tarpus: `pma mailpit cron dbmonitor backup metrics memcached redis playwright php-phpstan php-cs php-doctrine-migrations`. Nežinomas vardas – klaida. Žr. [servisai](05-servisai.md#servisų-katalogas-services). |
+| `SERVICES` | Tuščias | Papildomi CORE servisai per tarpus: `pma mailpit cron dbmonitor backup metrics memcached redis playwright php-phpstan php-cs php-psalm php-doctrine-migrations`. Nežinomas vardas – klaida. Žr. [servisai](05-servisai.md#servisų-katalogas-services). |
 | `COMPOSE_PROFILES` | Tuščias | Compose profiliai savo apraše turimiems servisams. Kasdieniam darbui dažniausiai nereikia. |
 | `PROJECT_COMPOSE_FILES` | Tuščias | Papildomi projekto YAML failai (keliai nuo `app/`), skaitomi po `compose/common.yaml` ir prieš `compose/<ENV>.yaml`. |
 | `APP_ENVIRONMENT` | Tuščias | Aplikacijos savų env kintamųjų **vardai** per tarpus (be reikšmių), kuriuos setup perduoda `php-fpm` ir `cron`. Laikyk `common.env`. Žr. [Savi aplikacijos parametrai](#savi-aplikacijos-parametrai-app_environment). |
@@ -279,6 +279,8 @@ Paprastai laikomos bendrame setup `.env`. Projektas gali perrašyti bet kurią `
 | `PHPSTAN_PHAR_VERSION` | `1.12.33` | PHPStan PHAR PHP image'e. |
 | `PHP_PHPSTAN_VERSION` | `2.2.2-php8.1` | `php-phpstan` serviso image'o tag'as. |
 | `PHP_CS_VERSION` | `3.95.10-php8.1` | `php-cs` serviso image'o tag'as. |
+| `PSALM_VERSION`, `PSALM_SHA256` | `6.21.4`, žr. `.env` | `php-psalm` serviso Psalm PHAR, keičiami kartu. |
+| `PSALM_PHP_VERSION` | `8.4` | PHP, kuriuo veikia Psalm (6.x: 8.1–8.5). Kodas analizuojamas projekto `PHP_VERSION`. |
 | `DOCTRINE_MIGRATIONS_VERSION` | `3.8` | Doctrine migracijų įrankis. |
 | `NGINX_VERSION` | `1.30.5` | nginx-proxy. |
 | `APACHE_VERSION` | `2.4.59` | Apache. |
