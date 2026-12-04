@@ -23,6 +23,7 @@ def attach_optional_config_mounts(project):
         ('php-phpstan', '/tmp/phpstan/config'): {application / 'phpstan'},
         ('php-cs', '/tmp/php-cs-fixer/config'): {application / 'php-cs'},
         ('php-psalm', '/tmp/psalm/config'): {application / 'psalm'},
+        ('semgrep', '/tmp/semgrep/config'): {application / 'semgrep'},
         ('playwright', '/e2e/config'): {application / 'playwright'},
         ('pma', '/etc/phpmyadmin/conf.d'): {root / 'pma'},
     }

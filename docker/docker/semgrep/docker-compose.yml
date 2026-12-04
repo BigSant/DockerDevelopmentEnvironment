@@ -1,0 +1,26 @@
+services:
+  semgrep:
+    image: semgrep-${SEMGREP_VERSION}${SETUP_IMAGE_SUFFIX_SEMGREP:-}
+    container_name: ${PROJECT_NAME}-${ENV}-semgrep-${SEMGREP_VERSION}
+    profiles:
+      - semgrep
+    restart: no
+    entrypoint: ["tail", "-f", "/dev/null"]
+    mem_limit: 4g
+    # The reports belong to the developer, not root.
+    user: "${HOST_UID}:${HOST_GID}"
+    build:
+      labels:
+        setup.managed: "1"
+        setup.service: semgrep
+        setup.fingerprint: ${SETUP_IMAGE_SUFFIX_SEMGREP:-}
+      context: ${ROOT_DIRECTORY}
+      dockerfile: ${ROOT_DIRECTORY}/docker/semgrep/Dockerfile
+      target: env-${BUILD_ENV:-${ENV}}
+      args:
+        SEMGREP_VERSION: ${SEMGREP_VERSION}
+    network_mode: none
+    volumes:
+      - ${PROJECT_WEB_DIRECTORY}:/src/:ro
+      - ${PROJECT_CONFIG_DIRECTORY}/semgrep/:/tmp/semgrep/config/
+      - ${PROJECT_DOCKER_DIRECTORY}/.generated/semgrep/:/tmp/semgrep/out/

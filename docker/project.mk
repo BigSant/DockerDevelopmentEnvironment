@@ -20,7 +20,7 @@ image-prune:
 	@$(RUN_PROJECT) $@ $(if $(filter 1,$(apply)),--apply,) $(if $(filter 1,$(cache)),--cache,)
 
 .PHONY: app-prepare app-build image-prune db-restrict-grants db-monitor-user setup schema-resolve db-migrate db-rollback migration-draft db-dataset db-load test-prepare test-sync phpunit release deploy-images deploy deploy-health deploy-status cron-reload tool-access pipeline-deploy pipeline-rollback deploy-variables module-pull
-.PHONY: help check config up build down ps logs phpstan phpstan-baseline phpcs psalm psalm-baseline e2e e2e-install autotest-prepare autotest-e2e autotest-egress-probe autotest-check mock-status mock-reset doctrine doctrine-diff doctrine-build db-import db-import-plan schema-export schema-check schema-hook-install git-hooks restart composer npm cache-clear db-backup-prune runtime-info
+.PHONY: help check config up build down ps logs phpstan phpstan-baseline phpcs psalm psalm-baseline semgrep semgrep-baseline security-sqlmap e2e e2e-install autotest-prepare autotest-e2e autotest-egress-probe autotest-check mock-status mock-reset doctrine doctrine-diff doctrine-build db-import db-import-plan schema-export schema-check schema-hook-install git-hooks restart composer npm cache-clear db-backup-prune runtime-info
 
 # Quote each value as one shell argument, including paths with whitespace.
 quote = '$(subst ','"'"',$(1))'
@@ -67,6 +67,9 @@ help:
 	@echo 'mock-status ENV=test / mock-reset ENV=test: the outside-service simulator (always in ENV=test unless MOCKS=off): stub sets, hosts, unmatched requests; reset stubs, scenarios, journal'
 	@echo 'psalm [cmd="taint THREADS=2"]: Psalm taint analysis (SQL, XSS, header, file, shell) of config/psalm/psalm.xml; report in .generated/psalm/'
 	@echo 'psalm-baseline: accept the current taint findings into config/psalm/baseline.xml, each needing a reason comment'
+	@echo 'semgrep [cmd="scan modules/mymodule"]: PrestaShop security rules (SQL, redirects, files, tokens, Smarty) on config/semgrep/scope.txt; report in .generated/semgrep/'
+	@echo 'semgrep-baseline: accept the current semgrep findings into config/semgrep/baseline.yml, each needing a reason'
+	@echo 'security-sqlmap [targets=FILE] [dry=1]: sqlmap against the isolated ENV=test shop only (config/security/sqlmap-targets.txt); report in .generated/test/data/sqlmap/'
 	@echo 'phpstan-baseline / doctrine cmd=status: baseline and schema tools'
 	@echo 'doctrine-build: build only the optional migration tool, independently of application PHP'
 	@echo 'doctrine-diff [ref=HEAD]: generate a migration from committed schema to the local DB'
@@ -106,7 +109,7 @@ help:
 	@echo 'pipeline-rollback [ENV=stage|prod|<extra>]: the rollback step: DB backup, the setup migrations of the later deploys undone, the code of REF (empty: the deploy before the last) again (REF, IMAGES)'
 	@echo 'deploy-variables [ENV=stage|prod|<extra>] [from=FILE [replace=1]] [token=PATH] [names=1]: check / fill Bitbucket Deployment variables or GitHub environment secrets'
 
-setup app-prepare app-build init doctor pull shell ide-refresh check config up build down ps phpstan-baseline psalm-baseline schema-export schema-check schema-hook-install git-hooks schema-resolve test-sync db-monitor-user bootstrap setup-info db-prepare db-restrict-grants cache-clear runtime-info doctrine-build db-after-load:
+setup app-prepare app-build init doctor pull shell ide-refresh check config up build down ps phpstan-baseline psalm-baseline semgrep-baseline schema-export schema-check schema-hook-install git-hooks schema-resolve test-sync db-monitor-user bootstrap setup-info db-prepare db-restrict-grants cache-clear runtime-info doctrine-build db-after-load:
 	@$(RUN_PROJECT) $@
 
 restart:
@@ -133,8 +136,11 @@ db-backup-prune:
 ide-init:
 	@$(RUN_PROJECT) $@ $(if $(IDE_DOCKER_SERVER),--docker-server $(call quote,$(IDE_DOCKER_SERVER)),) $(if $(IDE_CONFIG_DIRECTORY),--ide-config-directory $(call quote,$(IDE_CONFIG_DIRECTORY)),)
 
-phpstan phpcs psalm doctrine:
+phpstan phpcs psalm semgrep doctrine:
 	@$(RUN_PROJECT) $@ $(if $(cmd),--command $(call quote,$(cmd)),)
+
+security-sqlmap:
+	@$(RUN_PROJECT) $@ $(if $(targets),--targets $(call quote,$(targets)),) $(if $(filter 1,$(dry)),--dry,)
 
 e2e:
 	@$(RUN_PROJECT) $@ $(call option,--command,cmd) $(call option,--grep,grep) $(call option,--grep-invert,grep_invert) $(call option,--files,files) $(if $(filter 1,$(call given,json)),--json,) $(call option,--url,url) $(call option,--storage-states,storage_states) $(call option,--data,data) $(call option,--container,container) $(call option,--memory,memory) $(call option,--run-env,run_env)

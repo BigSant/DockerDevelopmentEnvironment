@@ -1,0 +1,307 @@
+# setup's PrestaShop rules for Semgrep (docker/docker/semgrep, make semgrep). Intra-file and fast: what a reviewer
+# looks for first. Psalm (make psalm) follows the same flows across files; these also catch what has no source.
+rules:
+  # ---- SQL -------------------------------------------------------------------------------------------------------
+  - id: sql-request-data
+    message: >-
+      Request data reaches SQL without pSQL()/bqSQL()/(int)/(float) (or a Validate::isUnsignedId/isInt check around the
+      use): SQL injection.
+    severity: ERROR
+    languages: [php]
+    metadata: {category: security, cwe: "CWE-89"}
+    mode: taint
+    pattern-sources: &request
+      - pattern: Tools::getValue(...)
+      - pattern: Tools::getAllValues()
+      - pattern: $_GET
+      - pattern: $_POST
+      - pattern: $_REQUEST
+      - pattern: $_COOKIE
+    pattern-sanitizers: &sql-escapers
+      - pattern: pSQL(...)
+      - pattern: bqSQL(...)
+      - pattern: $DB->escape(...)
+      - pattern: (int) $X
+      - pattern: (float) $X
+      - pattern: (bool) $X
+      - pattern: intval(...)
+      - pattern: floatval(...)
+      - pattern: array_map('intval', ...)
+      - pattern: implode(',', array_map('intval', ...))
+      - patterns:
+          - pattern-inside: if (<... Validate::$CHECK($X) ...>) { ... }
+          - metavariable-regex: {metavariable: $CHECK, regex: ^(isUnsignedId|isUnsignedInt|isInt|isFloat|isBool)$}
+          - pattern: $X
+    pattern-sinks: &sql-sinks
+      - patterns:
+          - pattern-either:
+              - pattern: $DB->$METHOD($SQL, ...)
+              - pattern: Db::getInstance(...)->$METHOD($SQL, ...)
+          - metavariable-regex: {metavariable: $DB, regex: '^(\$|.*\))'}
+          - metavariable-regex: {metavariable: $METHOD, regex: ^(execute|executeS|getRow|getValue|query|q)$}
+          - focus-metavariable: $SQL
+      - patterns:
+          - pattern: $DB->$METHOD($TABLE, $DATA, ...)
+          - metavariable-regex: {metavariable: $DB, regex: '^(\$|.*\))'}
+          - metavariable-regex: {metavariable: $METHOD, regex: ^(insert|update)$}
+          - focus-metavariable: $DATA
+      - patterns:
+          - pattern-either:
+              - pattern: $DB->update($T, $D, $WHERE, ...)
+              - pattern: $DB->delete($T, $WHERE, ...)
+          - focus-metavariable: $WHERE
+      - patterns:
+          - pattern: $Q->$METHOD($SQL, ...)
+          - metavariable-regex: {metavariable: $Q, regex: '^(\$|.*\))'}
+          - metavariable-regex:
+              metavariable: $METHOD
+              regex: ^(select|from|join|leftJoin|innerJoin|leftOuterJoin|rightJoin|naturalJoin|where|having|orderBy|groupBy)$
+          - focus-metavariable: $SQL
+
+  - id: sql-unquoted-context
+    message: >-
+      Request data in ORDER BY / LIMIT / IN (...) / DbQuery::orderBy/groupBy/limit: pSQL() only escapes a quoted
+      string, here it protects nothing. Cast to (int), or check against a list of allowed columns
+      (Validate::isOrderBy / isOrderWay, in_array).
+    severity: ERROR
+    languages: [php]
+    metadata: {category: security, cwe: "CWE-89"}
+    mode: taint
+    pattern-sources: *request
+    pattern-sanitizers:
+      - pattern: (int) $X
+      - pattern: (float) $X
+      - pattern: intval(...)
+      - pattern: array_map('intval', ...)
+      - patterns:
+          - pattern-inside: if (<... Validate::$CHECK($X) ...>) { ... }
+          - metavariable-regex: {metavariable: $CHECK, regex: ^(isOrderBy|isOrderWay|isUnsignedId|isUnsignedInt|isInt)$}
+          - pattern: $X
+      - patterns:
+          - pattern-inside: if (<... in_array($X, ...) ...>) { ... }
+          - pattern: $X
+    pattern-sinks:
+      - patterns:
+          - pattern: $LEFT . $X
+          - metavariable-regex:
+              metavariable: $LEFT
+              regex: (?is).*(order\s+by|limit|\bin\s*\()\s*['"]?\s*$
+          - focus-metavariable: $X
+      - patterns:
+          - pattern: $Q->$METHOD($X, ...)
+          - metavariable-regex: {metavariable: $Q, regex: '^(\$|.*\))'}
+          - metavariable-regex: {metavariable: $METHOD, regex: ^(orderBy|groupBy|limit)$}
+          - focus-metavariable: $X
+
+  - id: sql-concat-unescaped
+    message: >-
+      SQL built by concatenation with a value that is not pSQL()/bqSQL()/(int)/(float) at that place: if the value can
+      ever come from a request, this is SQL injection. Escape or cast where it is concatenated.
+    severity: WARNING
+    languages: [php]
+    metadata: {category: security, cwe: "CWE-89", confidence: review}
+    mode: taint
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: "'...' . $V"
+              - pattern: "$LEFT . '...' . $V"
+          - focus-metavariable: $V
+          - metavariable-regex:
+              metavariable: $V
+              regex: ^\$[A-Za-z_]\w*((->|::)\$?\w+|\[[^\]]*\])*$
+          - metavariable-pattern:
+              metavariable: $V
+              patterns:
+                - pattern: $ANY
+                - pattern-not: $this->table
+                - pattern-not: $this->identifier
+                - pattern-not: self::$TABLE
+                - pattern-not: static::$TABLE
+                - pattern-not: $this->context->language->id
+                - pattern-not: $this->context->shop->id
+                - pattern-not: $this->id
+          - pattern-not-inside: |
+              $V = (int) $E;
+              ...
+          - pattern-not-inside: |
+              $V = (float) $E;
+              ...
+          - pattern-not-inside: |
+              $V = intval(...);
+              ...
+          - pattern-not-inside: |
+              $V = pSQL(...);
+              ...
+          - pattern-not-inside: |
+              $V = (int) $E . $R;
+              ...
+          - pattern-not-inside: |
+              function $F(..., int $V, ...) { ... }
+          - pattern-not-inside: |
+              function $F(..., float $V, ...) { ... }
+          - pattern-not-inside: |
+              function $F(..., ?int $V, ...) { ... }
+    pattern-sanitizers: *sql-escapers
+    pattern-sinks: *sql-sinks
+
+  # ---- redirects and headers ------------------------------------------------------------------------------------
+  - id: open-redirect
+    message: >-
+      Request data decides where the browser is sent (open redirect, header injection). Redirect only to own paths
+      (Context::getContext()->link->...) or check the URL against the shop's host (Tools::urlBelongsToShop).
+    severity: ERROR
+    languages: [php]
+    metadata: {category: security, cwe: "CWE-601"}
+    mode: taint
+    pattern-sources: *request
+    pattern-sanitizers:
+      - patterns:
+          - pattern-inside: if (<... Tools::urlBelongsToShop($X) ...>) { ... }
+          - pattern: $X
+      # A link the shop builds (Link::get*Link, a module's getLink/getPageLink, ...): the host is the shop's.
+      - patterns:
+          - pattern-either:
+              - pattern: $O->$M(...)
+              - pattern: $C::$M(...)
+          - metavariable-regex: {metavariable: $M, regex: ^get\w*(Link|Url)$}
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: Tools::redirect($URL, ...)
+              - pattern: Tools::redirectAdmin($URL)
+              - pattern: Tools::redirectLink($URL)
+              - pattern: $this->redirect_after = $URL
+              - pattern: header($URL, ...)
+          - focus-metavariable: $URL
+
+  # ---- deserialisation, files, network ----------------------------------------------------------------------------
+  - id: unserialize-request-data
+    message: "Request data passed to unserialize(): object injection. Use json_decode()."
+    severity: ERROR
+    languages: [php]
+    metadata: {category: security, cwe: "CWE-502"}
+    mode: taint
+    pattern-sources: *request
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: unserialize($X, ...)
+              - pattern: Tools::unSerialize($X, ...)
+          - focus-metavariable: $X
+
+  - id: file-path-request-data
+    message: >-
+      Request data (or an uploaded file's own name) in a file path: path traversal, arbitrary read/write/delete or
+      include. Use basename() and a fixed directory, and an allowed extension list for uploads.
+    severity: ERROR
+    languages: [php]
+    metadata: {category: security, cwe: "CWE-22"}
+    mode: taint
+    pattern-sources:
+      - pattern: Tools::getValue(...)
+      - pattern: Tools::getAllValues()
+      - pattern: $_GET
+      - pattern: $_POST
+      - pattern: $_REQUEST
+      - pattern: $_COOKIE
+      - pattern: $_FILES[$F]['name']
+    pattern-sanitizers:
+      - pattern: basename(...)
+      - pattern: (int) $X
+      - pattern: intval(...)
+      - pattern: Tools::str2url(...)
+      - pattern: Tools::link_rewrite(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: file_get_contents($P, ...)
+              - pattern: fopen($P, ...)
+              - pattern: file($P, ...)
+              - pattern: readfile($P, ...)
+              - pattern: unlink($P, ...)
+              - pattern: file_put_contents($P, ...)
+              - pattern: copy($P, ...)
+              - pattern: copy($S, $P, ...)
+              - pattern: rename($P, ...)
+              - pattern: rename($S, $P, ...)
+              - pattern: move_uploaded_file($S, $P)
+              - pattern: include $P
+              - pattern: include_once $P
+              - pattern: require $P
+              - pattern: require_once $P
+              - pattern: Tools::deleteFile($P, ...)
+              - pattern: Tools::deleteDirectory($P, ...)
+          - focus-metavariable: $P
+
+  - id: ssrf-request-data
+    message: Request data decides which URL the shop requests (SSRF). Allow only fixed hosts.
+    severity: ERROR
+    languages: [php]
+    metadata: {category: security, cwe: "CWE-918"}
+    mode: taint
+    pattern-sources: *request
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: curl_init($U)
+              - pattern: curl_setopt($C, CURLOPT_URL, $U)
+              - pattern: Tools::file_get_contents($U, ...)
+              - pattern: fsockopen($U, ...)
+              - pattern: $CLIENT->request($M, $U, ...)
+          - focus-metavariable: $U
+
+  # ---- tokens and request-driven dispatch ----------------------------------------------------------------------------
+  - id: token-compare-not-constant-time
+    message: >-
+      A token/secret/key compared with ==, !=, === or !==: leaks it by timing, and == also by type juggling. Use
+      hash_equals((string) $expected, (string) $given).
+    severity: WARNING
+    languages: [php]
+    metadata: {category: security, cwe: "CWE-208"}
+    patterns:
+      - pattern-either:
+          - patterns:
+              - pattern-either: &comparisons
+                  - pattern: $A == $B
+                  - pattern: $A != $B
+                  - pattern: $A === $B
+                  - pattern: $A !== $B
+              - metavariable-regex:
+                  metavariable: $A
+                  regex: (?i).*(token|secret|secure_?key|api_?key|signature|hmac|\bhash\b|'key'|"key")
+          - patterns:
+              - pattern-either: *comparisons
+              - metavariable-regex:
+                  metavariable: $B
+                  regex: (?i).*(token|secret|secure_?key|api_?key|signature|hmac|\bhash\b|'key'|"key")
+      # A class constant on either side (Foo::TYPE_X) is an enum value, not a secret.
+      - metavariable-regex: {metavariable: $A, regex: '^(?![A-Za-z_\\]+::[A-Z][A-Z0-9_]*$)'}
+      - metavariable-regex: {metavariable: $B, regex: '^(?![A-Za-z_\\]+::[A-Z][A-Z0-9_]*$)'}
+      # Presence checks, literals and lengths/positions are no secret comparison.
+      - metavariable-regex:
+          metavariable: $A
+          regex: (?s)^(?!(?:|'[^']*'|"[^"]*"|null|NULL|false|true|-?\d+)$|(?:count|strlen|mb_strlen|strpos|stripos|mb_strpos|substr_count|is_\w+)\()
+      - metavariable-regex:
+          metavariable: $B
+          regex: (?s)^(?!(?:|'[^']*'|"[^"]*"|null|NULL|false|true|-?\d+)$|(?:count|strlen|mb_strlen|strpos|stripos|mb_strpos|substr_count|is_\w+)\()
+
+  - id: request-method-dispatch
+    message: >-
+      Request data picks the method that runs ($this->{'process' . $action}()): any process* method is reachable by
+      GET, so a link or an <img> can trigger it (CSRF). Map allowed actions explicitly, require POST and a token
+      (Tools::getToken / $this->isTokenValid()) for anything that changes data.
+    severity: WARNING
+    languages: [php]
+    metadata: {category: security, cwe: "CWE-352"}
+    mode: taint
+    pattern-sources: *request
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: $this->{$M}(...)
+              - pattern: $OBJ->{$M}(...)
+              - pattern: call_user_func($M, ...)
+              - pattern: call_user_func_array($M, ...)
+              - pattern: call_user_func([$O, $M], ...)
+          - focus-metavariable: $M

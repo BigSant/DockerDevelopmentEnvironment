@@ -1,0 +1,4 @@
+# Accepted findings of make semgrep (setup's semgrep service). Every entry needs a reason: why it is safe or
+# accepted. make semgrep-baseline rewrites this file from a full scan and keeps each entry's reason (same rule, path
+# and code); a new entry gets "TODO", and make semgrep fails while one is left. Write the reason inside the quotes.
+[]

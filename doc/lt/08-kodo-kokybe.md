@@ -469,7 +469,7 @@ parduotuvė neperrašo (`override/` klasės lieka savos), ir prideda šiuos stub
 
 **Ribos** (ko Psalm nemato – tikrink peržiūroje):
 
-- Smarty: `assign()` nėra pavojinga vieta, šablonai neanalizuojami. Išvedant HTML šablone, escape'ink jame
+- Smarty: `assign()` nėra pavojinga vieta, šablonai neanalizuojami (juos tikrina [Semgrep](#d3-semgrep-greitos-saugumo-taisyklės)). Išvedant HTML šablone, escape'ink jame
   (`{$x|escape:'html':'UTF-8'}`).
 - `pSQL()` išvalo tik kabutėse esančiai reikšmei: `'WHERE id = ' . pSQL($id)` (be kabučių) Psalm laiko saugiu, bet jis
   injekcinis. Skaičius – `(int)`.
@@ -485,6 +485,130 @@ parduotuvė neperrašo (`override/` klasės lieka savos), ir prideda šiuos stub
 
 Nustatymai: [Psalm konfigūracija](https://psalm.dev/docs/running_psalm/configuration/),
 [taint anotacijos](https://psalm.dev/docs/security_analysis/annotations/).
+
+## D3. Semgrep: greitos saugumo taisyklės
+
+Semgrep per kelias sekundes ar dešimtis sekundžių randa tai, ko reviewer'is ieško pirmiausia: SQL iš įvesties ar
+sujungtą be `pSQL`/`(int)`, redirect'ą ar failo kelią iš užklausos, `unserialize` įvesties, tokenų palyginimą `==`
+vietoje `hash_equals`, request duomenimis parenkamą metodą (CSRF per GET) ir Smarty `nofilter` / neescape'intą
+išvestį. Tikrina vieną failą (Psalm seka srautą per failus), todėl tinka prieš commit'ą. Veikia be tinklo: be metrikų,
+be versijos tikrinimo, be registry taisyklių.
+
+1. `SERVICES` pridėk `semgrep`.
+2. Sukurk aplinkos repozitorijoje katalogą `config/semgrep/`. Pirmas `make semgrep` įrašo `scope.txt` ir tuščią
+   `baseline.yml`, toliau jie tavo. Be katalogo veikia numatytoji apimtis, bet niekas neišsaugoma.
+3. `make build`, tada `make semgrep`.
+
+```bash
+make semgrep                                 # scope.txt apimtis; ataskaita .generated/semgrep/
+make semgrep cmd='scan modules/prexample'    # tik šie keliai (pvz. pre-commit'ui)
+make semgrep-baseline                        # priimti dabartinius radinius į config/semgrep/baseline.yml
+```
+
+Ataskaitos aplinkos repozitorijos `.generated/semgrep/`: `semgrep-report.txt` (nauji, priimti be priežasties,
+peržiūrai, nebesantys), `semgrep-findings.json`, `semgrep.json` (Semgrep JSON), `targets.txt`. `make semgrep` baigiasi
+klaida, kai randa naują ERROR ar WARNING radinį (jo nėra baseline) arba baseline turi įrašą be priežasties. INFO
+radiniai (Smarty `nofilter`, neescape'inta BO išvestis) tik išvardijami peržiūrai: tema jų turi daug teisėtų.
+
+**Apimtis** – `config/semgrep/scope.txt`, keliai nuo parduotuvės šaknies (shell glob), `!` eilutės – išimtys
+bet kuriame lygyje:
+
+```text
+override
+modules/pr*
+modules/gdprexample
+themes/*/templates
+themes/*/modules
+!vendor
+!node_modules
+!_dev
+!tests
+!translations
+!*.min.js
+!modules/prexample/src/Library
+```
+
+Katalogus apeina pats setup'o paleidiklis ir neina į išimtis (modulio `vendor/` gali turėti dešimtis tūkstančių failų):
+numatyta apimtis ir išimtys veikia per sekundes, ne minutes.
+
+**Projekto taisyklės** – bet kuris `config/semgrep/*.yml` (išskyrus `baseline.yml`) pridedamas prie setup'o taisyklių
+([Semgrep taisyklių sintaksė](https://semgrep.dev/docs/writing-rules/rule-syntax)).
+
+**Baseline su priežastimis** – `config/semgrep/baseline.yml`:
+
+```yaml
+- rule: token-compare-not-constant-time
+  path: "modules/prexample/controllers/front/cron.php"
+  code: "$token != Configuration::get('PREXAMPLE_TOKEN')"
+  reason: "TODO"
+```
+
+Įrašas atitinka radinį pagal taisyklę, failą ir kodą (ne eilutę), todėl kodo poslinkis jo nesugadina.
+`make semgrep-baseline` perrašo failą iš pilno paleidimo ir kiekvienam įrašui palieka jo priežastį; naujas gauna
+`TODO`. Priežastį rašyk kabutėse. Kode esantys `nosemgrep` komentarai ignoruojami: priimtas radinys gyvena baseline,
+ne parduotuvės kode.
+
+**Setup'o taisyklės** (`docker/docker/semgrep/rules/`):
+
+| Taisyklė | Lygis | Ką randa |
+| --- | --- | --- |
+| `sql-request-data` | ERROR | `Tools::getValue`/`$_GET`/... į `Db::execute`, `executeS`, `getRow`, `getValue`, `query`, `insert`/`update` (`$data`, `$where`), `delete`, `DbQuery::where`/`orderBy`/`groupBy`/`join`/... be `pSQL`, `bqSQL`, `(int)`, `(float)`, `intval` ar `Validate::isUnsignedId`/`isInt` aplink naudojimą. |
+| `sql-unquoted-context` | ERROR | Įvestis po `ORDER BY`, `LIMIT`, `IN (` ar į `DbQuery::orderBy`/`groupBy`/`limit`: čia `pSQL()` nieko nesaugo. |
+| `sql-concat-unescaped` | WARNING | SQL sujungtas su kintamuoju, kuris toje vietoje nėra išvalytas ar `(int)` (kilmė nežinoma – peržiūrai). Netaikoma, kai kintamasis anksčiau priskirtas su `(int)`/`(float)`/`intval`/`pSQL` ar yra `int` parametras. |
+| `open-redirect` | ERROR | Įvestis į `Tools::redirect`, `redirectAdmin`, `redirectLink`, `header()`, `$this->redirect_after` (ne parduotuvės `get*Link()` nuoroda). |
+| `unserialize-request-data` | ERROR | Įvestis į `unserialize()` / `Tools::unSerialize()`. |
+| `file-path-request-data` | ERROR | Įvestis ar įkelto failo vardas (`$_FILES[...]['name']`) failo kelyje: `file_get_contents`, `fopen`, `unlink`, `move_uploaded_file`, `include`/`require`, `copy`, `rename`, `Tools::deleteFile`... (be `basename()`). |
+| `ssrf-request-data` | ERROR | Įvestis į `curl_init`, `CURLOPT_URL`, `Tools::file_get_contents`, `fsockopen`, HTTP kliento `request()`. |
+| `token-compare-not-constant-time` | WARNING | Tokeno, slapto rakto, slaptažodžio ar parašo palyginimas `==`, `!=`, `===`, `!==`: naudok `hash_equals()`. |
+| `request-method-dispatch` | WARNING | `$this->{'process' . $action}()` iš užklausos: bet kuris `process*` metodas pasiekiamas GET'u (CSRF). |
+| `smarty-html-escape-in-javascript` | WARNING | `\|escape:'html'`/`'htmlall'` `<script>` bloke ar `on*="..."` atribute: JS kontekste reikia `'javascript'` ar JSON. |
+| `smarty-nofilter` | INFO | `{$... nofilter}` – peržiūrai. |
+| `smarty-unescaped-admin-output` | INFO | `{$var}` be `\|escape` BO šablone (`views/templates/admin`): BO ir PrestaShop 1.6 neescape'ina automatiškai. |
+
+**Ribos:** Semgrep OSS taint seka srautą tik funkcijos viduje (per failus – Psalm); validatorius kaip ankstyvas
+išėjimas taint'o nenuima; `sql-concat-unescaped` nežino kintamojo kilmės, todėl dalis radinių – saugūs ID (juos priimk
+su priežastimi arba pridėk `(int)` sujungimo vietoje); FO šablonai PrestaShop 1.7+ escape'inami automatiškai, todėl
+`{$var}` ten nelaikomas radiniu.
+
+## D4. sqlmap: SQL injekcijų patikra tik testinėje aplinkoje
+
+**Tik izoliuota `ENV=test`.** `make security-sqlmap` siunčia tikras atakos užklausas, todėl paleidžiamas tik prieš
+testinę parduotuvę: tą pačią patikrą naudoja PHPUnit ir e2e (`ENV=test` paruošta, savo DB). `ENV=stage`, `ENV=prod`
+ir papildomos aplinkos atmetamos dar prieš ką nors paleidžiant. Adresas visada testinės aplinkos `DOMAIN` jos Compose
+tinkle; taikinių faile – tik keliai, parametrai ir POST body (pilnas URL turi turėti tą patį host'ą, kitaip klaida).
+Niekada nenukreipk jo į STAGE, LIVE ar svetimą host'ą.
+
+1. `SERVICES` pridėk `sqlmap`.
+2. Aplinkos repozitorijoje sukurk `config/security/sqlmap-targets.txt` (setup neturi FO endpoint'ų sąrašo, todėl
+   failas privalomas):
+
+```text
+# [GET|POST] /kelias?query [POST body] [@ parametras,parametras]   (@ – tik šie parametrai)
+/index.php?controller=search&s=test @ s
+/module/prexample/list?id_category=3 @ id_category
+POST /module/prexample/ajax action=add&id_product=1 @ id_product
+```
+
+3. `make test-prepare` (paleidžia `ENV=test`), tada:
+
+```bash
+make security-sqlmap dry=1                   # tik parodo užklausas, nieko nesiunčia
+make security-sqlmap                          # paleidžia; ataskaita .generated/test/data/sqlmap/
+make security-sqlmap targets=kitas-failas.txt
+```
+
+Parinktys fiksuotos (keisti negalima): `--batch --level=2 --risk=1 --technique=BEUST --time-sec=3 --flush-session
+--threads=1 --delay=0.2 --timeout=15 --retries=1 --ignore-redirects --skip-waf`. Jokių `--os-*`, `--file-*`,
+`--dump`, `--sql-shell`, `--crawl`, `--forms`, `--proxy`, `--tamper`: jas atmeta ir setup, ir konteinerio paleidiklis.
+`--risk=1` nesiunčia `OR` payload'ų, kurie galėtų pakeisti daug eilučių. Konteineris – be capabilities, ne root,
+512 MB, 1 CPU, tik testinės aplinkos tinkle; rašo tik į `.generated/test/data/sqlmap/`.
+
+Ataskaita: `sqlmap-report.txt` (`INJECTABLE`, `clean`, `NOT TESTED` kiekvienai užklausai), `sqlmap-findings.json`,
+`sessions/<n>/stdout.txt`. Išėjimo kodas: 1 – rasta injekcija, 2 – užklausos nepavyko patikrinti (pvz. `ENV=test`
+nepaleista), 0 – švaru.
+
+**Ribos:** tik anoniminės FO užklausos (be prisijungimo slapukų); tik išvardinti endpoint'ai ir parametrai; testinė
+DB gali pasikeisti (paleisk `make test-prepare` iš naujo); laiko (time-based) testai lėti – laikyk sąrašą trumpą.
 
 ## E. PHP formatavimas (PHP-CS-Fixer)
 
@@ -558,5 +682,5 @@ exit 0
 | Kas | Kur |
 | --- | --- |
 | Modulio PHPUnit rinkinys | Modulyje, keliauja kartu su moduliu (parduotuvės repozitorijoje). |
-| E2e, PHPStan, Psalm, PHP-CS konfigūracija | Aplinkos repozitorijoje: `config/playwright/`, `config/phpstan/`, `config/psalm/` (su `baseline.xml`), `config/php-cs/`; e2e testai – `tests/playwright/`. |
-| Rezultatai, cache, ataskaitos | `data/<įrankis>/` (testui – `.generated/test/data/`), Psalm – `.generated/psalm/`. Ne Git. |
+| E2e, PHPStan, Psalm, Semgrep, sqlmap, PHP-CS konfigūracija | Aplinkos repozitorijoje: `config/playwright/`, `config/phpstan/`, `config/psalm/` (su `baseline.xml`), `config/semgrep/` (`scope.txt`, `baseline.yml`, `*.yml` taisyklės), `config/security/sqlmap-targets.txt`, `config/php-cs/`; e2e testai – `tests/playwright/`. |
+| Rezultatai, cache, ataskaitos | `data/<įrankis>/` (testui – `.generated/test/data/`, ten ir sqlmap), Psalm ir Semgrep – `.generated/psalm/`, `.generated/semgrep/`. Ne Git. |

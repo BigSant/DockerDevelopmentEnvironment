@@ -257,6 +257,23 @@ class ProjectTemplatesTest(unittest.TestCase):
         self.assertEqual(service["environment"]["PSALM_PHP_VERSION_TARGET"], "7.4")
         self.assertEqual(service["build"]["args"]["PSALM_VERSION"], service["image"].split("-")[2])
 
+    def test_semgrep_reads_the_shop_offline_and_sqlmap_reaches_only_the_test_network(self):
+        root, directory = self.prepare(extra="SERVICES=semgrep sqlmap\n")
+        (root / "app/config/semgrep").mkdir(parents=True)
+        services = Project(directory).model()["services"]
+        semgrep = services["semgrep"]
+        mounts = {m["target"]: (Path(m["source"]), m.get("read_only", False)) for m in semgrep["volumes"]}
+        self.assertEqual(mounts, {"/src": (root / "app/public", True),
+                                  "/tmp/semgrep/config": (root / "app/config/semgrep", False),
+                                  "/tmp/semgrep/out": (directory / ".generated/semgrep", False)})
+        self.assertEqual(semgrep["network_mode"], "none")
+        sqlmap = services["sqlmap"]
+        self.assertEqual(list(sqlmap["networks"]), ["network_app"])
+        self.assertEqual(sqlmap["environment"]["SQLMAP_HOST"], "example.local")
+        self.assertEqual(sqlmap["cap_drop"], ["ALL"])
+        self.assertEqual([(Path(m["source"]), m["target"]) for m in sqlmap["volumes"]],
+                         [(root / "data/sqlmap", "/sqlmap/out")])
+
     def test_environment_file_overrides_services(self):
         _, directory = self.prepare(extra="SERVICES=mailpit\n")
         with (directory / "env/common.env").open("a") as handle:

@@ -1,0 +1,36 @@
+# setup's Smarty rules (generic mode on .tpl). PrestaShop 1.7+ escapes {$var} in front-office templates by default;
+# back-office (views/templates/admin) and PrestaShop 1.6 templates do not. INFO findings are a review list: listed in
+# the report, they do not fail make semgrep and need no baseline entry (a theme has many legitimate nofilter).
+rules:
+  - id: smarty-nofilter
+    message: >-
+      {$... nofilter} prints the value raw. Only for HTML the shop itself built (a rendered hook, purified CMS
+      content); never for anything a customer or a request can set: XSS.
+    severity: INFO
+    languages: [generic]
+    paths: {include: ["*.tpl"]}
+    metadata: {category: security, cwe: "CWE-79"}
+    pattern-regex: \{\$[^{}\n]*\bnofilter\s*\}
+
+  - id: smarty-unescaped-admin-output
+    message: >-
+      {$var} without |escape in a back-office template: the back office does not escape by default (nor does
+      PrestaShop 1.6). Use {$var|escape:'html':'UTF-8'} (in an attribute too).
+    severity: INFO
+    languages: [generic]
+    paths: {include: ["*/views/templates/admin/*.tpl", "*/views/templates/admin/**/*.tpl"]}
+    metadata: {category: security, cwe: "CWE-79"}
+    pattern-regex: \{\$(?![^{}\n]*(?:\|\s*(?:escape|intval|floatval|count|string_format|date_format|cleanHtml)|\bnofilter\b|=))[A-Za-z_][^{}\n]*\}
+
+  - id: smarty-html-escape-in-javascript
+    message: >-
+      |escape:'html'/'htmlall' inside <script> or an on*="..." attribute: HTML escaping does not make a value safe in
+      JavaScript. Use |escape:'javascript' inside quotes, or pass the value as JSON ({$var|json_encode nofilter} in a
+      data attribute is safer than inline script).
+    severity: WARNING
+    languages: [generic]
+    paths: {include: ["*.tpl"]}
+    metadata: {category: security, cwe: "CWE-79"}
+    pattern-either:
+      - pattern-regex: (?i)\bon[a-z]+\s*=\s*"[^"\n]*\{\$[^{}\n]*\|\s*escape:\s*'html(?:all)?'[^{}\n]*\}
+      - pattern-regex: (?is)<script\b(?:(?!</script>).)*?\{\$[^{}\n]*\|\s*escape:\s*'html(?:all)?'[^{}\n]*\}
