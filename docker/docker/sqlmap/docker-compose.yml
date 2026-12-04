@@ -1,0 +1,37 @@
+services:
+  # make security-sqlmap only: started by docker/project_security.py in ENV=test, never by up, never on a server.
+  sqlmap:
+    image: sqlmap-${SQLMAP_VERSION}${SETUP_IMAGE_SUFFIX_SQLMAP:-}
+    container_name: ${PROJECT_NAME}-${ENV}-sqlmap
+    profiles:
+      - sqlmap
+    restart: "no"
+    entrypoint: ["tail", "-f", "/dev/null"]
+    build:
+      labels:
+        setup.managed: "1"
+        setup.service: sqlmap
+        setup.fingerprint: ${SETUP_IMAGE_SUFFIX_SQLMAP:-}
+      context: ${ROOT_DIRECTORY}
+      dockerfile: ${ROOT_DIRECTORY}/docker/sqlmap/Dockerfile
+      target: env-${BUILD_ENV:-${ENV}}
+      args:
+        SQLMAP_PYTHON_VERSION: ${SQLMAP_PYTHON_VERSION}
+        SQLMAP_VERSION: ${SQLMAP_VERSION}
+        SQLMAP_SHA256: ${SQLMAP_SHA256}
+    user: ${HOST_UID}:${HOST_GID}
+    mem_limit: 512m
+    memswap_limit: 512m
+    cpus: 1
+    pids_limit: 128
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    # ENV=test's own network: the shop answers there as ${DOMAIN} (nginx-proxy's alias).
+    networks:
+      - network_app
+    environment:
+      SQLMAP_HOST: ${DOMAIN}
+    volumes:
+      - ${PROJECT_DATA_DIRECTORY}/sqlmap/:/sqlmap/out/

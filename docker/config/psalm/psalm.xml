@@ -1,0 +1,40 @@
+<?xml version="1.0"?>
+<!--
+    Psalm taint analysis of the shop's own code: make psalm, make psalm-baseline (setup's php-psalm service).
+    Paths are relative to the shop root (/var/www/html in the container). projectFiles is the code Psalm
+    analyses and reports on; extraFiles is code it only reads for classes and signatures (the core).
+    Accepted issues live in baseline.xml beside this file, each with a "reason: ..." comment before its code.
+-->
+<psalm
+    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xmlns="https://getpsalm.org/schema/config"
+    errorLevel="8"
+    resolveFromConfigFile="false"
+    findUnusedCode="false"
+    findUnusedBaselineEntry="false"
+>
+    <projectFiles>
+        <directory name="override"/>
+        <!-- The project's own modules: list them one by one when the prefix does not fit. -->
+        <directory name="modules/pr*"/>
+        <ignoreFiles allowMissingFiles="true">
+            <directory name="modules/*/vendor"/>
+            <directory name="modules/*/node_modules"/>
+            <directory name="modules/*/_dev"/>
+            <directory name="modules/*/tests"/>
+            <directory name="modules/*/translations"/>
+        </ignoreFiles>
+    </projectFiles>
+
+    <extraFiles>
+        <directory name="classes"/>
+        <directory name="controllers"/>
+        <!-- class X extends XCore {} for every core class the shop does not override (generated per run). -->
+        <directory name="/tmp/psalm/cache/prestashop"/>
+    </extraFiles>
+
+    <stubs>
+        <!-- PrestaShop taint sources, sinks and escapers (shipped with setup). -->
+        <file name="/opt/psalm/stubs/prestashop.phpstub"/>
+    </stubs>
+</psalm>

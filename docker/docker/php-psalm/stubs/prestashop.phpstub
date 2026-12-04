@@ -1,0 +1,355 @@
+<?php
+/**
+ * PrestaShop taint sources, sinks and escapers for Psalm (setup's php-psalm service).
+ *
+ * Psalm merges these stubs over the core classes it scans (classes/, controllers/): a method declared here
+ * replaces the core one's signature and docblock, every other core method stays as the core declares it.
+ * The annotations are on the *Core classes, so both `Tools::getValue()` and an override that extends
+ * `ToolsCore` inherit them. The aliases (`class Tools extends ToolsCore {}`) are generated per project at run
+ * time (prestashop-aliases.php, read as code), leaving out the classes the project overrides.
+ *
+ * What is NOT modelled (see doc/lt/08-kodo-kokybe.md "Psalm taint analizė"):
+ * - Smarty: assign() is not a sink; templates are not analysed. Escape in the template ({$x|escape:'html'}).
+ * - A validator used as an early exit (`if (!Validate::isUnsignedId($id)) exit;`) does not clear taint;
+ *   the same validator around the use (`if (Validate::isUnsignedId($id)) { ... }`) or an (int) cast does.
+ * - Core methods without a stub here do not pass taint from their arguments to their result (Psalm does not
+ *   analyse code outside projectFiles); the common string helpers below declare that flow explicitly.
+ */
+
+class ToolsCore
+{
+    /**
+     * Request value ($_GET / $_POST): attacker controlled.
+     *
+     * @psalm-taint-source input
+     * @param string $key
+     * @param mixed $default_value
+     * @return mixed
+     */
+    public static function getValue($key, $default_value = false) {}
+
+    /**
+     * Every request value ($_GET + $_POST).
+     *
+     * @psalm-taint-source input
+     * @return array<array-key, mixed>
+     */
+    public static function getAllValues() {}
+
+    /**
+     * Not a source: the result is a bool and carries no request data.
+     *
+     * @param string $key
+     * @return bool
+     */
+    public static function getIsset($key) {}
+
+    /**
+     * Location header (open redirect, header injection).
+     *
+     * @psalm-taint-sink header $url
+     * @param string $url
+     * @return never
+     */
+    public static function redirect($url, $base_uri = __PS_BASE_URI__, $link = null, $headers = null) {}
+
+    /**
+     * @psalm-taint-sink header $url
+     * @param string $url
+     * @return never
+     */
+    public static function redirectAdmin($url) {}
+
+    /**
+     * Reads a path or URL (SSRF, local file disclosure).
+     *
+     * @psalm-taint-sink file $url
+     * @psalm-taint-sink ssrf $url
+     * @return string|false
+     */
+    public static function file_get_contents($url, $use_include_path = false, $stream_context = null, $curl_timeout = 5, $fallback = false) {}
+
+    /**
+     * @psalm-taint-sink file $source
+     * @psalm-taint-sink ssrf $source
+     * @psalm-taint-sink file $destination
+     * @return bool|int
+     */
+    public static function copy($source, $destination, $stream_context = null) {}
+
+    /**
+     * @psalm-taint-sink file $dirname
+     * @return bool
+     */
+    public static function deleteDirectory($dirname, $delete_self = true) {}
+
+    /**
+     * @psalm-taint-sink file $file
+     * @return void
+     */
+    public static function deleteFile($file, $exclude_files = []) {}
+
+    /**
+     * htmlentities(ENT_QUOTES): safe in HTML text and quoted attributes.
+     *
+     * @psalm-taint-escape html
+     * @psalm-taint-escape has_quotes
+     * @psalm-flow ($string) -> return
+     * @return string
+     */
+    public static function htmlentitiesUTF8($string, $type = ENT_QUOTES) {}
+
+    /**
+     * @psalm-taint-escape html
+     * @psalm-taint-escape has_quotes
+     * @psalm-flow ($string) -> return
+     * @return string
+     */
+    public static function safeOutput($string, $html = false) {}
+
+    /**
+     * HTMLPurifier: the result is HTML, but without script.
+     *
+     * @psalm-taint-escape html
+     * @psalm-flow ($html) -> return
+     * @return string
+     */
+    public static function purifyHTML($html, $uri_unescape = null, $allow_style = false) {}
+
+    /**
+     * @psalm-flow ($str) -> return
+     * @return string|false
+     */
+    public static function strtolower($str) {}
+
+    /**
+     * @psalm-flow ($str) -> return
+     * @return string|false
+     */
+    public static function strtoupper($str) {}
+
+    /**
+     * @psalm-flow ($str) -> return
+     * @return string|false
+     */
+    public static function substr($str, $start, $length = false, $encoding = 'UTF-8') {}
+
+    /**
+     * @psalm-flow ($str) -> return
+     * @return string
+     */
+    public static function ucfirst($str) {}
+
+    /**
+     * @psalm-flow ($str) -> return
+     * @return string
+     */
+    public static function ucwords($str) {}
+
+    /**
+     * @psalm-flow ($str) -> return
+     * @return string
+     */
+    public static function nl2br($str) {}
+}
+
+/**
+ * Escapes for a quoted SQL string literal ('...'), not for a number or an identifier left unquoted:
+ * `WHERE id = ` . pSQL($id) is still injectable. Cast numbers with (int).
+ *
+ * @psalm-taint-escape sql
+ * @psalm-flow ($string) -> return
+ * @return string
+ */
+function pSQL($string, $htmlOK = false) {}
+
+/**
+ * Escapes for a backquoted identifier (`...`).
+ *
+ * @psalm-taint-escape sql
+ * @psalm-flow ($string) -> return
+ * @return string
+ */
+function bqSQL($string) {}
+
+abstract class DbCore
+{
+    /**
+     * @return Db
+     */
+    public static function getInstance($master = true) {}
+
+    /**
+     * @psalm-taint-sink sql $sql
+     * @return bool
+     */
+    public function execute($sql, $use_cache = true) {}
+
+    /**
+     * @psalm-taint-sink sql $sql
+     * @return array|false|\mysqli_result|\PDOStatement|resource|null
+     */
+    public function executeS($sql, $array = true, $use_cache = true) {}
+
+    /**
+     * @psalm-taint-sink sql $sql
+     * @return array|bool|object|null
+     */
+    public function getRow($sql, $use_cache = true) {}
+
+    /**
+     * @psalm-taint-sink sql $sql
+     * @return string|false|null
+     */
+    public function getValue($sql, $use_cache = true) {}
+
+    /**
+     * @psalm-taint-sink sql $sql
+     * @return bool|\mysqli_result|\PDOStatement|resource
+     */
+    public function query($sql) {}
+
+    /**
+     * Values go into '...' unescaped: pSQL() them (or ['type' => 'sql'] for SQL you built yourself).
+     *
+     * @psalm-taint-sink sql $data
+     * @return bool
+     */
+    public function insert($table, $data, $null_values = false, $use_cache = true, $type = Db::INSERT, $add_prefix = true) {}
+
+    /**
+     * @psalm-taint-sink sql $data
+     * @psalm-taint-sink sql $where
+     * @return bool
+     */
+    public function update($table, $data, $where = '', $limit = 0, $null_values = false, $use_cache = true, $add_prefix = true) {}
+
+    /**
+     * @psalm-taint-sink sql $where
+     * @return bool
+     */
+    public function delete($table, $where = '', $limit = 0, $use_cache = true, $add_prefix = true) {}
+
+    /**
+     * @psalm-taint-escape sql
+     * @psalm-flow ($string) -> return
+     * @return string
+     */
+    public function escape($string, $html_ok = false, $bq_sql = false) {}
+}
+
+class DbQueryCore
+{
+    /**
+     * @psalm-taint-sink sql $fields
+     * @return $this
+     */
+    public function select($fields) {}
+
+    /**
+     * @psalm-taint-sink sql $table
+     * @psalm-taint-sink sql $alias
+     * @return $this
+     */
+    public function from($table, $alias = null) {}
+
+    /**
+     * @psalm-taint-sink sql $join
+     * @return $this
+     */
+    public function join($join) {}
+
+    /**
+     * @psalm-taint-sink sql $table
+     * @psalm-taint-sink sql $on
+     * @return $this
+     */
+    public function leftJoin($table, $alias = null, $on = null) {}
+
+    /**
+     * @psalm-taint-sink sql $table
+     * @psalm-taint-sink sql $on
+     * @return $this
+     */
+    public function innerJoin($table, $alias = null, $on = null) {}
+
+    /**
+     * @psalm-taint-sink sql $table
+     * @psalm-taint-sink sql $on
+     * @return $this
+     */
+    public function leftOuterJoin($table, $alias = null, $on = null) {}
+
+    /**
+     * @psalm-taint-sink sql $table
+     * @psalm-taint-sink sql $on
+     * @return $this
+     */
+    public function rightJoin($table, $alias = null, $on = null) {}
+
+    /**
+     * @psalm-taint-sink sql $restriction
+     * @return $this
+     */
+    public function where($restriction) {}
+
+    /**
+     * @psalm-taint-sink sql $restriction
+     * @return $this
+     */
+    public function having($restriction) {}
+
+    /**
+     * @psalm-taint-sink sql $fields
+     * @return $this
+     */
+    public function orderBy($fields) {}
+
+    /**
+     * @psalm-taint-sink sql $fields
+     * @return $this
+     */
+    public function groupBy($fields) {}
+}
+
+class ValidateCore
+{
+    /**
+     * Clears taint only inside `if (Validate::isUnsignedId($id)) { ... }`, not after an early exit.
+     *
+     * @psalm-assert-if-true numeric $id
+     * @return bool
+     */
+    public static function isUnsignedId($id) {}
+
+    /**
+     * @psalm-assert-if-true numeric $value
+     * @return bool
+     */
+    public static function isUnsignedInt($value) {}
+
+    /**
+     * @psalm-assert-if-true numeric $value
+     * @return bool
+     */
+    public static function isInt($value) {}
+}
+
+abstract class ControllerCore
+{
+    /**
+     * Echoes $value as the response body.
+     *
+     * @psalm-taint-sink html $value
+     * @return void
+     */
+    protected function ajaxRender($value = null, $controller = null, $method = null) {}
+
+    /**
+     * PrestaShop 1.7/8 (removed in 9): echoes $value and exits.
+     *
+     * @psalm-taint-sink html $value
+     * @return void
+     */
+    protected function ajaxDie($value = null, $controller = null, $method = null) {}
+}

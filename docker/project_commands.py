@@ -1,6 +1,6 @@
 """Daily operations with argument arrays and explicit application adapters."""
 import shlex
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
 from project_policy import preflight_php
 from project_prestashop import is_prestashop
 
@@ -65,12 +65,15 @@ def cache_clear(project):
 
 # QA tools: (service, profile, entrypoint, default command); e2e's entrypoint is the command's first word.
 QA_TOOLS = {'phpstan': ('php-phpstan', 'phpstan', 'make', 'report'), 'phpcs': ('php-cs', 'phpcs', 'make', 'check'),
+            'psalm': ('php-psalm', 'psalm', 'make', 'taint'), 'psalm-baseline': ('php-psalm', 'psalm', 'make', 'baseline'),
+            'semgrep': ('semgrep', 'semgrep', 'setup-semgrep', 'scan'),
+            'semgrep-baseline': ('semgrep', 'semgrep', 'setup-semgrep', 'baseline'),
             'e2e': ('playwright', 'playwright', None, None)}
 
 
 def run_qa(project, action, command=None):
-    """make phpstan / phpcs / e2e [command=...]: the tool's container, its default command unless one is given.
-    End-to-end tests write orders and customers, so e2e only ever runs against ENV=test."""
+    """make phpstan / phpcs / psalm(-baseline) / semgrep(-baseline) / e2e [command=...]: the tool's container, its default command
+    unless one is given. End-to-end tests write orders and customers, so e2e only ever runs against ENV=test."""
     service, profile, entrypoint, default = QA_TOOLS[action]
     if action == 'e2e':
         from project_e2e import run
@@ -78,4 +81,8 @@ def run_qa(project, action, command=None):
     arguments = shlex.split(command or default)
     if not arguments or not arguments[0]:
         raise ValueError('QA command cannot be empty')
+    if service in ('php-psalm', 'semgrep'):
+        # The reports (and Psalm's cache): the developer's directory, not one Compose creates for root.
+        output = {'php-psalm': 'psalm', 'semgrep': 'semgrep'}[service]
+        (Path(project.process_env['PROJECT_DOCKER_DIRECTORY']) / '.generated' / output).mkdir(parents=True, exist_ok=True)
     project.run(['run', '--rm', '--no-deps', '--entrypoint', entrypoint, service, *arguments], profiles=profile)

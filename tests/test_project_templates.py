@@ -169,6 +169,9 @@ class ProjectTemplatesTest(unittest.TestCase):
                                     "--allow-empty-baseline"], "phpstan"),
             ("e2e", [], ["run", "--rm", "--entrypoint", "npx", "playwright", "playwright", "test",
                          "--config=/e2e/config/playwright.config.cjs"], "playwright"),
+            ("psalm-baseline", [], ["run", "--rm", "--no-deps", "--entrypoint", "make", "php-psalm", "baseline"], "psalm"),
+            ("psalm", ["--command", "graph"], ["run", "--rm", "--no-deps", "--entrypoint", "make", "php-psalm", "graph"],
+             "psalm"),
             ("doctrine", ["--command", "migrate --dry-run"],
              ["run", "--rm", "--no-deps", "php-doctrine-migrations", "migrate", "--dry-run"], "doctrine"),
         ]
@@ -239,6 +242,37 @@ class ProjectTemplatesTest(unittest.TestCase):
         self.assertEqual(active(project), core | {"pma", "mailpit", "cron"})
         self.assertIn("php-phpstan", project.model()["services"])
         self.assertEqual(project.process_env["SETUP_ENABLE_PMA"], "1")
+
+    def test_psalm_service_reads_the_shop_and_writes_only_its_config_and_reports(self):
+        root, directory = self.prepare(extra="SERVICES=php-psalm\nPHP_VERSION=7.4\n")
+        (root / "app/config/psalm").mkdir(parents=True)
+        project = Project(directory)
+        self.assertNotIn("php-psalm", json.loads(project.capture(["config", "--format", "json"]))["services"])
+        service = project.model()["services"]["php-psalm"]
+        mounts = {m["target"]: (Path(m["source"]), m.get("read_only", False)) for m in service["volumes"]}
+        self.assertEqual(mounts, {"/var/www/html": (root / "app/public", True),
+                                  "/tmp/psalm/config": (root / "app/config/psalm", False),
+                                  "/tmp/psalm/cache": (directory / ".generated/psalm", False)})
+        self.assertEqual(service["network_mode"], "none")
+        self.assertEqual(service["environment"]["PSALM_PHP_VERSION_TARGET"], "7.4")
+        self.assertEqual(service["build"]["args"]["PSALM_VERSION"], service["image"].split("-")[2])
+
+    def test_semgrep_reads_the_shop_offline_and_sqlmap_reaches_only_the_test_network(self):
+        root, directory = self.prepare(extra="SERVICES=semgrep sqlmap\n")
+        (root / "app/config/semgrep").mkdir(parents=True)
+        services = Project(directory).model()["services"]
+        semgrep = services["semgrep"]
+        mounts = {m["target"]: (Path(m["source"]), m.get("read_only", False)) for m in semgrep["volumes"]}
+        self.assertEqual(mounts, {"/src": (root / "app/public", True),
+                                  "/tmp/semgrep/config": (root / "app/config/semgrep", False),
+                                  "/tmp/semgrep/out": (directory / ".generated/semgrep", False)})
+        self.assertEqual(semgrep["network_mode"], "none")
+        sqlmap = services["sqlmap"]
+        self.assertEqual(list(sqlmap["networks"]), ["network_app"])
+        self.assertEqual(sqlmap["environment"]["SQLMAP_HOST"], "example.local")
+        self.assertEqual(sqlmap["cap_drop"], ["ALL"])
+        self.assertEqual([(Path(m["source"]), m["target"]) for m in sqlmap["volumes"]],
+                         [(root / "data/sqlmap", "/sqlmap/out")])
 
     def test_environment_file_overrides_services(self):
         _, directory = self.prepare(extra="SERVICES=mailpit\n")

@@ -78,6 +78,7 @@ class QaTest(unittest.TestCase):
         self.addCleanup(shutil.rmtree, work, True)
         project = SimpleNamespace(environment=environment, settings={'PLAYWRIGHT_COMMAND': 'npx playwright test'},
                                   process_env={'PROJECT_E2E_MODULES_DIRECTORY': f'{work}/.generated/e2e/node_modules',
+                                               'PROJECT_DOCKER_DIRECTORY': work,
                                                'PROJECT_APP_DIRECTORY': f'{work}/app', 'PROJECT_DATA_DIRECTORY': f'{work}/data'},
                                   run=lambda args, profiles=None: calls.append((args, profiles)))
         return project, calls
@@ -88,6 +89,18 @@ class QaTest(unittest.TestCase):
         run_qa(project, 'phpcs', 'fix -- src')
         self.assertEqual(calls, [(['run', '--rm', '--no-deps', '--entrypoint', 'make', 'php-phpstan', 'report'], 'phpstan'),
                                  (['run', '--rm', '--no-deps', '--entrypoint', 'make', 'php-cs', 'fix', '--', 'src'], 'phpcs')])
+
+    def test_psalm_runs_taint_or_baseline_into_the_generated_directory(self):
+        project, calls = self.project()
+        run_qa(project, 'psalm')
+        run_qa(project, 'psalm', 'taint THREADS=2')
+        run_qa(project, 'psalm-baseline')
+        self.assertEqual(calls, [(['run', '--rm', '--no-deps', '--entrypoint', 'make', 'php-psalm', 'taint'], 'psalm'),
+                                 (['run', '--rm', '--no-deps', '--entrypoint', 'make', 'php-psalm', 'taint', 'THREADS=2'],
+                                  'psalm'),
+                                 (['run', '--rm', '--no-deps', '--entrypoint', 'make', 'php-psalm', 'baseline'], 'psalm')])
+        # Created before Compose would create it for root.
+        self.assertTrue(Path(project.process_env['PROJECT_DOCKER_DIRECTORY'], '.generated/psalm').is_dir())
 
     def test_e2e_runs_on_the_test_project_with_its_first_word_as_entrypoint(self):
         project, _ = self.project()

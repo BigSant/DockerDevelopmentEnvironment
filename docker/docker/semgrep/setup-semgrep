@@ -1,0 +1,222 @@
+#!/usr/bin/env python3
+"""make semgrep / make semgrep-baseline in the environment repository run this (setup's semgrep service).
+
+  setup-semgrep scan [PATH ...]   scan config/semgrep/scope.txt (or only these paths, relative to the shop root) with
+                                  setup's PrestaShop rules and the project's config/semgrep/*.yml; fails on an ERROR or
+                                  WARNING finding that is not in the baseline, and on a baseline entry without a reason
+  setup-semgrep baseline          accept the current findings: config/semgrep/baseline.yml is rewritten from a full scan,
+                                  every entry keeping the reason it had; a new one gets "TODO"
+
+Offline: no metrics, no version check, no registry rules. Inline "nosemgrep" comments are ignored on purpose: an
+accepted finding lives in the project's baseline with its reason, not in the shop's code.
+"""
+import fnmatch
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+
+SHOP = Path('/src')
+CONFIG = Path('/tmp/semgrep/config')
+OUT = Path('/tmp/semgrep/out')
+DEFAULTS = Path('/opt/semgrep')
+RULES = DEFAULTS / 'rules'
+BASELINE = CONFIG / 'baseline.yml'
+SCOPE = CONFIG / 'scope.txt'
+# A review rule that an exact rule already reports at the same place adds nothing.
+SHADOWED = {'sql-concat-unescaped': ('sql-request-data', 'sql-unquoted-context')}
+HEADER = '''# Accepted findings of make semgrep (setup's semgrep service). Every entry needs a reason: why it is safe or
+# accepted. make semgrep-baseline rewrites this file from a full scan and keeps each entry's reason (same rule, path
+# and code); a new entry gets "TODO", and make semgrep fails while one is left. Write the reason inside the quotes.
+'''
+
+
+def seed():
+    mounted = any(f' {CONFIG} ' in line for line in Path('/proc/self/mountinfo').read_text().splitlines())
+    if not mounted:
+        print('[warn] The environment repository has no config/semgrep/: the default scope runs and nothing is kept. '
+              'Create the directory to own the scope, project rules and the baseline.')
+    CONFIG.mkdir(parents=True, exist_ok=True)
+    for name in ('scope.txt', 'baseline.yml'):
+        if not (CONFIG / name).exists():
+            shutil.copyfile(DEFAULTS / name, CONFIG / name)
+            print(f'[init] Generated {name} in config/semgrep/ of the environment repository')
+
+
+# Files semgrep gets: the languages of setup's rules and of project rules one would add (JS) - not images or data.
+EXTENSIONS = tuple(os.environ.get('SEMGREP_EXTENSIONS', '.php .tpl .js .phtml .inc').split())
+
+
+def excluded(relative, excludes):
+    parts = relative.split('/')
+    return any(fnmatch.fnmatch(relative, p) or fnmatch.fnmatch(parts[-1], p) or relative.startswith(p.rstrip('/') + '/')
+               or any(fnmatch.fnmatch(part, p) for part in parts) for p in excludes)
+
+
+def scope(paths):
+    """(files, roots): the files of the given paths, or of scope.txt's globs, without the ! patterns. The walk is
+    done here and pruned at an excluded directory: semgrep would stat a module's whole vendor/ before excluding it."""
+    includes, excludes = [], []
+    for raw in SCOPE.read_text().splitlines():
+        line = raw.split('#', 1)[0].strip()
+        if line.startswith('!'):
+            excludes.append(line[1:].strip())
+        elif line:
+            includes.append(line)
+    if paths:
+        includes = paths
+    roots, files = [], []
+    for pattern in includes:
+        if Path(pattern).is_absolute() or '..' in Path(pattern).parts:
+            raise SystemExit(f'[error] {pattern}: paths are relative to the shop root, without ..')
+        roots += sorted(str(p.relative_to(SHOP)) for p in SHOP.glob(pattern) if p.exists())
+    for root in roots:
+        if (SHOP / root).is_file():
+            files.append(root)
+            continue
+        for directory, subdirectories, names in os.walk(SHOP / root):
+            base = os.path.relpath(directory, SHOP)
+            subdirectories[:] = sorted(d for d in subdirectories if not excluded(f'{base}/{d}', excludes))
+            files += [f'{base}/{n}' for n in sorted(names)
+                      if n.endswith(EXTENSIONS) and not excluded(f'{base}/{n}', excludes)]
+    if not files:
+        raise SystemExit('[error] Nothing to scan: no file of the scope exists in the shop')
+    return sorted(set(files)), roots
+
+
+def run_semgrep(files):
+    configs = [RULES] + sorted(p for p in CONFIG.glob('*.yml') if p.name != BASELINE.name)
+    command = ['semgrep', 'scan', '--metrics=off', '--disable-version-check', '--disable-nosem', '--json',
+               '--output', str(OUT / 'semgrep.json'), '--timeout', os.environ.get('SEMGREP_TIMEOUT', '10'),
+               '--timeout-threshold', '2', '--max-target-bytes', os.environ.get('SEMGREP_MAX_BYTES', '1000000'),
+               '--jobs', os.environ.get('SEMGREP_JOBS', '4'), '--quiet']
+    for config in configs:
+        command += ['--config', str(config)]
+    OUT.mkdir(parents=True, exist_ok=True)
+    (OUT / 'semgrep.json').unlink(missing_ok=True)
+    # The file list goes through a file: thousands of paths would not fit a command line.
+    listing = OUT / 'targets.txt'
+    listing.write_text('\n'.join(files) + '\n')
+    result = subprocess.run(command + ['--', *files], cwd=SHOP)
+    if not (OUT / 'semgrep.json').is_file():
+        raise SystemExit(f'[error] semgrep failed (exit {result.returncode}) and wrote no report')
+    return json.loads((OUT / 'semgrep.json').read_text())
+
+
+def findings(report):
+    """[{rule, path, line, severity, code, message}] without the review findings an exact rule repeats."""
+    cache = {}
+    found = []
+    for result in report.get('results', []):
+        path = result['path']
+        if path not in cache:
+            cache[path] = (SHOP / path).read_bytes() if (SHOP / path).is_file() else b''
+        code = cache[path][result['start']['offset']:result['end']['offset']].decode('utf-8', 'replace')
+        found.append({'rule': result['check_id'].rsplit('.', 1)[-1], 'path': path, 'line': result['start']['line'],
+                      'severity': result['extra'].get('severity', 'WARNING'), 'code': ' '.join(code.split()),
+                      'message': ' '.join(result['extra'].get('message', '').split())})
+    exact = {(f['path'], f['line'], f['rule']) for f in found}
+    return [f for f in found
+            if not any((f['path'], f['line'], other) in exact for other in SHADOWED.get(f['rule'], ()))]
+
+
+def key(entry):
+    return entry['rule'], entry['path'], entry['code']
+
+
+def read_baseline():
+    if not BASELINE.is_file():
+        return []
+    from ruamel.yaml import YAML
+    try:
+        entries = YAML(typ='safe').load(BASELINE.read_text()) or []
+    except Exception as error:  # the parser's own message names the line
+        raise SystemExit(f'[error] config/semgrep/baseline.yml is not valid YAML: {error}')
+    if not isinstance(entries, list) or not all(isinstance(e, dict) and {'rule', 'path', 'code'} <= set(e) for e in entries):
+        raise SystemExit('[error] config/semgrep/baseline.yml: a list of {rule, path, code, reason} entries')
+    return [{**e, 'code': ' '.join(str(e['code']).split()), 'reason': str(e.get('reason') or '').strip()}
+            for e in entries]
+
+
+def write_baseline(entries):
+    lines = [HEADER]
+    for entry in sorted(entries, key=lambda e: (e['path'], e['rule'], e['code'])):
+        lines.append(f"- rule: {entry['rule']}\n  path: {json.dumps(entry['path'])}\n"
+                     f"  code: {json.dumps(entry['code'], ensure_ascii=False)}\n"
+                     f"  reason: {json.dumps(entry['reason'], ensure_ascii=False)}\n")
+    BASELINE.write_text('\n'.join(lines))
+
+
+def unexplained(entries):
+    return [e for e in entries if not e['reason'] or e['reason'] == 'TODO']
+
+
+def scan(paths):
+    files, roots = scope(paths)
+    report = run_semgrep(files)
+    current = findings(report)
+    accepted = {key(e): e for e in read_baseline()}
+    gating = [f for f in current if f['severity'] in ('ERROR', 'WARNING')]
+    new = [f for f in gating if key(f) not in accepted]
+    known = [f for f in gating if key(f) in accepted]
+    review = [f for f in current if f['severity'] not in ('ERROR', 'WARNING')]
+    missing = unexplained(list(accepted.values()))
+    stale = [] if paths else [e for k, e in accepted.items() if k not in {key(f) for f in gating}]
+    text = [f"make semgrep: {len(roots)} paths, {len(files)} files ({len(report.get('paths', {}).get('scanned', []))} scanned)"]
+
+    def section(title, items, show):
+        if items:
+            text.append(f'\n{title} ({len(items)})')
+            text.extend(show(i) for i in items)
+
+    finding = lambda f: f"  {f['path']}:{f['line']} {f['severity']} {f['rule']}: {f['code'][:160]}\n      {f['message']}"
+    section('NEW findings: fix, or accept them with make semgrep-baseline and a reason', new, finding)
+    section('Accepted without a reason (config/semgrep/baseline.yml)', missing,
+            lambda e: f"  {e['path']} {e['rule']}: {e['code'][:160]}")
+    section('Review (INFO: listed, not failing)', review,
+            lambda f: f"  {f['path']}:{f['line']} {f['rule']}: {f['code'][:160]}")
+    section('Baseline entries no longer found (make semgrep-baseline drops them)', stale,
+            lambda e: f"  {e['path']} {e['rule']}: {e['code'][:160]}")
+    errors = report.get('errors', [])
+    section('Semgrep could not finish these (a timeout leaves the file partly unscanned)', errors,
+            lambda e: f"  {e.get('path') or ''} {e.get('type')}: {' '.join(str(e.get('message', '')).split())[:200]}")
+    text.append(f'\n{len(new)} new, {len(known)} accepted, {len(missing)} without a reason, {len(review)} to review')
+    output = '\n'.join(text) + '\n'
+    (OUT / 'semgrep-report.txt').write_text(output)
+    (OUT / 'semgrep-findings.json').write_text(json.dumps(current, indent=1, ensure_ascii=False))
+    print(output + '[report] semgrep-report.txt, semgrep-findings.json, semgrep.json in .generated/semgrep/ of the '
+          'environment repository')
+    return 1 if new or missing else 0
+
+
+def baseline():
+    files, _ = scope([])
+    current = [f for f in findings(run_semgrep(files)) if f['severity'] in ('ERROR', 'WARNING')]
+    reasons = {key(e): e['reason'] for e in read_baseline() if e['reason'] and e['reason'] != 'TODO'}
+    entries, seen = [], set()
+    for f in current:
+        if key(f) not in seen:
+            seen.add(key(f))
+            entries.append({**f, 'reason': reasons.get(key(f), 'TODO')})
+    write_baseline(entries)
+    todo = len(unexplained(entries))
+    print(f'[baseline] {len(entries) - todo} entries kept their reason, {todo} need one (reason: TODO) '
+          'in config/semgrep/baseline.yml')
+    return 0
+
+
+def main(argv):
+    seed()
+    if argv[:1] == ['scan']:
+        return scan(argv[1:])
+    if argv == ['baseline']:
+        return baseline()
+    print(__doc__, file=sys.stderr)
+    return 2
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv[1:]))

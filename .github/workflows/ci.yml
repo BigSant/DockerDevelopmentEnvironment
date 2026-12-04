@@ -31,6 +31,21 @@ jobs:
       - run: python3 -m unittest discover -s tests -p 'test_redis_integration.py' -v
         env:
           SETUP_REDIS_TEST_IMAGE: setup-redis-test
+      - run: |
+          pin() { sed -n "s/^$1=\\([^ #]*\\).*/\\1/p" docker/.env; }
+          docker build -t setup-psalm-test --target env-local --build-arg PSALM_PHP_VERSION="$(pin PSALM_PHP_VERSION)" \
+            --build-arg PSALM_VERSION="$(pin PSALM_VERSION)" --build-arg PSALM_SHA256="$(pin PSALM_SHA256)" \
+            -f docker/docker/php-psalm/Dockerfile docker
+      - run: python3 -m unittest discover -s tests -p 'test_psalm.py' -v
+        env:
+          SETUP_PSALM_TEST_IMAGE: setup-psalm-test
+      - run: |
+          pin() { sed -n "s/^$1=\\([^ #]*\\).*/\\1/p" docker/.env; }
+          docker build -t setup-semgrep-test --target env-local --build-arg SEMGREP_VERSION="$(pin SEMGREP_VERSION)" \
+            -f docker/docker/semgrep/Dockerfile docker
+      - run: python3 -m unittest discover -s tests -p 'test_security_tools.py' -v
+        env:
+          SETUP_SEMGREP_TEST_IMAGE: setup-semgrep-test
   php-config:
     runs-on: [self-hosted, linux, setup.build]
     strategy:

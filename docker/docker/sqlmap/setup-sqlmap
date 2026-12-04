@@ -1,0 +1,67 @@
+#!/usr/bin/env python3
+"""setup-sqlmap /sqlmap/out/plan.json: run make security-sqlmap's plan (written by docker/project_security.py).
+
+Checks the plan again before any request: every URL on SQLMAP_HOST (ENV=test's DOMAIN, from Compose), no forbidden
+option. Writes sqlmap-report.txt and sqlmap-findings.json beside the plan and exits 1 on an injectable parameter,
+2 when a request could not be tested.
+"""
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+from urllib.parse import urlsplit
+
+FORBIDDEN = re.compile(r'^--(os-|file-|dump|sql-shell|sql-query|sql-file|reg-|priv-esc|crawl|forms|proxy|tor|'
+                       r'eval|tamper|shell|purge|update|wizard|search|common-|all\b|passwords|users|schema|output-dir)')
+FOUND = re.compile(r'sqlmap identified the following injection point', re.I)
+CLEAN = re.compile(r'do(es)? not (seem|appear) to be injectable', re.I)
+
+
+def main(plan_file):
+    plan = json.loads(Path(plan_file).read_text())
+    host = os.environ.get('SQLMAP_HOST', '')
+    if not host or plan.get('host') != host:
+        raise SystemExit(f'[error] the plan is for {plan.get("host")}, this container may only reach {host or "nothing"}')
+    for arguments in plan['requests']:
+        if arguments[:1] != ['-u'] or urlsplit(arguments[1]).hostname != host:
+            raise SystemExit(f'[error] refusing {arguments[1:2]}: not the isolated ENV=test host {host}')
+        bad = [a for a in arguments[2:] if FORBIDDEN.match(a)]
+        if bad:
+            raise SystemExit(f'[error] refusing {bad}: not allowed in make security-sqlmap')
+    out = Path(plan_file).parent
+    findings, failed, lines = [], [], [f'make security-sqlmap against {host}: {len(plan["requests"])} requests']
+    for number, arguments in enumerate(plan['requests'], 1):
+        session = out / 'sessions' / str(number)
+        session.mkdir(parents=True, exist_ok=True)
+        print(f'==> [{number}/{len(plan["requests"])}] {" ".join(arguments[1:2] + [a for a in arguments if a.startswith(("--data", "-p"))])}',
+              flush=True)
+        result = subprocess.run(['python3', '/opt/sqlmap/sqlmap.py', *arguments, f'--output-dir={session}'],
+                                capture_output=True, text=True)
+        (session / 'stdout.txt').write_text(result.stdout + result.stderr)
+        text = result.stdout + result.stderr
+        if FOUND.search(text):
+            block = text[text.lower().find('sqlmap identified'):][:2000]
+            findings.append({'request': arguments[1], 'arguments': arguments, 'evidence': block})
+            lines.append(f'INJECTABLE  {arguments[1]}  (sessions/{number}/stdout.txt)\n{block}')
+        elif CLEAN.search(text) and result.returncode == 0:
+            lines.append(f'clean       {arguments[1]}')
+        else:
+            failed.append(arguments[1])
+            tail = ' | '.join(l for l in text.strip().splitlines()[-3:])
+            lines.append(f'NOT TESTED  {arguments[1]}  (exit {result.returncode}): {tail[:300]}')
+    lines.append(f'\n{len(findings)} injectable, {len(failed)} not tested, '
+                 f'{len(plan["requests"]) - len(findings) - len(failed)} clean')
+    (out / 'sqlmap-report.txt').write_text('\n'.join(lines) + '\n')
+    (out / 'sqlmap-findings.json').write_text(json.dumps(findings, indent=1))
+    print('\n'.join(lines))
+    print('[report] sqlmap-report.txt, sqlmap-findings.json, sessions/ in the ENV=test data directory '
+          '(.generated/test/data/sqlmap/)')
+    return 1 if findings else 2 if failed else 0
+
+
+if __name__ == '__main__':
+    if len(sys.argv) != 2:
+        raise SystemExit(__doc__)
+    sys.exit(main(sys.argv[1]))

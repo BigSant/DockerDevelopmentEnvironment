@@ -1,0 +1,12 @@
+# What make semgrep scans, relative to the shop root: one shell glob per line (the project's own code, not the core
+# or vendors). Lines starting with ! are left out wherever they match (semgrep --exclude).
+override
+modules/pr*
+themes/*/templates
+themes/*/modules
+!vendor
+!node_modules
+!_dev
+!tests
+!translations
+!*.min.js

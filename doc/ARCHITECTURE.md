@@ -110,6 +110,7 @@ php-fpm-base-<env>-<php>-…      setup/docker/docker/php-fpm/<php>/Dockerfile (
        └─ <project>-php-fpm      project Dockerfile, must start FROM ${SETUP_PHP_IMAGE} (pass-through by default)
 cron, dbmonitor, metrics         reuse the project PHP image
 mysql / mariadb, webserver (apache), nginx-proxy, pma, mailpit, redis, memcached   one image each
+php-phpstan, php-cs, php-psalm, semgrep, sqlmap, playwright   QA tools: started only by their make target (make psalm …), never by up
 ```
 
 The setup runtime is baked into the PHP image (targets need no setup checkout) and bind-mounted over
@@ -126,6 +127,25 @@ fingerprint is outdated; it removes only with `apply=1`.
   runs in php-fpm) get the same DB connection (`DATABASE_HOST/PORT/NAME/USER/PASSWORD`), `DOMAIN`,
   `PROJECT_NAME`, `SETUP_ENV` and every `APP_ENVIRONMENT` name. Project-defined services get neither.
 - **MySQL `init.d`** (`*.sql`, `*.sql.template`, `*.sh`) runs once, when the data directory is created.
+- **Psalm taint analysis** (`SERVICES=php-psalm`, `docker/docker/php-psalm/`): one image (Psalm PHAR pinned by
+  `PSALM_VERSION` + `PSALM_SHA256`, run on `PSALM_PHP_VERSION`) analyses the code for the project's `PHP_VERSION`.
+  The shop is read-only, no network; the project's `config/psalm/` (`psalm.xml`, `baseline.xml`, seeded once) is
+  the only writable project input, reports and cache go to `.generated/psalm/` (created by the runner, owned by
+  the developer). Each run generates `class X extends XCore {}` for the core classes the shop does not override
+  as code (an extraFiles directory, not a stub: a stub class whose parent is a project override is never
+  analysed), and setup's `stubs/prestashop.phpstub` adds the taint sources, sinks and escapers on the `*Core`
+  classes. Every baseline entry carries a `<!-- reason: … -->`; `make psalm` fails without one.
+- **Semgrep** (`SERVICES=semgrep`, `docker/docker/semgrep/`): the official image plus setup's PrestaShop rules and
+  `setup-semgrep`, offline (`--metrics=off`, no version check, no registry), shop read-only at `/src` (semgrep's Docker
+  convention). The runner walks `config/semgrep/scope.txt` itself and prunes `!` excludes before semgrep sees them (a
+  module's vendor tree costs minutes to stat over Docker Desktop's file sharing), adds the project's
+  `config/semgrep/*.yml` rules, ignores inline `nosemgrep`, and gates ERROR/WARNING findings on
+  `config/semgrep/baseline.yml` (rule + path + code, each with a reason); INFO is a review list.
+- **sqlmap** (`SERVICES=sqlmap`, `docker/docker/sqlmap/`, `project_security.py`): `make security-sqlmap` goes through
+  `project_testing.test_project` (ENV=test only, prepared, own database; stage/prod/extra refused), targets only
+  ENV=test's `DOMAIN` on its Compose network (a targets-file URL on another host is refused), with fixed options (no
+  `--os-*`/`--file-*`/dump/crawl/proxy). The container (`setup-sqlmap`) re-checks host and options from `SQLMAP_HOST`,
+  runs without capabilities as the developer, and writes only `.generated/test/data/sqlmap/`.
 - **PrestaShop config** (`parameters.php` / `settings.inc.php`) is generated from env keys at PHP start;
   a missing key is an error. `bootstrap` generates local/test keys only. `PS_VERSION` must match the code.
   An empty or missing web directory (no checkout yet) skips every PrestaShop step and writes nothing there.
@@ -768,7 +788,7 @@ pipeline step for both providers against git fixtures and a fake `make`, `deploy
 Bitbucket and GitHub APIs and a fake `gh`). `tests/run --database mysql:8.4` (or `mariadb:11.4`, `mysql:5.7`)
 and `tests/run --release` run the database and release B levels as CI does: they pull or build the images and set
 the variables. B tests run only with their variable: `SETUP_MYSQL_IMAGE`, `SETUP_MARIADB_IMAGE`, `PHP_TEST_IMAGE`,
-`SETUP_DIND_IMAGE`, `SETUP_MYSQL_SCHEMA_INTEGRATION=1`, … (see each test's skip reason).
+`SETUP_DIND_IMAGE`, `SETUP_PSALM_TEST_IMAGE`, `SETUP_SEMGREP_TEST_IMAGE`, `SETUP_MYSQL_SCHEMA_INTEGRATION=1`, … (see each test's skip reason).
 `SETUP_OLD_BASH_IMAGE=mysql:5.7` runs the DB first-start hooks under bash 4.2: shell hooks that run
 inside third-party images must not rely on bash ≥ 4.4 (e.g. `"${array[@]}"` of an empty array under `set -u`).
 The metrics exposition is checked with `promtool` (`SETUP_PROMTOOL_IMAGE=prom/prometheus:latest` when it

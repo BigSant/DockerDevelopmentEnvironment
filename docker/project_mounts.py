@@ -22,6 +22,8 @@ def attach_optional_config_mounts(project):
         ('backup', '/opt/setup/project-database'): {Path(project.process_env['PROJECT_DATABASE_DIRECTORY'])},
         ('php-phpstan', '/tmp/phpstan/config'): {application / 'phpstan'},
         ('php-cs', '/tmp/php-cs-fixer/config'): {application / 'php-cs'},
+        ('php-psalm', '/tmp/psalm/config'): {application / 'psalm'},
+        ('semgrep', '/tmp/semgrep/config'): {application / 'semgrep'},
         ('playwright', '/e2e/config'): {application / 'playwright'},
         ('pma', '/etc/phpmyadmin/conf.d'): {root / 'pma'},
     }

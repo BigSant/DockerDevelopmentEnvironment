@@ -11,7 +11,31 @@ Every merge to `master` is released by itself once its CI passed (`.github/workf
 `## Unreleased (minor)` something new with nothing to change in projects, `## Unreleased (major)` projects must
 change (say how). An empty section still releases a patch.
 
-## Unreleased
+## Unreleased (minor)
+
+- **Psalm taint analysis (`php-psalm`, `make psalm`, `make psalm-baseline`).** A new QA tool beside PHPStan: Psalm 6
+  follows request input (`Tools::getValue`, `$_GET`, ...) to SQL (`Db::execute`/`executeS`/`getRow`/`getValue`/
+  `query`/`insert`/`update`/`delete`, `DbQuery::where`/`orderBy`/...), HTML output (XSS), headers and redirects
+  (`Tools::redirect`), files/SSRF and shell, with `pSQL`/`bqSQL`, `(int)` casts and `Validate::isUnsignedId` as
+  escapers. Enable it with `SERVICES=… php-psalm` and a `config/psalm/` directory in the environment repository: the
+  first run writes the default `psalm.xml` (`override/` and `modules/pr*`, the core only read) and an empty
+  `baseline.xml`; reports go to `.generated/psalm/taint-report.{json,txt}`. Every accepted issue in the baseline
+  needs a `<!-- reason: … -->`; `make psalm-baseline` keeps the reasons it had and marks new entries `TODO`, and
+  `make psalm` fails on a new flow or a missing reason. Smarty templates, second-order input and core methods without a
+  stub are outside the model (`doc/lt/08-kodo-kokybe.md`, D2). Nothing changes for a project that does not enable it.
+- **Semgrep PrestaShop rules (`semgrep`, `make semgrep`, `make semgrep-baseline`).** The official Semgrep image,
+  offline, with setup's rules: SQL from request data or concatenated without `pSQL`/`(int)` (also `ORDER BY`/`LIMIT`/
+  `IN` where `pSQL` protects nothing), open redirects, `unserialize`, file paths and SSRF from request data, token
+  comparisons without `hash_equals`, request-chosen `process*` methods (CSRF over GET), and Smarty `nofilter`,
+  unescaped back-office output and HTML escaping inside JavaScript. Scope in `config/semgrep/scope.txt` (default
+  `override/`, `modules/pr*`, theme templates; `vendor/` and the like left out before the walk), project rules in
+  `config/semgrep/*.yml`, accepted findings with reasons in `config/semgrep/baseline.yml`; reports in
+  `.generated/semgrep/` (`doc/lt/08-kodo-kokybe.md`, D3).
+- **sqlmap against ENV=test only (`sqlmap`, `make security-sqlmap [targets=FILE] [dry=1]`).** Requests listed in
+  `config/security/sqlmap-targets.txt` (paths, parameters, POST bodies) go to the isolated ENV=test shop's own
+  `DOMAIN` on its network; ENV=stage/prod/extra and any other host are refused before anything runs, options are fixed
+  (level 2, risk 1, BEUST, 3 s time-based, rate-limited, no OS/file/dump/crawl), and a finding exits non-zero; report in
+  `.generated/test/data/sqlmap/` (`doc/lt/08-kodo-kokybe.md`, D4).
 
 ## 9.0.0
 
