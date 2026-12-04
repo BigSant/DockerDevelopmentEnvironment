@@ -1,0 +1,4 @@
+{
+    "about": "Accepted findings of make php-lint (setup's php-lint service), per PHP version. Every entry needs a reason: why it is safe or accepted. make php-lint-baseline [php=x.y] rewrites the entries of that PHP version from a full run and keeps each one's reason (same check, rule, path and message); a new one gets \"TODO\", and make php-lint fails while one is left.",
+    "accepted": []
+}

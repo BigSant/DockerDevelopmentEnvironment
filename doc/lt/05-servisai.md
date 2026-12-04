@@ -21,14 +21,15 @@ SERVICES="pma mailpit cron"
 | `memcached` | Memcached cache | `memcached:11211` projekto tinkle. |
 | `redis` | Redis cache | `redis:6379` projekto tinkle. |
 | `playwright` | Naršyklės testų įrankis | `make e2e`. |
-| `php-phpstan` | PHPStan įrankis | `make phpstan`. |
+| `php-phpstan` | PHPStan įrankis | `make phpstan`; `make phpstan ps=<versija>` – prieš kitos PrestaShop versijos branduolį. |
+| `php-lint` | `php -l` ir PHPCompatibility (sintaksė, pašalintos ir pasenusios PHP galimybės) | `make php-lint [php=x.y]`, `make php-lint-baseline`. Žr. [PHP sintaksė ir suderinamumas](08-kodo-kokybe.md#d1-php-sintaksė-ir-suderinamumas-php-lint). |
 | `php-cs` | PHP-CS-Fixer įrankis | `make phpcs`. |
 | `php-psalm` | Psalm taint analizė (SQL injekcijos, XSS, header/redirect, failų ir shell keliai) | `make psalm`, `make psalm-baseline`. Žr. [Psalm](08-kodo-kokybe.md#d2-psalm-taint-analizė-saugumas). |
 | `semgrep` | Semgrep PrestaShop saugumo taisyklės (SQL, redirect, failai, tokenai, Smarty) | `make semgrep`, `make semgrep-baseline`. Žr. [Semgrep](08-kodo-kokybe.md#d3-semgrep-greitos-saugumo-taisyklės). |
 | `sqlmap` | sqlmap tik prieš izoliuotą `ENV=test` | `make security-sqlmap`. Žr. [sqlmap](08-kodo-kokybe.md#d4-sqlmap-sql-injekcijų-patikra-tik-testinėje-aplinkoje). |
 | `php-doctrine-migrations` | Doctrine migracijų įrankis | `make doctrine`. |
 
-Įrankiai (`playwright`, `php-phpstan`, `php-cs`, `php-psalm`, `semgrep`, `sqlmap`) su `make up` nepasileidžia: jie paleidžiami tik savo komanda. Kiti servisai pasileidžia su `make up`.
+Įrankiai (`playwright`, `php-phpstan`, `php-cs`, `php-lint`, `php-psalm`, `semgrep`, `sqlmap`) su `make up` nepasileidžia: jie paleidžiami tik savo komanda. Kiti servisai pasileidžia su `make up`.
 
 Sąrašą gali nurodyti `env/common.env` ir perrašyti aplinkos faile. Aplinkos faile nurodytas sąrašas pakeičia visą bendrą sąrašą, o ne prideda prie jo. Projekto `beta` pavyzdys:
 

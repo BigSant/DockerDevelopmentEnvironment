@@ -28,3 +28,37 @@ services:
       - ${PROJECT_WEB_DIRECTORY}:/var/www/html/:ro
       - ${PROJECT_CONFIG_DIRECTORY}/phpstan/:/tmp/phpstan/config/
       - ${PROJECT_DATA_DIRECTORY}/phpstan/:/tmp/phpstan/cache/
+
+  # make phpstan ps=<version>: the same PHPStan and configuration with PrestaShop <version> as /var/www/html. Built
+  # per release (the runner sets PHPSTAN_PS_VERSION and PHPSTAN_PS_IMAGE) and mounts the shop's modules/, override/
+  # and themes/ over it read-only (docker compose run -v, project_upgrade.py). No database, no network.
+  php-phpstan-ps:
+    image: php-phpstan-${PHP_PHPSTAN_VERSION}-prestashop-${PHPSTAN_PS_VERSION:-none}${SETUP_IMAGE_SUFFIX_PHP_PHPSTAN_PS:-}
+    container_name: ${PROJECT_NAME}-${ENV}-php-fpm-phpstan-prestashop-${PHPSTAN_PS_VERSION:-none}
+    profiles:
+      - phpstan-prestashop
+    restart: no
+    entrypoint: ["tail", "-f", "/dev/null"]
+    mem_limit: 4g
+    build:
+      labels:
+        setup.managed: "1"
+        setup.service: php-phpstan-ps
+        setup.fingerprint: ${SETUP_IMAGE_SUFFIX_PHP_PHPSTAN_PS:-}
+      context: ${ROOT_DIRECTORY}
+      dockerfile: ${ROOT_DIRECTORY}/docker/php-phpstan/Dockerfile
+      target: prestashop
+      args:
+        PHP_PHPSTAN_VERSION: ${PHP_PHPSTAN_VERSION}
+        PS_RELEASE_IMAGE: ${PHPSTAN_PS_IMAGE:-ghcr.io/phpstan/phpstan:${PHP_PHPSTAN_VERSION}}
+        PS_TARGET_VERSION: ${PHPSTAN_PS_VERSION:-none}
+    environment:
+      HOST_PROJECT_PATH: ${PROJECT_WEB_DIRECTORY}
+      PHPSTAN_PS_VERSION: ${PHPSTAN_PS_VERSION:-none}
+      PHPSTAN_REPORT_DIR: /tmp/phpstan/cache/prestashop-${PHPSTAN_PS_VERSION:-none}
+      # prestashop/php-dev-tools' PHPStan bootstrap finds the core here.
+      _PS_ROOT_DIR_: /var/www/html
+    network_mode: none
+    volumes:
+      - ${PROJECT_CONFIG_DIRECTORY}/phpstan/:/tmp/phpstan/config/
+      - ${PROJECT_DATA_DIRECTORY}/phpstan/:/tmp/phpstan/cache/

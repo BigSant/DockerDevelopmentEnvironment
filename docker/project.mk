@@ -20,7 +20,7 @@ image-prune:
 	@$(RUN_PROJECT) $@ $(if $(filter 1,$(apply)),--apply,) $(if $(filter 1,$(cache)),--cache,)
 
 .PHONY: app-prepare app-build image-prune db-restrict-grants db-monitor-user setup schema-resolve db-migrate db-rollback migration-draft db-dataset db-load test-prepare test-sync phpunit release deploy-images deploy deploy-health deploy-status cron-reload tool-access pipeline-deploy pipeline-rollback deploy-variables module-pull
-.PHONY: help check config up build down ps logs phpstan phpstan-baseline phpcs psalm psalm-baseline semgrep semgrep-baseline security-sqlmap e2e e2e-install autotest-prepare autotest-e2e autotest-egress-probe autotest-check mock-status mock-reset doctrine doctrine-diff doctrine-build db-import db-import-plan schema-export schema-check schema-hook-install git-hooks restart composer npm cache-clear db-backup-prune runtime-info
+.PHONY: help check config up build down ps logs phpstan phpstan-baseline phpcs php-lint php-lint-baseline psalm psalm-baseline semgrep semgrep-baseline security-sqlmap e2e e2e-install autotest-prepare autotest-e2e autotest-egress-probe autotest-check mock-status mock-reset doctrine doctrine-diff doctrine-build db-import db-import-plan schema-export schema-check schema-hook-install git-hooks restart composer npm cache-clear db-backup-prune runtime-info
 
 # Quote each value as one shell argument, including paths with whitespace.
 quote = '$(subst ','"'"',$(1))'
@@ -57,6 +57,9 @@ help:
 	@echo 'db-backup-prune [apply=1]: preview / prune old backups'
 	@echo 'image-prune [apply=1] [cache=1]: preview / remove unused outdated setup images (and build cache)'
 	@echo 'phpstan / phpcs / psalm / e2e: run QA tools; ENV=local|test|stage|prod|<extra>; PROFILES= selects core only'
+	@echo 'phpstan ps=<version> [cmd=...]: the same phpstan.neon with that PrestaShop release as the core (before an upgrade); report in data/phpstan/prestashop-<version>/'
+	@echo 'php-lint [php=x.y] [paths="modules/mymodule"]: php -l and PHPCompatibility of config/php-lint/scope.txt for PHP_VERSION (or php=); report in .generated/php-lint/'
+	@echo 'php-lint-baseline [php=x.y]: accept the current php-lint findings of that PHP version into config/php-lint/baseline.json, each needing a reason'
 	@echo 'e2e [grep=RE] [grep_invert=RE] [files="a.spec.ts b.spec.ts:12"] [json=1] [storage_states="ROLE=/file.json ..."] [container=NAME] [memory=3072m] [run_env="AUTOTEST_WORKERS=2 ..."]: Playwright in ENV=test; json=1 adds data/playwright/report.json'
 	@echo 'e2e url=https://… [data=DIR] [...]: the same Playwright against a real address (STAGE/LIVE), on its own network'
 	@echo 'e2e-install: npm ci of tests/playwright from its package-lock.json (cached by the lock file; the runs stay read-only)'
@@ -136,8 +139,14 @@ db-backup-prune:
 ide-init:
 	@$(RUN_PROJECT) $@ $(if $(IDE_DOCKER_SERVER),--docker-server $(call quote,$(IDE_DOCKER_SERVER)),) $(if $(IDE_CONFIG_DIRECTORY),--ide-config-directory $(call quote,$(IDE_CONFIG_DIRECTORY)),)
 
-phpstan phpcs psalm semgrep doctrine:
+phpcs psalm semgrep doctrine:
 	@$(RUN_PROJECT) $@ $(if $(cmd),--command $(call quote,$(cmd)),)
+
+phpstan:
+	@$(RUN_PROJECT) $@ $(if $(cmd),--command $(call quote,$(cmd)),) $(call option,--prestashop,ps)
+
+php-lint php-lint-baseline:
+	@$(RUN_PROJECT) $@ $(call option,--php,php) $(if $(filter php-lint,$@),$(call option,--paths,paths),)
 
 security-sqlmap:
 	@$(RUN_PROJECT) $@ $(if $(targets),--targets $(call quote,$(targets)),) $(if $(filter 1,$(dry)),--dry,)

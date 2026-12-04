@@ -29,7 +29,7 @@ from project_policy import DEFAULTS, MissingLimits, resolve_policy, suggested_li
 DOCKER_ROOT = Path(__file__).resolve().parent
 # Optional CORE services a project enables with SERVICES=...; the four core services always run.
 SERVICE_CATALOGUE = ('pma', 'mailpit', 'cron', 'dbmonitor', 'backup', 'metrics', 'memcached', 'redis', 'playwright', 'php-phpstan', 'php-cs',
-                     'php-psalm', 'semgrep', 'sqlmap', 'php-doctrine-migrations')
+                     'php-psalm', 'semgrep', 'sqlmap', 'php-lint', 'php-doctrine-migrations')
 # Long-running catalogue services start with `up`; the others are tools started by their command.
 RUNTIME_PROFILES = {'cron': 'cron', 'backup': 'backup'}
 # Web tools that a server environment (stage, prod, an extra one) starts only behind a client IP allowlist.
@@ -438,7 +438,7 @@ def main():
                         "STAGE_ENVIRONMENTS in env/common.env lists")
     parser.add_argument("--profiles", help="Explicit profiles; an empty value selects core services")
     parser.add_argument("action", choices=["check", "config", "up", "build", "down", "ps", "logs",
-                                           "phpstan", "phpstan-baseline", "phpcs", "psalm", "psalm-baseline", "semgrep", "semgrep-baseline", "security-sqlmap", "e2e", "e2e-install", "doctrine", "doctrine-diff", "doctrine-build",
+                                           "phpstan", "phpstan-baseline", "phpcs", "php-lint", "php-lint-baseline", "psalm", "psalm-baseline", "semgrep", "semgrep-baseline", "security-sqlmap", "e2e", "e2e-install", "doctrine", "doctrine-diff", "doctrine-build",
                                            "restart", "composer", "npm", "cache-clear", "db-backup-prune", "image-prune", "runtime-info",
                                            "db-import", "db-import-plan", "db-restrict-grants", "db-monitor-user", "db-fixtures-load", "db-fixtures-plan", "schema-export", "schema-check",
                                            "schema-hook-install", "git-hooks", "schema-commit", "schema-resolve", "db-migrate", "db-rollback", "migration-draft", "db-dataset", "db-load", "test-prepare", "test-sync", "phpunit", "release", "deploy-images", "deploy", "deploy-health", "deploy-status", "setup-capabilities", "cron-reload", "tool-access", "pipeline-deploy", "pipeline-rollback", "deploy-variables", "module-pull", "init", "doctor", "pull", "shell", "app-prepare", "app-build", "setup", "ide-init", "ide-refresh", "db-backup", "files-backup", "media-set", "db-pull", "files-pull", "translations-migration", "translations-migrate", "translations-base", "script-migration", "script-migrate", "script-rollback", "mock-status", "mock-reset", "autotest-check", "ssh", "db-prepare", "bootstrap", "test-init", "setup-info", "db-after-load"])
@@ -519,6 +519,9 @@ def main():
     parser.add_argument('--tail', type=int, default=100)
     parser.add_argument('--day', help='logs: the log collector\'s files of one day (YYYY-MM-DD, today, yesterday)')
     parser.add_argument('--apply', action='store_true', help='Apply the pruning plan')
+    parser.add_argument('--php', help='php-lint, php-lint-baseline: check for this PHP version (x.y) instead of PHP_VERSION')
+    parser.add_argument('--paths', help='php-lint: only these paths of the shop (space-separated) instead of config/php-lint/scope.txt')
+    parser.add_argument('--prestashop', help='phpstan: analyse against this PrestaShop release\'s core (make phpstan ps=<version>)')
     parser.add_argument('--targets', help='security-sqlmap: the targets file (default config/security/sqlmap-targets.txt)')
     parser.add_argument('--cache', action='store_true', help='image-prune: include the Docker build cache')
     args = parser.parse_args()
@@ -801,6 +804,12 @@ def main():
             run_e2e(project, args.command, grep=args.grep, grep_invert=args.grep_invert, files=args.files,
                     json_report=args.json, url=args.url, states=args.storage_states, data=args.data, name=args.container,
                     memory=args.memory, run_env=args.run_env)
+        elif args.action in ("php-lint", "php-lint-baseline"):
+            from project_upgrade import php_lint
+            php_lint(project, args.php, args.paths, baseline=args.action == "php-lint-baseline")
+        elif args.action == "phpstan" and args.prestashop:
+            from project_upgrade import phpstan_prestashop
+            phpstan_prestashop(project, args.prestashop, args.command)
         elif args.action == "security-sqlmap":
             from project_security import sqlmap
             sqlmap(project, args.targets, args.dry)

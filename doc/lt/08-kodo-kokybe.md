@@ -371,6 +371,126 @@ git add config/phpstan/baseline.neon
 
 Baseline yra ne pataisymas: peržiūrėk skirtumą prieš commit'indamas. Nustatymai: [PHPStan](https://phpstan.org/config-reference).
 
+### PHPStan prieš kitą PrestaShop versiją (`ps=`)
+
+Prieš PrestaShop atnaujinimą: ta pati projekto `config/phpstan/phpstan.neon` (`paths`, `bootstrapFiles`,
+`scanDirectories`, baseline), bet branduolys – kitos versijos. Randa kvietimus į branduolio klases ir metodus, kurių
+tikslinė versija nebeturi arba kurių parašas pasikeitė (`method.notFound`, `staticMethod.notFound`, `class.notFound`,
+`arguments.count`, `argument.type` ir kt.). Įprastas `make phpstan` nesikeičia.
+
+```bash
+make phpstan ps=9.0.2                                          # visa phpstan.neon prieš PrestaShop 9.0.2
+make phpstan ps=9.0.2 cmd='prestashop LIMIT=1000'              # konsolėje daugiau klaidų (numatyta 200)
+make phpstan ps=8.2.3 cmd='dir-analysis DIR=modules/prexample' # vienas modulis
+```
+
+Kaip veikia: setup pastato PHPStan image'ą, kurio `/var/www/html` – tikslinė versija (1.7 ir naujesnės – iš oficialaus
+`prestashop/prestashop:<versija>` image'o, kaip `PS_RELEASE=on`; 1.6 – GitHub release zip). Image'as kuriamas vieną
+kartą kiekvienai versijai ir lieka Docker cache (pirmas paleidimas parsisiunčia ~600 MB). Ant jo tik skaitymui
+prijungiami parduotuvės `modules/`, `override/` ir `themes/`, todėl kiekvienas `/var/www/html/...` kelias
+`phpstan.neon` rodo į tikslinės versijos branduolį, o projekto kodas lieka savas. Tinklo ir DB nereikia;
+`_PS_ROOT_DIR_=/var/www/html`, todėl veikia ir `prestashop/php-dev-tools` PHPStan bootstrap'as.
+
+Ataskaita: `data/phpstan/prestashop-<versija>/report.json` ir `report.html` (ten pat to paleidimo PHPStan cache ir
+sugeneruota `phpstan.neon`, kuri įtraukia tavąją). Konsolėje – pirmos klaidos ir suvestinė; išėjimo kodas ne 0, kai
+klaidų yra. Ką atnešė versija, matyti palyginus su įprastu `make phpstan` (`data/phpstan/report.json`): naujos klaidos
+`ps=` ataskaitoje.
+
+**Ribos:**
+
+- Analizuojama tik tai, kas `paths`. Kad PHPStan tikrintų override'ų parašus prieš naująjį `*Core`, `override/` turi
+  būti `paths`. Kad PrestaShop 9 nebeleidžia perrašyti tam tikrų dalių (Symfony valdikliai), PHPStan nemato.
+- Tiesioginiai parduotuvės branduolio pakeitimai (redaguoti `classes/` failai, `config/defines_custom.inc.php`)
+  `ps=` paleidime nebegalioja: juos naudojantis kodas rodomas kaip klaida. Tai ir yra radinys prieš atnaujinimą,
+  todėl net su ta pačia versija (`ps=<dabartinė>`) rezultatas gali skirtis nuo įprasto `make phpstan`.
+- Moduliai – parduotuvės versijos, ne tos, kurias atneštų tikslinė versija (native modulius atnaujinimas keičia
+  atskirai). Modulis, kurio tikslinė distribucija nebeturi, analizuojamas iš parduotuvės kaip buvęs.
+- Iš parduotuvės prijungiami tik `modules/`, `override/` ir `themes/`. Kito projekto kodo (pervadintas admin katalogas,
+  savi failai šaknyje) tikslinėje versijoje nėra: tokį kelią `paths` PHPStan atmes kaip neegzistuojantį, jį tikrink
+  įprastu `make phpstan`.
+- Baseline sudarytas dabartinei versijai: jo įrašai slepia tas pačias klaidas ir tikslinėje versijoje, o įrašai, kurių
+  ji nebeatitinka, `ps=` paleidimo nestabdo (`reportUnmatchedIgnoredErrors: false`).
+- PHPStan veikia `PHP_PHPSTAN_VERSION` PHP (8.1). Jei projekto `bootstrapFiles` įkelia tikslinės versijos
+  `vendor/autoload.php`, o ji reikalauja naujesnio PHP, bootstrap'as nepavyks.
+- Analizė statinė: dinaminiai kvietimai, hook'ai pagal vardą, Smarty šablonai, `Configuration` raktai ir DB schema
+  nepatikrinami.
+- Vieta diske: kiekvienos versijos image'as (~1 GB) ir oficialus `prestashop/prestashop:<versija>`. Nenaudojamus
+  setup'o image'us šalina `make image-prune apply=1` (kitas `ps=` pastatys iš naujo), oficialų – `docker image rm`.
+
+## D1. PHP sintaksė ir suderinamumas (`php-lint`)
+
+`make php-lint` tikrina, ar projekto PHP kodas veiks tam tikroje PHP versijoje. Dvi patikros:
+
+- `php -l` su tos versijos PHP (oficialus `php:<x.y>-cli-alpine`, `short_open_tag` išjungtas kaip setup'o php-fpm):
+  sintaksės klaidos ir kompiliavimo metu matomi pasenimai (`Deprecated`).
+- [PHPCompatibility](https://github.com/PHPCompatibility/PHPCompatibility) (PHP_CodeSniffer standartas) su
+  `testVersion=<x.y>`: toje versijoje pašalintos funkcijos, plėtiniai ir sintaksė (klaida) ir pasenusios (įspėjimas),
+  pvz. `each()`, `create_function()`, `mysql_*`, neprivalomas parametras prieš privalomą, `${x}` eilutėse.
+
+Numatyta versija – projekto `PHP_VERSION`; `php=8.4` tikrina kitai (prieš PHP atnaujinimą). Kodas nekeičiamas, todėl
+vykdoma įprastoje aplinkoje; konteineriai be tinklo, parduotuvė – tik skaitymui.
+
+1. `SERVICES` pridėk `php-lint`.
+2. Sukurk aplinkos repozitorijoje katalogą `config/php-lint/`. Pirmas `make php-lint` įrašo `scope.txt` ir tuščią
+   `baseline.json`, toliau jie tavo. Be katalogo veikia numatytoji apimtis, bet niekas neišsaugoma.
+3. `make php-lint`.
+
+```bash
+make php-lint                                       # PHP_VERSION; ataskaita .generated/php-lint/
+make php-lint php=8.4                               # prieš atnaujinimą į PHP 8.4
+make php-lint paths="modules/prexample override"    # tik šie keliai (pvz. pre-commit'ui)
+make php-lint-baseline                              # priimti PHP_VERSION radinius į config/php-lint/baseline.json
+make php-lint-baseline php=8.4                      # ... arba php=8.4 radinius
+```
+
+**Apimtis** – `config/php-lint/scope.txt`, kaip [Semgrep](#d3-semgrep-greitos-saugumo-taisyklės): keliai nuo
+parduotuvės šaknies (shell glob), `!` eilutės – išimtys bet kuriame lygyje, išimties katalogas neapeinamas. Numatyta:
+
+```text
+override
+modules/pr*
+themes/*
+!vendor
+!node_modules
+!_dev
+!tests
+```
+
+Tikrinami `.php` failai. Kai modulių priešdėlis kitas, išvardink juos po vieną.
+
+**Ataskaita** – aplinkos repozitorijos `.generated/php-lint/` (ne Git): `php-lint-<x.y>.txt` (nauji, priimti be
+priežasties, įspėjimai, nebesantys), `php-lint-<x.y>.json` (visi radiniai), `syntax-<x.y>.txt` (`php -l` išvestis),
+`phpcompat-<x.y>.json` (phpcs JSON), `targets.txt`. `make php-lint` baigiasi klaida, kai randa naują klaidą
+(sintaksės klaida ar toje versijoje pašalinta galimybė) arba baseline turi tos versijos įrašą be priežasties.
+Įspėjimai (pasenusios galimybės) tik išvardijami: konsolėje pirmi 50, faile – visi.
+
+**Baseline su priežastimis** – `config/php-lint/baseline.json`, įrašai pagal PHP versiją:
+
+```json
+{
+    "about": "...",
+    "accepted": [
+        {
+            "php": "8.4",
+            "check": "PHPCompatibility",
+            "rule": "PHPCompatibility.FunctionUse.RemovedFunctions.eachDeprecatedRemoved",
+            "path": "modules/prexample/lib/Legacy.php",
+            "message": "Function each() is deprecated since PHP 7.2 and removed since PHP 8.0; Use a foreach loop or ArrayIterator instead",
+            "reason": "kodas niekada nevykdomas su PHP 8: pakeičiamas užduotyje prieš atnaujinimą"
+        }
+    ]
+}
+```
+
+Įrašas atitinka radinį pagal PHP versiją, patikrą (`php -l` ar `PHPCompatibility`), taisyklę, failą ir pranešimą (ne
+eilutę), todėl kodo poslinkis jo nesugadina. `make php-lint-baseline [php=x.y]` perrašo tik tos versijos įrašus iš
+pilno paleidimo, kiekvienam palieka jo priežastį, naujas gauna `TODO`; kitų versijų įrašai lieka. Kol yra `TODO` ar
+tuščia priežastis, `make php-lint` tai versijai baigiasi klaida.
+
+**Ribos:** `php -l` tikrina tik sintaksę ir kompiliavimą (nežinomos klasės, metodai ir tipai – PHPStan);
+PHPCompatibility – statinė analizė: dinaminių kvietimų ir polyfill'ų nemato; `vendor/` neįtraukti (trečiųjų šalių
+paketų suderinamumą spręsk jų versijomis); PHPCompatibility 10 dar alpha, bet tik ji tikrina PHP 8.x pakeitimus.
+
 ## D2. Psalm: taint analizė (saugumas)
 
 [Psalm](https://psalm.dev/docs/security_analysis/) seka vartotojo įvestį (`Tools::getValue`, `$_GET`, `$_POST`,
@@ -682,5 +802,5 @@ exit 0
 | Kas | Kur |
 | --- | --- |
 | Modulio PHPUnit rinkinys | Modulyje, keliauja kartu su moduliu (parduotuvės repozitorijoje). |
-| E2e, PHPStan, Psalm, Semgrep, sqlmap, PHP-CS konfigūracija | Aplinkos repozitorijoje: `config/playwright/`, `config/phpstan/`, `config/psalm/` (su `baseline.xml`), `config/semgrep/` (`scope.txt`, `baseline.yml`, `*.yml` taisyklės), `config/security/sqlmap-targets.txt`, `config/php-cs/`; e2e testai – `tests/playwright/`. |
-| Rezultatai, cache, ataskaitos | `data/<įrankis>/` (testui – `.generated/test/data/`, ten ir sqlmap), Psalm ir Semgrep – `.generated/psalm/`, `.generated/semgrep/`. Ne Git. |
+| E2e, PHPStan, php-lint, Psalm, Semgrep, sqlmap, PHP-CS konfigūracija | Aplinkos repozitorijoje: `config/playwright/`, `config/phpstan/`, `config/php-lint/` (`scope.txt`, `baseline.json`), `config/psalm/` (su `baseline.xml`), `config/semgrep/` (`scope.txt`, `baseline.yml`, `*.yml` taisyklės), `config/security/sqlmap-targets.txt`, `config/php-cs/`; e2e testai – `tests/playwright/`. |
+| Rezultatai, cache, ataskaitos | `data/<įrankis>/` (testui – `.generated/test/data/`, ten ir sqlmap; `make phpstan ps=` – `data/phpstan/prestashop-<versija>/`), php-lint, Psalm ir Semgrep – `.generated/php-lint/`, `.generated/psalm/`, `.generated/semgrep/`. Ne Git. |

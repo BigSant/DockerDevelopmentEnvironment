@@ -1,0 +1,11 @@
+includes:
+    - baseline.neon
+
+parameters:
+    level: 1
+    paths:
+        - /var/www/html/modules/prdemo
+    scanDirectories:
+        - /var/www/html/classes
+        - /var/www/html/override
+    tmpDir: /tmp/phpstan/cache

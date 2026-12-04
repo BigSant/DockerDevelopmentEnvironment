@@ -1,0 +1,7 @@
+parameters:
+    ignoreErrors:
+        # Accepted on the current release; the target release has newHelper(), so make phpstan ps= must not fail on
+        # this entry matching nothing.
+        -
+            message: '#^Call to an undefined static method Tools::newHelper\(\)\.$#'
+            path: /var/www/html/modules/prdemo/prdemo.php

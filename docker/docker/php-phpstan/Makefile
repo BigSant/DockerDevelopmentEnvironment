@@ -5,13 +5,17 @@ PROJECT_DIRECTORY=/var/www/html
 # container path when run standalone.
 HOST_PROJECT_PATH ?= /var/www/html
 BASE_BRANCH ?= origin/main
+# How many errors make phpstan ps= prints (the report has every one).
+LIMIT ?= 200
+# Where report-raw, dir-analysis and prestashop write report.json (make phpstan ps=: its own directory per release).
+REPORT_DIR := $(or $(PHPSTAN_REPORT_DIR),/tmp/phpstan/cache)
 DIR:=$(or $(wordlist 2, $(words $(MAKECMDGOALS)), $(MAKECMDGOALS)), $(dir))
 
 dir-analysis:
 ifndef DIR
 	$(error DIR is required. Usage: make dir-analysis DIR=src/MyModule)
 endif
-	cd $(PROJECT_DIRECTORY) && $(ENTRY_PATH) --error-format=json $(PROJECT_DIRECTORY)/$(DIR) > /tmp/phpstan/cache/report.json
+	cd $(PROJECT_DIRECTORY) && $(ENTRY_PATH) --error-format=json $(PROJECT_DIRECTORY)/$(DIR) > $(REPORT_DIR)/report.json
 
 baseline:
 	cd $(PROJECT_DIRECTORY) && $(ENTRY_PATH) --generate-baseline=/tmp/phpstan/cache/phpstan-baseline.neon
@@ -21,7 +25,7 @@ report:
 	$(MAKE) report-html
 
 report-raw:
-	cd $(PROJECT_DIRECTORY) && $(ENTRY_PATH) --error-format=json > /tmp/phpstan/cache/report.json
+	cd $(PROJECT_DIRECTORY) && $(ENTRY_PATH) --error-format=json > $(REPORT_DIR)/report.json
 
 report-html:
 	HOST_PROJECT_PATH=$(HOST_PROJECT_PATH) /usr/local/bin/generate-report.sh
@@ -58,6 +62,22 @@ git-analysis:
 		echo "$$branch_changed_files" | tr ' ' '\n'; \
 		$(ENTRY_PATH) --no-progress --error-format=table $$branch_changed_files; \
 	fi
+
+# make phpstan ps=<version> (php-phpstan-ps): the whole configuration with that PrestaShop release as the core.
+# report.json and report.html in data/phpstan/prestashop-<version>/, a summary here; PHPStan's exit status.
+prestashop:
+	@mkdir -p $(REPORT_DIR); status=0; \
+	cd $(PROJECT_DIRECTORY) && $(ENTRY_PATH) --error-format=json --no-progress > $(REPORT_DIR)/report.json || status=$$?; \
+	if ! jq -e .totals $(REPORT_DIR)/report.json > /dev/null 2>&1; then \
+		cat $(REPORT_DIR)/report.json; echo '[error] PHPStan wrote no report'; exit 2; fi; \
+	HOST_PROJECT_PATH=$(HOST_PROJECT_PATH) /usr/local/bin/generate-report.sh > /dev/null; \
+	jq -r '.errors[] | "  " + .' $(REPORT_DIR)/report.json; \
+	jq -r '.files | to_entries[] | .key as $$file | .value.messages[] | "  \($$file | sub("^$(PROJECT_DIRECTORY)/"; "")):\(.line) \(.message)"' \
+		$(REPORT_DIR)/report.json | head -n $(LIMIT); \
+	jq -r '"PHPStan against PrestaShop $(PHPSTAN_PS_VERSION): \(.totals.file_errors) errors in \(.files | length) files, \(.totals.errors) general errors (the first $(LIMIT) above)"' \
+		$(REPORT_DIR)/report.json; \
+	echo "[report] report.json, report.html in data/phpstan/prestashop-$(PHPSTAN_PS_VERSION)/ of the environment repository"; \
+	exit $$status
 
 git-action-analysis:
 	cd $(PROJECT_DIRECTORY) && $(ENTRY_PATH) --no-progress --error-format=github

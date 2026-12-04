@@ -88,6 +88,8 @@ Setup repozitorijoje yra dvi komandos be `make`:
 | `make mock-status ENV=test` / `make mock-reset ENV=test` | Išorės paslaugų imitatorius (`ENV=test`, nebent `MOCKS=off`): rinkiniai, vardai, stub'ai, neatpažintos užklausos; stub'ų, scenarijų ir užklausų žurnalo atstatymas. |
 | `make e2e-install` | `npm ci --ignore-scripts` į `.generated/e2e/node_modules` iš `tests/playwright` `package.json`, `package-lock.json`, `.npmrc` (tik jiems pasikeitus); paleidimai jį mato tik skaitymui. |
 | `make phpstan [cmd=…]` / `make phpstan-baseline` | PHPStan / baseline. |
+| `make phpstan ps=<versija> [cmd=…]` | Ta pati `config/phpstan/phpstan.neon`, bet branduolys – kitos PrestaShop versijos (prieš atnaujinimą); ataskaita `data/phpstan/prestashop-<versija>/`. Žr. [PHPStan prieš kitą versiją](08-kodo-kokybe.md#phpstan-prieš-kitą-prestashop-versiją-ps). |
+| `make php-lint [php=x.y] [paths="…"]` / `make php-lint-baseline [php=x.y]` | `php -l` ir PHPCompatibility projekto `PHP_VERSION` (ar `php=`) versijai (ataskaita `.generated/php-lint/`) / priimti tos versijos radinius į `config/php-lint/baseline.json` su priežastimis. |
 | `make phpcs [cmd=…]` | PHP-CS-Fixer (numatyta – tik patikra). |
 | `make semgrep [cmd=…]` / `make semgrep-baseline` | Semgrep PrestaShop saugumo taisyklės (ataskaita `.generated/semgrep/`) / priimti radinius į `config/semgrep/baseline.yml` su priežastimis. |
 | `make security-sqlmap [targets=FAILAS] [dry=1]` | sqlmap tik prieš izoliuotą `ENV=test` (`config/security/sqlmap-targets.txt`); STAGE/LIVE ir kiti host'ai atmetami. |
@@ -127,6 +129,7 @@ Setup repozitorijoje yra dvi komandos be `make`:
 | `service` | `restart`, `logs` | `service=php-fpm`. |
 | `follow`, `tail` | `logs` | `follow=1 tail=200`. |
 | `cmd`, `dir` | `composer`, `npm`, `phpstan`, `phpcs`, `psalm`, `semgrep`, `e2e`, `doctrine` | `cmd="run build"`. Skaidoma į argumentus, ne shell: `&&` neveikia. |
+| `php`, `paths`, `ps` | `php-lint`, `php-lint-baseline` (`php=8.4`, `paths="modules/prexample"`), `phpstan` (`ps=9.0.2`) | Tik komandinėje eilutėje, ne iš aplinkos kintamųjų. |
 | `file` | `db-import`, `db-import-plan`, `db-backup`, `files-backup` | `file=/kelias/dump.sql.gz` (`files-backup` – `.tar.gz`). |
 | `skip`, `backup`, `db-fixtures` | `db-import` | `skip=1 backup=1`. |
 | `full` | `db-backup` | `full=1`. |

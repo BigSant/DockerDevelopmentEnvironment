@@ -46,6 +46,30 @@ jobs:
       - run: python3 -m unittest discover -s tests -p 'test_security_tools.py' -v
         env:
           SETUP_SEMGREP_TEST_IMAGE: setup-semgrep-test
+      - run: |
+          pin() { sed -n "s/^$1=\\([^ #]*\\).*/\\1/p" docker/.env | tr -d '"'; }
+          docker build -t setup-php-lint-test --target env-local --build-arg PHP_LINT_VERSION=8.4 \
+            -f docker/docker/php-lint/Dockerfile docker
+          docker build -t setup-php-lint-compat-test --target env-local \
+            --build-arg PHP_LINT_TOOL_PHP_VERSION="$(pin PHP_LINT_TOOL_PHP_VERSION)" \
+            --build-arg PHPCS_VERSION="$(pin PHPCS_VERSION)" --build-arg PHPCS_SHA256="$(pin PHPCS_SHA256)" \
+            --build-arg PHPCOMPATIBILITY_VERSION="$(pin PHPCOMPATIBILITY_VERSION)" \
+            --build-arg PHPCOMPATIBILITY_SHA256="$(pin PHPCOMPATIBILITY_SHA256)" \
+            --build-arg PHPCSUTILS_VERSION="$(pin PHPCSUTILS_VERSION)" --build-arg PHPCSUTILS_SHA256="$(pin PHPCSUTILS_SHA256)" \
+            -f docker/docker/php-lint/compat.Dockerfile docker
+          docker build -t setup-phpstan-test --target env-local --build-arg PHP_PHPSTAN_VERSION="$(pin PHP_PHPSTAN_VERSION)" \
+            -f docker/docker/php-phpstan/Dockerfile docker
+          docker build -t setup-prestashop-release-fixture -f tests/fixtures/phpstan-prestashop/release.Dockerfile \
+            tests/fixtures/phpstan-prestashop
+          docker build -t setup-phpstan-ps-test --target prestashop --build-arg PHP_PHPSTAN_VERSION="$(pin PHP_PHPSTAN_VERSION)" \
+            --build-arg PS_RELEASE_IMAGE=setup-prestashop-release-fixture --build-arg PS_TARGET_VERSION=9.9.9 \
+            -f docker/docker/php-phpstan/Dockerfile docker
+      - run: python3 -m unittest discover -s tests -p 'test_php_lint.py' -v
+        env:
+          SETUP_PHP_LINT_TEST_IMAGE: setup-php-lint-test
+          SETUP_PHP_LINT_COMPAT_TEST_IMAGE: setup-php-lint-compat-test
+          SETUP_PHPSTAN_TEST_IMAGE: setup-phpstan-test
+          SETUP_PHPSTAN_PS_TEST_IMAGE: setup-phpstan-ps-test
   php-config:
     runs-on: [self-hosted, linux, setup.build]
     strategy:

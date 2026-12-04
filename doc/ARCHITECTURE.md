@@ -110,7 +110,8 @@ php-fpm-base-<env>-<php>-…      setup/docker/docker/php-fpm/<php>/Dockerfile (
        └─ <project>-php-fpm      project Dockerfile, must start FROM ${SETUP_PHP_IMAGE} (pass-through by default)
 cron, dbmonitor, metrics         reuse the project PHP image
 mysql / mariadb, webserver (apache), nginx-proxy, pma, mailpit, redis, memcached   one image each
-php-phpstan, php-cs, php-psalm, semgrep, sqlmap, playwright   QA tools: started only by their make target (make psalm …), never by up
+php-phpstan, php-cs, php-lint, php-psalm, semgrep, sqlmap, playwright   QA tools: started only by their make target (make psalm …), never by up
+php-phpstan-ps                  php-phpstan + a PrestaShop release as /var/www/html, one per make phpstan ps=<version>
 ```
 
 The setup runtime is baked into the PHP image (targets need no setup checkout) and bind-mounted over
@@ -135,6 +136,23 @@ fingerprint is outdated; it removes only with `apply=1`.
   as code (an extraFiles directory, not a stub: a stub class whose parent is a project override is never
   analysed), and setup's `stubs/prestashop.phpstub` adds the taint sources, sinks and escapers on the `*Core`
   classes. Every baseline entry carries a `<!-- reason: … -->`; `make psalm` fails without one.
+- **php -l and PHPCompatibility** (`SERVICES=php-lint`, `docker/docker/php-lint/`, `project_upgrade.py`): two
+  images, run one after the other by `make php-lint`. `php-lint` is the official `php:<x.y>-cli-alpine` of the
+  version the code must run on (`PHP_LINT_VERSION`, set by `php=`; default the project's `PHP_VERSION`), one per PHP
+  version and shared by every project; `php-lint-compat` is PHP_CodeSniffer 4 + PHPCompatibility 10 (pinned by version
+  and sha256) on `PHP_LINT_TOOL_PHP_VERSION` with `setup-php-lint`, which walks `config/php-lint/scope.txt` (pruning
+  `!` excludes) into `.generated/php-lint/targets.txt`, reads `php -l`'s `syntax-<x.y>.txt`, runs PHPCompatibility with
+  that version as `testVersion`, and gates errors on `config/php-lint/baseline.json` (entries per PHP version: check,
+  rule, path, message, each with a reason). Both read the shop read-only, have no network and run as the developer.
+- **PHPStan against another PrestaShop release** (`make phpstan ps=<version>`, `php-phpstan-ps`): the
+  `prestashop` target of `docker/docker/php-phpstan/Dockerfile` copies the release into `/var/www/html` of the
+  PHPStan image (from `prestashop/prestashop:<version>` for 1.7+, as `PS_RELEASE=on` does; the GitHub release zip for
+  1.6), one image per release (Docker's cache is the release cache). The runner mounts only the shop's own
+  `modules/`, `override/` and `themes/` over it read-only (`docker compose run -v`), so every `/var/www/html` path
+  of the project's unchanged `phpstan.neon` (paths, `bootstrapFiles`, `scanDirectories`) resolves against the target
+  core. The entrypoint wraps the configuration (`data/phpstan/prestashop-<version>/phpstan.neon`: own `tmpDir`,
+  `reportUnmatchedIgnoredErrors: false`); reports go to the same directory. No network, `_PS_ROOT_DIR_=/var/www/html`
+  for php-dev-tools' bootstrap. The default `php-phpstan` service is unchanged.
 - **Semgrep** (`SERVICES=semgrep`, `docker/docker/semgrep/`): the official image plus setup's PrestaShop rules and
   `setup-semgrep`, offline (`--metrics=off`, no version check, no registry), shop read-only at `/src` (semgrep's Docker
   convention). The runner walks `config/semgrep/scope.txt` itself and prunes `!` excludes before semgrep sees them (a
@@ -788,7 +806,8 @@ pipeline step for both providers against git fixtures and a fake `make`, `deploy
 Bitbucket and GitHub APIs and a fake `gh`). `tests/run --database mysql:8.4` (or `mariadb:11.4`, `mysql:5.7`)
 and `tests/run --release` run the database and release B levels as CI does: they pull or build the images and set
 the variables. B tests run only with their variable: `SETUP_MYSQL_IMAGE`, `SETUP_MARIADB_IMAGE`, `PHP_TEST_IMAGE`,
-`SETUP_DIND_IMAGE`, `SETUP_PSALM_TEST_IMAGE`, `SETUP_SEMGREP_TEST_IMAGE`, `SETUP_MYSQL_SCHEMA_INTEGRATION=1`, … (see each test's skip reason).
+`SETUP_DIND_IMAGE`, `SETUP_PSALM_TEST_IMAGE`, `SETUP_SEMGREP_TEST_IMAGE`, `SETUP_PHP_LINT_TEST_IMAGE` with
+`SETUP_PHP_LINT_COMPAT_TEST_IMAGE`, `SETUP_PHPSTAN_PS_TEST_IMAGE`, `SETUP_MYSQL_SCHEMA_INTEGRATION=1`, … (see each test's skip reason).
 `SETUP_OLD_BASH_IMAGE=mysql:5.7` runs the DB first-start hooks under bash 4.2: shell hooks that run
 inside third-party images must not rely on bash ≥ 4.4 (e.g. `"${array[@]}"` of an empty array under `set -u`).
 The metrics exposition is checked with `promtool` (`SETUP_PROMTOOL_IMAGE=prom/prometheus:latest` when it

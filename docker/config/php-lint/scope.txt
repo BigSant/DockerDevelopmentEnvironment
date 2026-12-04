@@ -1,0 +1,10 @@
+# What make php-lint checks (php -l and PHPCompatibility), relative to the shop root: one shell glob per line, the
+# project's own PHP code, not the core or vendors. Lines starting with ! are left out wherever they match (a file or
+# directory name, or a path); an excluded directory is not walked at all.
+override
+modules/pr*
+themes/*
+!vendor
+!node_modules
+!_dev
+!tests

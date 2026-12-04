@@ -1,0 +1,381 @@
+#!/usr/bin/env php
+<?php
+/**
+ * make php-lint / make php-lint-baseline in the environment repository run this (setup's php-lint-compat service).
+ *
+ *   setup-php-lint scope [PATH ...]     seeds config/php-lint/ (scope.txt, baseline.json) on first run and writes
+ *                                       targets.txt: the PHP files of scope.txt (or of these paths, relative to the
+ *                                       shop root) that both halves check
+ *   setup-php-lint report [--baseline]  PHPCompatibility on targets.txt for PHP_LINT_TARGET (its testVersion), then
+ *                                       one report of both halves (php -l wrote syntax-<x.y>.txt) against the
+ *                                       baseline: fails on a new error and on an accepted finding without a reason.
+ *                                       --baseline accepts this PHP version's current findings instead: its entries
+ *                                       are rewritten, each keeping the reason it had; a new one gets "TODO"
+ *
+ * Exit status: 0 clean, 1 a new error or a missing reason, 2 the check itself could not run.
+ */
+
+const SHOP = '/var/www/html';
+const CONFIG = '/tmp/php-lint/config';
+const OUT = '/tmp/php-lint/out';
+const DEFAULTS = '/opt/php-lint';
+const EXTENSIONS = ['php'];
+const ABOUT = 'Accepted findings of make php-lint (setup\'s php-lint service), per PHP version. Every entry needs a '
+    . 'reason: why it is safe or accepted. make php-lint-baseline [php=x.y] rewrites the entries of that PHP version '
+    . 'from a full run and keeps each one\'s reason (same check, rule, path and message); a new one gets "TODO", and '
+    . 'make php-lint fails while one is left.';
+// Printed in full; a longer list of warnings is cut on the console (the report file has every line).
+const CONSOLE_WARNINGS = 50;
+
+function fail(string $message): never
+{
+    fwrite(STDERR, "[error] $message\n");
+    exit(2);
+}
+
+function seed(): void
+{
+    $mounts = @file_get_contents('/proc/self/mountinfo') ?: '';
+    if (!str_contains($mounts, ' ' . CONFIG . ' ')) {
+        echo "[warn] The environment repository has no config/php-lint/: the default scope runs and nothing is kept. "
+            . "Create the directory to own the scope and the baseline.\n";
+    }
+    if (!is_dir(CONFIG) && !@mkdir(CONFIG, 0777, true)) {
+        fail('cannot create ' . CONFIG);
+    }
+    foreach (['scope.txt', 'baseline.json'] as $name) {
+        if (!is_file(CONFIG . "/$name")) {
+            copy(DEFAULTS . "/$name", CONFIG . "/$name");
+            echo "[init] Generated $name in config/php-lint/ of the environment repository\n";
+        }
+    }
+}
+
+function excluded(string $relative, array $excludes): bool
+{
+    $parts = explode('/', $relative);
+    foreach ($excludes as $pattern) {
+        if (fnmatch($pattern, $relative) || fnmatch($pattern, end($parts))
+            || str_starts_with($relative, rtrim($pattern, '/') . '/')) {
+            return true;
+        }
+        foreach ($parts as $part) {
+            if (fnmatch($pattern, $part)) {
+                return true;
+            }
+        }
+    }
+
+    return false;
+}
+
+function wanted(string $name): bool
+{
+    return in_array(strtolower(pathinfo($name, PATHINFO_EXTENSION)), EXTENSIONS, true);
+}
+
+/** The PHP files of the given paths, or of scope.txt's globs, without the ! patterns (pruned while walking). */
+function scope(array $paths): array
+{
+    $includes = $excludes = [];
+    foreach (file(CONFIG . '/scope.txt', FILE_IGNORE_NEW_LINES) ?: [] as $raw) {
+        $line = trim(explode('#', $raw, 2)[0]);
+        if ($line === '') {
+            continue;
+        }
+        if ($line[0] === '!') {
+            $excludes[] = trim(substr($line, 1));
+        } else {
+            $includes[] = $line;
+        }
+    }
+    if ($paths) {
+        $includes = $paths;
+    }
+    $files = [];
+    foreach ($includes as $pattern) {
+        if ($pattern[0] === '/' || in_array('..', explode('/', $pattern), true)) {
+            fail("$pattern: paths are relative to the shop root, without ..");
+        }
+        foreach (glob(SHOP . '/' . $pattern) ?: [] as $root) {
+            $relative = substr($root, strlen(SHOP) + 1);
+            if (is_file($root)) {
+                if (wanted($root) && !excluded($relative, $excludes)) {
+                    $files[] = $relative;
+                }
+                continue;
+            }
+            if (!is_dir($root) || excluded($relative, $excludes)) {
+                continue;
+            }
+            $walk = new RecursiveIteratorIterator(new RecursiveCallbackFilterIterator(
+                new RecursiveDirectoryIterator($root, FilesystemIterator::SKIP_DOTS),
+                function (SplFileInfo $file) use ($excludes): bool {
+                    $relative = substr($file->getPathname(), strlen(SHOP) + 1);
+                    if ($file->isDir()) {
+                        return !$file->isLink() && !excluded($relative, $excludes);
+                    }
+
+                    return $file->isFile() && wanted($file->getFilename()) && !excluded($relative, $excludes);
+                }
+            ));
+            foreach ($walk as $file) {
+                $files[] = substr($file->getPathname(), strlen(SHOP) + 1);
+            }
+        }
+    }
+    $files = array_values(array_unique(array_filter($files, fn ($file) => !preg_match('/[\r\n]/', $file))));
+    sort($files);
+
+    return $files;
+}
+
+function target(): string
+{
+    $version = (string) getenv('PHP_LINT_TARGET');
+    if (!preg_match('/^\d+\.\d+$/', $version)) {
+        fail("PHP_LINT_TARGET must be the PHP version to check for (x.y), not \"$version\"");
+    }
+
+    return $version;
+}
+
+function relative(string $path): string
+{
+    if (str_starts_with($path, SHOP . '/')) {
+        $path = substr($path, strlen(SHOP) + 1);
+    }
+
+    return preg_replace('#^(\./)+#', '', $path);
+}
+
+/** php -l's messages: every one names its file, so the parallel runs' interleaved lines are read one by one. */
+function syntax_findings(string $version): array
+{
+    $file = OUT . "/syntax-$version.txt";
+    if (!is_file($file)) {
+        fail("syntax-$version.txt is missing: php -l (the php-lint service) did not run for PHP $version");
+    }
+    $found = $failed = [];
+    foreach (file($file, FILE_IGNORE_NEW_LINES) ?: [] as $line) {
+        if (preg_match('/^(?:PHP )?(Parse error|Fatal error|Compile Error|Warning|Deprecated|Notice|Strict Standards):\s+(.*) in (.+) on line (\d+)$/', $line, $match)) {
+            $found[] = ['check' => 'php -l', 'rule' => $match[1], 'path' => relative($match[3]), 'line' => (int) $match[4],
+                'severity' => in_array($match[1], ['Parse error', 'Fatal error', 'Compile Error'], true) ? 'error' : 'warning',
+                'message' => preg_replace('/\s+/', ' ', trim($match[2]))];
+        } elseif (preg_match('/^Errors parsing (.+)$/', $line, $match)) {
+            $failed[relative($match[1])] = true;
+        }
+    }
+    // A file php -l refused without saying why still fails.
+    foreach (array_keys($failed) as $path) {
+        if (!array_filter($found, fn ($f) => $f['path'] === $path && $f['severity'] === 'error')) {
+            $found[] = ['check' => 'php -l', 'rule' => 'Parse error', 'path' => $path, 'line' => 0, 'severity' => 'error',
+                'message' => 'php -l could not parse the file'];
+        }
+    }
+
+    return $found;
+}
+
+/** PHPCompatibility for one testVersion: removed (error) and deprecated (warning) PHP features. */
+function compatibility_findings(string $version): array
+{
+    $report = OUT . "/phpcompat-$version.json";
+    @unlink($report);
+    $processes = max(1, (int) trim((string) shell_exec('nproc')));
+    $command = ['php', '/usr/local/bin/phpcs.phar', '--standard=PHPCompatibility', '--runtime-set', 'testVersion', $version,
+        '--report=json', "--report-file=$report", '--file-list=' . OUT . '/targets.txt', '--basepath=' . SHOP,
+        "--parallel=$processes", '--cache=' . OUT . "/phpcs-$version.cache", '-q', '--no-colors'];
+    $process = proc_open($command, [1 => STDOUT, 2 => STDERR], $pipes, SHOP);
+    $status = is_resource($process) ? proc_close($process) : -1;
+    $data = is_file($report) ? json_decode((string) file_get_contents($report), true) : null;
+    if (!is_array($data) || !isset($data['files'])) {
+        fail("PHPCompatibility (phpcs) wrote no report (exit $status)");
+    }
+    $found = [];
+    foreach ($data['files'] as $path => $file) {
+        foreach ($file['messages'] ?? [] as $message) {
+            $internal = str_starts_with((string) $message['source'], 'Internal.');
+            $found[] = ['check' => 'PHPCompatibility', 'rule' => (string) $message['source'], 'path' => relative($path),
+                'line' => (int) $message['line'],
+                'severity' => !$internal && $message['type'] === 'ERROR' ? 'error' : 'warning',
+                'message' => preg_replace('/\s+/', ' ', trim((string) $message['message']))];
+        }
+    }
+
+    return $found;
+}
+
+function key_of(array $entry): string
+{
+    return implode("\0", [$entry['php'], $entry['check'], $entry['rule'], $entry['path'],
+        preg_replace('/\s+/', ' ', trim($entry['message']))]);
+}
+
+function read_baseline(): array
+{
+    $file = CONFIG . '/baseline.json';
+    if (!is_file($file)) {
+        return [];
+    }
+    $data = json_decode((string) file_get_contents($file), true);
+    $entries = is_array($data) ? ($data['accepted'] ?? null) : null;
+    if (!is_array($entries)) {
+        fail('config/php-lint/baseline.json: {"about": "...", "accepted": [{php, check, rule, path, message, reason}, ...]}');
+    }
+    foreach ($entries as $entry) {
+        foreach (['php', 'check', 'rule', 'path', 'message'] as $field) {
+            if (!is_array($entry) || !isset($entry[$field]) || !is_string($entry[$field])) {
+                fail("config/php-lint/baseline.json: every accepted entry needs a string \"$field\"");
+            }
+        }
+    }
+
+    return array_map(fn ($entry) => $entry + ['reason' => ''], $entries);
+}
+
+function unexplained(array $entry): bool
+{
+    $reason = trim((string) $entry['reason']);
+
+    return $reason === '' || $reason === 'TODO';
+}
+
+function write_baseline(array $entries): void
+{
+    usort($entries, fn ($a, $b) => [$a['php'], $a['path'], $a['check'], $a['rule'], $a['message']]
+        <=> [$b['php'], $b['path'], $b['check'], $b['rule'], $b['message']]);
+    $entries = array_map(fn ($e) => ['php' => $e['php'], 'check' => $e['check'], 'rule' => $e['rule'],
+        'path' => $e['path'], 'message' => $e['message'], 'reason' => $e['reason']], $entries);
+    file_put_contents(CONFIG . '/baseline.json', json_encode(['about' => ABOUT, 'accepted' => $entries],
+        JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n");
+}
+
+function report(bool $accept): int
+{
+    $version = target();
+    if (!is_file(OUT . '/targets.txt')) {
+        fail('targets.txt is missing: setup-php-lint scope runs first');
+    }
+    $partial = is_file(OUT . '/targets.partial');
+    if ($accept && $partial) {
+        fail('make php-lint-baseline needs the whole scope (no paths)');
+    }
+    $files = count(file(OUT . '/targets.txt', FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) ?: []);
+    $current = array_merge(syntax_findings($version), compatibility_findings($version));
+    usort($current, fn ($a, $b) => [$a['path'], $a['line'], $a['check'], $a['rule']] <=> [$b['path'], $b['line'], $b['check'], $b['rule']]);
+    foreach ($current as &$finding) {
+        $finding = ['php' => $version] + $finding;
+    }
+    unset($finding);
+    $baseline = read_baseline();
+
+    if ($accept) {
+        $reasons = [];
+        foreach ($baseline as $entry) {
+            if (!unexplained($entry)) {
+                $reasons[key_of($entry)] = $entry['reason'];
+            }
+        }
+        $entries = array_values(array_filter($baseline, fn ($entry) => $entry['php'] !== $version));
+        $seen = [];
+        $kept = $todo = 0;
+        foreach ($current as $finding) {
+            $key = key_of($finding);
+            if (isset($seen[$key])) {
+                continue;
+            }
+            $seen[$key] = true;
+            $reason = $reasons[$key] ?? 'TODO';
+            $reason === 'TODO' ? ++$todo : ++$kept;
+            $entries[] = $finding + ['reason' => $reason];
+        }
+        write_baseline($entries);
+        echo "[baseline] PHP $version: $kept entries kept their reason, $todo need one (reason: TODO) in "
+            . "config/php-lint/baseline.json\n";
+
+        return 0;
+    }
+
+    $accepted = [];
+    foreach ($baseline as $entry) {
+        if ($entry['php'] === $version) {
+            $accepted[key_of($entry)] = $entry;
+        }
+    }
+    $found = [];
+    $new = $review = [];
+    $known = 0;
+    foreach ($current as $finding) {
+        $key = key_of($finding);
+        $found[$key] = true;
+        if (isset($accepted[$key])) {
+            ++$known;
+        } elseif ($finding['severity'] === 'error') {
+            $new[] = $finding;
+        } else {
+            $review[] = $finding;
+        }
+    }
+    $missing = array_values(array_filter($accepted, 'unexplained'));
+    $stale = $partial ? [] : array_values(array_filter($accepted, fn ($entry) => !isset($found[key_of($entry)])));
+
+    $compat = getenv('PHPCOMPATIBILITY_VERSION') ?: '?';
+    $text = ["make php-lint: PHP $version, $files files" . ($partial ? ' (only the given paths)' : '')
+        . " - php -l with PHP $version, PHPCompatibility $compat with testVersion $version"];
+    $show = fn ($f) => sprintf('  %s:%d %s %s: %s', $f['path'], $f['line'], $f['check'], $f['rule'], $f['message']);
+    $describe = fn ($e) => sprintf('  %s %s %s: %s', $e['path'], $e['check'], $e['rule'], $e['message']);
+    // [title, items, format, cut on the console]
+    $sections = [
+        ['NEW errors: fix, or accept them with make php-lint-baseline and a reason', $new, $show, false],
+        ['Accepted without a reason (config/php-lint/baseline.json)', $missing, $describe, false],
+        ["Warnings: deprecated in PHP $version or reported for review (listed, not failing)", $review, $show, true],
+        ['Baseline entries no longer found (make php-lint-baseline drops them)', $stale, $describe, false],
+    ];
+    $console = $text;
+    foreach ($sections as [$title, $items, $format, $cut]) {
+        if (!$items) {
+            continue;
+        }
+        $lines = array_map($format, $items);
+        $text[] = "\n$title (" . count($items) . ')';
+        array_push($text, ...$lines);
+        $console[] = "\n$title (" . count($items) . ')';
+        if ($cut && count($lines) > CONSOLE_WARNINGS) {
+            $console = array_merge($console, array_slice($lines, 0, CONSOLE_WARNINGS),
+                ['  ... ' . (count($lines) - CONSOLE_WARNINGS) . " more in php-lint-$version.txt"]);
+        } else {
+            array_push($console, ...$lines);
+        }
+    }
+    $summary = sprintf("\n%d new errors, %d warnings, %d accepted, %d without a reason", count($new), count($review),
+        $known, count($missing));
+    $text[] = $console[] = $summary;
+    file_put_contents(OUT . "/php-lint-$version.txt", implode("\n", $text) . "\n");
+    file_put_contents(OUT . "/php-lint-$version.json",
+        json_encode($current, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n");
+    echo implode("\n", $console) . "\n[report] php-lint-$version.txt, php-lint-$version.json in .generated/php-lint/ of "
+        . "the environment repository\n";
+
+    return $new || $missing ? 1 : 0;
+}
+
+$arguments = array_slice($argv, 1);
+$command = array_shift($arguments);
+if ($command === 'scope') {
+    seed();
+    $files = scope($arguments);
+    if (!$files) {
+        fail('Nothing to check: no PHP file of the scope exists in the shop');
+    }
+    file_put_contents(OUT . '/targets.txt', implode("\n", $files) . "\n");
+    $arguments ? touch(OUT . '/targets.partial') : @unlink(OUT . '/targets.partial');
+    echo '[scope] ' . count($files) . " PHP files\n";
+    exit(0);
+}
+if ($command === 'report' && count($arguments) <= 1 && in_array($arguments[0] ?? '--check', ['--check', '--baseline'], true)) {
+    seed();
+    exit(report(($arguments[0] ?? '') === '--baseline'));
+}
+fwrite(STDERR, "Usage: setup-php-lint scope [PATH ...] | report [--baseline]\n");
+exit(2);
