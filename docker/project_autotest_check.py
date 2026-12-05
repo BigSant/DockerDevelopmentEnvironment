@@ -2,7 +2,7 @@
 database, no network). make test-prepare runs it before it loads the ENV=test database and stops on a problem.
 
 The project owns data only: tests/playwright/shop.ts (isolatedSentinels, isolatedModules, boPath), tests/project.json
-(the shared stub sets and module seeds it takes), its database/after-import SQL, config/autotest/egress-allow.txt and
+(the shared stub sets, core seed and module seeds it takes), its database/after-import SQL, config/autotest/egress-allow.txt and
 its data set; the shared test framework (tests/test-framework, with its runner contract runner/contract.json) is
 required with playwright in SERVICES. Four checks:
 
@@ -14,7 +14,7 @@ required with playwright in SERVICES. Four checks:
 3. module review: every module the data set (database/data/dev) leaves able to run is either switched off by the
    after-import SQL or reviewed in isolatedModules (skipped, with a note, while there is no data set);
 4. after-import result: the isolation SQL ENV=test runs (setup's profile, every integrations/ file with
-   INTEGRATIONS_ENABLED ignored, the shared seeds of the modules tests/project.json names, the project's common/ and
+   INTEGRATIONS_ENABLED ignored, the shared seeds tests/project.json names (core, modules), the project's common/ and
    test/ scripts numbered below 060) runs on SQLite over tables PRE-FILLED with unsafe values built from the sentinels
    (the project's shop.ts ones and the declared seeds' seed/sentinels.json) and the data set's shop URLs; then every
    sentinel must hold as the framework's gate reads it, every switched-off module must be off in every shop (and
@@ -29,7 +29,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from database_import import DOCKER_ROOT, after_import_directory, after_import_hooks, hook_values, render_hook
-from project_manifest import shared_sentinels
+from project_manifest import framework_directory, seed_directory, shared_sentinels
 from project_prestashop import is_prestashop
 
 BAD = 'PREFILLED-NOT-SAFE'
@@ -132,9 +132,10 @@ def json_sentinel(item, where):
 
 
 def shared_sentinel_list(project):
-    """The sentinels of the declared module seeds (tests/project.json "seeds"), as (kind, data)."""
-    return [json_sentinel(item, f'test-framework modules/{module}/seed/sentinels.json')
-            for module, items in shared_sentinels(project) for item in items]
+    """The sentinels of the declared seeds (tests/project.json "seeds": core and modules), as (kind, data)."""
+    framework = framework_directory(project)
+    return [json_sentinel(item, f'test-framework {seed_directory(framework, name).relative_to(framework)}/sentinels.json')
+            for name, items in shared_sentinels(project) for item in items]
 
 
 def fixture_seed(project, path):

@@ -381,6 +381,37 @@ class ImportSequenceTest(ImportFixture):
         self.assertNotIn("010-a.sql", [p.name for p in database_import.after_import_hooks(self.project)],
                          "shared seeds are ENV=test only")
 
+    def test_env_test_runs_the_core_seed_first_with_the_same_mechanism(self):
+        self.project.settings.update(PROFILE="prestashop", DOMAIN="shop.test.local")
+        self.project.environment = "test"
+        (self.sql / "integrations").mkdir()
+        (self.sql / "integrations/gtm.sql").write_text("SELECT 'gtm off';\n")
+        (self.sql / "test").mkdir()
+        (self.sql / "test/005-urls.sql").write_text("SELECT 'urls';\n")
+        framework = self.project.directory / "tests/test-framework"
+        for directory, name in (("core/seed", "010-core.sql"), ("core/seed", "020-core.sql"), ("modules/prpay/seed", "010-pay.sql")):
+            (framework / directory).mkdir(parents=True, exist_ok=True)
+            (framework / directory / name).write_text(f"SELECT '{name}';\n")
+        manifest = self.project.directory / "tests/project.json"
+        manifest.write_text(json.dumps({"schema": 1, "seeds": ["prpay", "core"]}))
+        hooks = database_import.after_import_hooks(self.project)
+        names = [p.name for p in hooks]
+        self.assertEqual(names[names.index("gtm.sql"):], ["gtm.sql", "010-core.sql", "020-core.sql", "010-pay.sql", "005-urls.sql"],
+                         "integrations/, the core seed first (files sorted) wherever the manifest lists it, the modules, "
+                         "then the project's test/")
+        self.assertEqual([database_import.hook_origin(self.project, p) for p in hooks[-4:]],
+                         ["test-framework core", "test-framework core", "test-framework prpay", "project"])
+        manifest.write_text(json.dumps({"schema": 1, "seeds": ["prpay"]}))
+        self.assertNotIn("010-core.sql", [p.name for p in database_import.after_import_hooks(self.project)],
+                         "the core seed runs only when the manifest names it")
+        for path in (framework / "core/seed").glob("*.sql"):
+            path.unlink()
+        manifest.write_text(json.dumps({"schema": 1, "seeds": ["core"]}))
+        with self.assertRaisesRegex(ValueError, r"test-framework has no core seed \(core/seed/\*\.sql\)"):
+            database_import.after_import_hooks(self.project)
+        self.assertEqual(database_import.hook_origin(self.project, framework / "core/other.sql"), "project",
+                         "only core/seed/ is the core seed")
+
     def test_profile_hooks_render_prefix_ssl_and_domain(self):
         self.project.settings.update(PROFILE="prestashop", DOMAIN="shop.local", PS_DATABASE_PREFIX="fs_", PS_SSL="off")
         url = database_import.DOCKER_ROOT / "database-profile/prestashop/after-import/010-shop-url.sql"

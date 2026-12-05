@@ -32,7 +32,7 @@ setup/
     project_autotest_check.py         make autotest-check (offline: e2e settings, egress list, module review, after-import result)
     project_mock.py, docker/mock/     ENV=test's outside-service simulator (WireMock; MOCKS=off leaves it out); its shared
                                       stub sets are the test framework's mocks/, as tests/project.json names them
-    project_manifest.py               tests/project.json: the shared stub sets and module seeds a project takes
+    project_manifest.py               tests/project.json: the shared stub sets and seeds (core, modules) a project takes
     compatibility.json                PrestaShop line -> supported PHP / MySQL / MariaDB
   templates/                          create-project sources (minimal, shared Makefile), pipelines/ (Bitbucket, GitHub)
   tools/live-probe/                   setup-probe.php: read-only PHP 5.6+ probe uploaded to a LIVE server -> setup settings report

@@ -55,6 +55,12 @@ change (say how). An empty section still releases a patch.
   "seeds": [...]}`) naming every shared stub set and module seed they use (without it nothing shared is loaded), delete
   their copies of moved stubs and seeds, and drop from their own `test/` scripts what would undo a shared seed (it runs
   before them).
+- **The test framework's core seed runs like a module seed.** `tests/project.json` `"seeds"` may name `core`: the
+  framework's `core/seed/*.sql` (PrestaShop core settings every project's ENV=test needs, e.g.
+  `PS_SMARTY_FORCE_COMPILE` = `0`) runs with the module seeds' mechanism, first among the shared seeds (after
+  `integrations/`, before the modules' seeds and the project's `test/` scripts); the load log names it
+  (`SQL (test-framework core): …`), `make autotest-check` simulates it and adds its `seed/sentinels.json` when it has
+  one. Every other name is still a module (`modules/<module>/seed/`).
 - **ENV=test runs its own after-import scripts after `integrations/`.** `database/after-import/test/` follows the
   integrations' clean-up, so a test script can point an integration that `integrations/` switched off at the simulator.
 - **Mailpit's API for tests (`AUTOTEST_MAIL_API`).** `make autotest-prepare` and a session's `session-env.cjs` give the
