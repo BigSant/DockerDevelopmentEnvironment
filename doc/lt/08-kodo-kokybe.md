@@ -159,7 +159,7 @@ kuris **neturi savo `config/playwright/`** (arba jis tuščias) – tada setup p
 `config/playwright/` failais (kaip aukščiau) naudoja juos – visas katalogas pakeičia setup'o.
 
 Be framework'o sutarties failo `tests/test-framework/runner/contract.json` (`tf-runner/1`, setup galimybė
-`test-framework-v1`) paleidimas atmetamas dar prieš Docker: „this project has no tests/test-framework (git submodule
+`test-framework-v2`) paleidimas atmetamas dar prieš Docker: „this project has no tests/test-framework (git submodule
 update --init tests/test-framework); setup runs e2e only through the shared test framework“. Senasis
 `tests/playwright/framework` nebeleidžiamas.
 

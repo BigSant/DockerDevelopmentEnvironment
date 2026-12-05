@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Host side of the e2e run: after `make test-prepare`, prove the ENV=test stack has no way out, give
 # the framework a BO admin and an FO customer with NEW random passwords (every run) and a new random
-# tie marker in the ENV=test database ONLY, install the runner's two npm packages, and write what the
-# Playwright container needs to .generated/test/data/playwright/autotest.env (gitignored, mode 0600).
+# tie marker in the ENV=test database ONLY, install the runner's two npm packages, measure the shop's
+# facts with the framework's `tf facts` (read-only), and write what the Playwright container needs to
+# .generated/test/data/playwright/autotest.env and facts.json (gitignored, mode 0600).
 #   make autotest-prepare            (in the environment repository)
 #
 # Order matters: EVERY check runs before the first database write; the writes are one transaction.
@@ -168,7 +169,26 @@ if [ "$(cat "$OUT/node_modules/.autotest-lock.sha256" 2>/dev/null || true)" != "
     || die "npm ci of tests/playwright/package-lock.json failed"
   echo "$WANT" > "$OUT/node_modules/.autotest-lock.sha256"
 fi
-# ── 6. Writes: ENV=test database only, one transaction ───────────────────────────────────────────
+# ── 6. The shop's facts (test-framework-v2), read-only ──────────────────────────────────────────────
+# The framework's `tf facts` measures what the test copy really is (PrestaShop, PHP, the modules' versions and shops,
+# themes, contexts): the selector and page registries choose version variants from it, `tf resolve` reads it. The
+# database through the SELECT-only account autotest_gate (after-import/test/020-e2e-gate.sql; tf runs each query in a
+# read-only transaction and sends nothing but a SELECT), PHP_VERSION from php-fpm: through the verified endpoint and the
+# containers checked above, never tf's own container lookup. Output: tf's default .generated/test/facts.json (where
+# tf resolve reads it) and a 0600 copy in $OUT, which run-e2e.sh hands to the kit as TF_FACTS. A failing tf stops here.
+TF="tests/test-framework/runner/tf"
+[ -f "$TF" ] || die "tests/test-framework has no runner/tf - update the submodule to a framework that needs test-framework-v2" 2
+for v in "$ENDPOINT" "$DB_CT" "$PHP_CT"; do
+  [[ "$v" =~ ^[A-Za-z0-9_./:@-]+$ ]] || die "'$v' (the Docker endpoint or a container name) has unexpected characters"
+done
+DK="env -u DOCKER_HOST -u DOCKER_CONTEXT docker -H $ENDPOINT"
+python3 "$TF" facts --project "$ROOT" \
+    --db-command "$DK exec -i $DB_CT mysql --batch --default-character-set=utf8mb4 --user=autotest_gate $DB_NAME" \
+    --php-command "$DK exec $PHP_CT php -r 'echo PHP_VERSION;'" \
+  || die "tf facts could not measure the test copy (see above)"
+(umask 077; cp .generated/test/facts.json "$OUT/facts.json.tmp" && mv -f "$OUT/facts.json.tmp" "$OUT/facts.json") \
+  || die "could not write $OUT/facts.json"
+# ── 7. Writes: ENV=test database only, one transaction ───────────────────────────────────────────
 #  - the two accounts get their @example.test addresses and the fresh hashes, the FO customer the fresh marker as lastname;
 #  - the dev data set keeps the shop in maintenance (PS_SHOP_ENABLE empty => 503); e2e needs it open;
 #  - each test-network prefix joins PS_GEOLOCATION_WHITELIST unless present (COALESCE: NULL stays a list).
@@ -183,7 +203,7 @@ UPDATE \`${PREFIX}customer\` SET email='${FO_EMAIL}', passwd='${FO_HASH}', lastn
 UPDATE \`${PREFIX}configuration\` SET value='1' WHERE name='PS_SHOP_ENABLE';
 ${WL}COMMIT;"
 
-# ── 7. Container env file: atomic replace, mode 0600 (write_env_atomic) ─────────────────────────────
+# ── 8. Container env file: atomic replace, mode 0600 (write_env_atomic) ─────────────────────────────
 # The framework's mail-method check for STAGE/LIVE targets, only when the caller's environment sets it (no defaults
 # here): AUTOTEST_MAIL_CHECK_URL / _KEY. (The stage hosts are the project's E2E_STAGE_HOSTS, from the autotest overlay.)
 PASS_ENV=()
@@ -201,7 +221,7 @@ write_env_atomic "$OUT/autotest.env" \
 # The container state these checks proved; make autotest-e2e compares it right before every run.
 (umask 077; printf '%s\n' "$STACK" > "$OUT/stack.attest.tmp" && mv -f "$OUT/stack.attest.tmp" "$OUT/stack.attest") || die "could not write $OUT/stack.attest"
 
-# ── 8. Warm the cold Symfony/Smarty caches (the first requests after test-prepare take ~45 s each and
+# ── 9. Warm the cold Symfony/Smarty caches (the first requests after test-prepare take ~45 s each and
 # would time out the first tests). Through the published port (LOCALHOST_PORT_SSL), the name pinned to
 # loopback; a failure is reported, not hidden.
 for path in / "$ADMIN_DIR/login"; do

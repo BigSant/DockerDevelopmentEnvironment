@@ -877,7 +877,7 @@ stack check requires its container when the model has it. After `make e2e` (the 
 unmatched requests are read inside the container (`exec … curl`) into `.generated/test/results/mock-unmatched.json`;
 the run's exit stays the tests'.
 
-**The shared test framework** (`test-framework-v1`): setup's e2e runner runs `app/tests/test-framework` and nothing
+**The shared test framework** (`test-framework-v2`): setup's e2e runner runs `app/tests/test-framework` and nothing
 else (project.py sets `PROJECT_E2E_FRAMEWORK_DIRECTORY`; a session's required `E2E_FRAMEWORK_DIRECTORY`).
 `docker/playwright/test-framework.yml` mounts it read-only at `/e2e/framework` whenever setup's runner is selected;
 `url=` runs add the same mount. Without its runner contract `runner/contract.json` (`tf-runner/1`) a run is refused
@@ -890,7 +890,19 @@ side, and takes the config (the project's `e2e.projectConfig`, else `e2e.config`
 unit gates (`e2e.unitGates.external` / `.isolated`, `<name>.unit.spec.ts` filters with the gate's `--grep`) and the
 reporter (`e2e.reporter`, `TF_REPORT_LIVE=0`: the image has no python3) from it. A developer's run (`--run-id`) gets
 the unified run report from the host (`project_e2e.RunReport`: the framework's `runner/tf report init` / `add
---format playwright-inbox` / `close` around the container run, never changing its exit code). An ENV=test image build
+--format playwright-inbox` / `close` around the container run, never changing its exit code). The framework's inputs
+(`test-framework-v2`, the only capability of this setup's runner): every run of it stages the project's manifest
+(`tests/project.json` as `project_manifest` reads and validates it, the file that chose ENV=test's stub sets and
+seeds; a session's is the trusted tree's) in `.generated/e2e/manifest/` (`project_e2e.stage_manifest`, replaced
+atomically, removed when the project has none; `PROJECT_E2E_MANIFEST_DIRECTORY`), mounted read-only at `/e2e/manifest`
+by `test-framework.yml` and by `url=` runs; `run-e2e.sh` refuses a run without the mount and copies the file (regular
+files only) to `<work>/project.json`, where the kit reads it (`<SHOP_CONFIG_DIR>/../project.json`: the declared seeds'
+isolation sentinels, `effectiveVersions`). `autotest-prepare` runs the framework's `tf facts` before its database
+writes, read-only (the SELECT-only `autotest_gate` account in the database container and `PHP_VERSION` in php-fpm,
+through the verified Docker endpoint and the containers its checks found, given as `--db-command` / `--php-command`);
+the output stays in `.generated/test/facts.json` (where `tf resolve` reads it) and a 0600 copy goes to the data
+directory; a developer's run copies that to `<work>/facts.json` and sets `TF_FACTS` (a caller's value is dropped). A
+session and a stage/live run get no facts. An ENV=test image build
 stage (profile `build_only`: `php-fpm-base`, `php-fpm-core`, `mock`) is exempt from the test container-name rule
 (`validate_test_model`): it is built, never started.
 

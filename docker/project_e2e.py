@@ -15,8 +15,10 @@ PLAYWRIGHT_CPUS and at most 1024 processes, no capabilities and no-new-privilege
 
 setup's own e2e runner (a project without config/playwright/ of its own) runs the shared test framework
 (app/tests/test-framework, read-only as /e2e/framework) and nothing else: a run of it is refused before Docker when the
-framework's runner contract (runner/contract.json) is missing. A developer's run (make autotest-e2e) gets the unified
-run report (`tf report`) in data/playwright/report.
+framework's runner contract (runner/contract.json) is missing. Every run of it stages the project's manifest
+(tests/project.json) read-only at /e2e/manifest, which run-e2e.sh copies next to the tests in its work copy
+(test-framework-v2). A developer's run (make autotest-e2e) gets the unified run report (`tf report`) in
+data/playwright/report.
 """
 
 import contextlib
@@ -30,6 +32,7 @@ import shutil
 import stat
 import subprocess
 import sys
+import tempfile
 
 TESTS = 'tests/playwright'
 INSTALL_MARKER = '.setup-e2e-install'
@@ -48,6 +51,8 @@ EXTERNAL_URL = re.compile(r'https?://[A-Za-z0-9.-]+(?::[0-9]{1,5})?(?:/[A-Za-z0-
 AUTH_DIRECTORY = '/e2e/auth'
 REPORT_FILE = '/e2e/data/report.json'
 FRAMEWORK_MOUNT = '/e2e/framework'
+MANIFEST_MOUNT = '/e2e/manifest'
+MANIFEST_FILE = 'project.json'
 NO_FRAMEWORK = ('this project has no tests/test-framework (git submodule update --init tests/test-framework); setup runs '
                 'e2e only through the shared test framework')
 
@@ -72,6 +77,34 @@ def require_framework(project):
         if not (framework / TEST_FRAMEWORK_CONTRACT).is_file():
             raise ValueError(NO_FRAMEWORK)
     return framework
+
+
+def stage_manifest(project, framework):
+    """test-framework-v2: the project's manifest - tests/project.json as project_manifest reads it, the file that chose
+    ENV=test's shared stub sets and seeds - staged as .generated/e2e/manifest/project.json (replaced atomically; removed
+    when the project has none), the directory every run of setup's runner mounts read-only at /e2e/manifest. run-e2e.sh
+    copies it to <work>/project.json, where the framework's kit reads it (<SHOP_CONFIG_DIR>/../project.json: the
+    declared seeds' isolation sentinels, effectiveVersions). An invalid manifest stops the run here, as it stops the
+    stack's start. None for a project's own runner (framework None): nothing is staged or mounted."""
+    if framework is None:
+        return None
+    import project_manifest
+    project_manifest.load(project)
+    content = regular_file(Path(project.directory) / project_manifest.MANIFEST, project_manifest.MANIFEST)
+    directory = real_directory(Path(project.process_env['PROJECT_E2E_MANIFEST_DIRECTORY']), '.generated/e2e/manifest')
+    target = directory / MANIFEST_FILE
+    if content is None:
+        target.unlink(missing_ok=True)
+        return directory
+    descriptor, name = tempfile.mkstemp(prefix=f'.{MANIFEST_FILE}.', dir=directory)
+    try:
+        with os.fdopen(descriptor, 'wb') as handle:
+            handle.write(content)
+        os.chmod(name, 0o644)
+        os.replace(name, target)
+    finally:
+        Path(name).unlink(missing_ok=True)
+    return directory
 
 
 def config_directory(project):
@@ -329,7 +362,7 @@ def run(project, command=None, grep=None, grep_invert=None, files=None, json_rep
     arguments = command_arguments(project, command)  # The setting of the environment make was run in.
     # The run's memory limit renders into its model (and a session's confinement) like PLAYWRIGHT_MEMORY.
     test = test_project(project, {'PLAYWRIGHT_MEMORY': memory}) if memory else test_project(project)
-    require_framework(test)
+    stage_manifest(test, require_framework(test))
     mount_points(test)
     report = run_report(test, arguments)
     # Playwright joins the running ENV=test containers in the same Docker engine: say so when they may not fit it.
@@ -433,6 +466,7 @@ def run_external(project, url, command, extra, options, data, name, memory=None)
     output = playwright_data(project, data)
     image = playwright_image(project)
     modules = mount_points(project)
+    manifest = stage_manifest(project, framework)
     docker = ['docker', 'run', '--rm', '--network', 'bridge', '--user', f'{os.getuid()}:{os.getgid()}',
               *confinement(memory or limit(project, 'PLAYWRIGHT_MEMORY', '2g'), limit(project, 'PLAYWRIGHT_CPUS', '2')),
               '--label', 'setup.managed=1', '--label', 'setup.service=playwright-external',
@@ -445,7 +479,8 @@ def run_external(project, url, command, extra, options, data, name, memory=None)
               '--env', f'E2E_STAGE_HOSTS={project.settings.get("E2E_STAGE_HOSTS") or ""}',
               '--volume', f'{config_directory(project)}:/e2e/config:ro', '--volume', f'{tests_directory(project)}:/e2e/tests:ro',
               '--volume', f'{modules}:/e2e/tests/node_modules:ro',
-              *(['--volume', f'{framework}:{FRAMEWORK_MOUNT}:ro'] if framework else []),
+              *(['--volume', f'{framework}:{FRAMEWORK_MOUNT}:ro', '--volume', f'{manifest}:{MANIFEST_MOUNT}:ro']
+                if framework else []),
               '--volume', f'{output}:/e2e/data', *options, '--workdir', '/e2e', '--entrypoint', arguments.pop(0),
               image, *arguments, *extra]
     environment = project.child_env()

@@ -55,6 +55,22 @@ change (say how). An empty section still releases a patch.
   "seeds": [...]}`) naming every shared stub set and module seed they use (without it nothing shared is loaded), delete
   their copies of moved stubs and seeds, and drop from their own `test/` scripts what would undo a shared seed (it runs
   before them).
+- **The test framework's kit reads the project's manifest and facts (`test-framework-v2`, replacing `test-framework-v1`).**
+  Every run of setup's e2e runner (`make autotest-e2e`, a session's `make e2e`, `url=` runs) stages the project's
+  `tests/project.json` - the same file, validated the same way, that chose ENV=test's stub sets and seeds; a session's
+  comes from the trusted tree - in `.generated/e2e/manifest/` and mounts it read-only at `/e2e/manifest`; `run-e2e.sh`
+  copies it to `<work>/project.json`, next to `<work>/playwright`, where the kit reads it
+  (`<SHOP_CONFIG_DIR>/../project.json`: the declared seeds' isolation sentinels, `effectiveVersions`). No manifest: the
+  directory stays empty and the kit takes nothing shared; an invalid manifest or a link stops the run before Docker, and
+  a run without the mount stops in the container. `make autotest-prepare` runs the framework's `tf facts` before its
+  database writes, read-only (the SELECT-only `autotest_gate` account in the database container, `PHP_VERSION` in
+  php-fpm, through the verified Docker endpoint); its output stays in `.generated/test/facts.json` (`tf resolve` reads
+  it there), and a developer's run hands a copy to the kit as `TF_FACTS`, from which the selector and page registries
+  choose version variants. A failing `tf facts` stops `make autotest-prepare`. A session and a stage/live run get no
+  facts (a key or page with variants then stops with "no facts"); a `TF_FACTS` from the caller is never used. setup
+  offers `test-framework-v2` only, so a framework whose contract asks for `test-framework-v1` is refused (exit 2).
+  **Projects**: update `tests/test-framework` to a framework that needs `test-framework-v2` (it has `runner/tf facts`),
+  then run `make autotest-prepare` again.
 - **The test framework's core seed runs like a module seed.** `tests/project.json` `"seeds"` may name `core`: the
   framework's `core/seed/*.sql` (PrestaShop core settings every project's ENV=test needs, e.g.
   `PS_SMARTY_FORCE_COMPILE` = `0`) runs with the module seeds' mechanism, first among the shared seeds (after

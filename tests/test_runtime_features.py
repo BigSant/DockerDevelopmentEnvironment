@@ -232,9 +232,12 @@ define('_DB_PREFIX_', 'custom_');
                          (app/'tests/test-framework', True), 'mounted whatever is there: make e2e refuses a run without it')
         self.assertEqual(Path(found['/e2e/tests']['source']), app/'tests/playwright', 'the specs stay where they were')
         self.assertNotIn('/e2e/framework-modules', found, 'the project installs what the framework requires')
+        self.assertEqual((Path(found['/e2e/manifest']['source']), found['/e2e/manifest'].get('read_only')),
+                         (app/'.generated/e2e/manifest', True), 'test-framework-v2: the manifest make e2e stages, read-only')
         (app/'config/playwright').mkdir(parents=True)
         (app/'config/playwright/playwright.config.cjs').write_text('module.exports = {};\n')
         self.assertNotIn('/e2e/framework', mounts(), 'a project\'s own runner gets nothing of setup\'s')
+        self.assertNotIn('/e2e/manifest', mounts(), '... nor the manifest')
 
     def test_a_session_mounts_its_own_shared_test_framework_read_only(self):
         app, content = self.session_project('playwright')
@@ -244,6 +247,9 @@ define('_DB_PREFIX_', 'custom_');
         mounts={volume['target']: volume for volume in test.model()['services']['playwright']['volumes']}
         self.assertEqual((Path(mounts['/e2e/framework']['source']), mounts['/e2e/framework'].get('read_only')),
                          (content/'framework', True), 'the session\'s framework, never the tree\'s own checkout')
+        self.assertEqual((Path(mounts['/e2e/manifest']['source']), mounts['/e2e/manifest'].get('read_only')),
+                         (app/'.generated/e2e/manifest', True),
+                         'the manifest of the trusted tree (the one that chose the stub sets and seeds), read-only')
         test.validate_test_isolation('playwright')
         for name in ('local.env', 'test.env'):
             path=app/'env'/name

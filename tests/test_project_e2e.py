@@ -6,6 +6,7 @@ import io
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -36,10 +37,11 @@ class E2eTest(unittest.TestCase):
     def project(self, environment="local", command="npx playwright test --config=/e2e/config/playwright.config.cjs"):
         calls = []
         project = SimpleNamespace(
-            environment=environment, settings={"PLAYWRIGHT_COMMAND": command, "PROJECT_NAME": "alpha", "PLAYWRIGHT_VERSION": "1.61.1"},
+            directory=self.root / "app", environment=environment, settings={"PLAYWRIGHT_COMMAND": command, "PROJECT_NAME": "alpha", "PLAYWRIGHT_VERSION": "1.61.1"},
             process_env={"PROJECT_APP_DIRECTORY": str(self.root / "app"), "PROJECT_CONFIG_DIRECTORY": str(self.root / "app/config"),
                          "PROJECT_DATA_DIRECTORY": str(self.root / "data"),
-                         "PROJECT_E2E_MODULES_DIRECTORY": str(self.root / "app/.generated/e2e/node_modules")},
+                         "PROJECT_E2E_MODULES_DIRECTORY": str(self.root / "app/.generated/e2e/node_modules"),
+                         "PROJECT_E2E_MANIFEST_DIRECTORY": str(self.root / "app/.generated/e2e/manifest")},
             run=lambda args, profiles=None: calls.append((args, profiles)), child_env=lambda: {"PATH": os.environ["PATH"]},
             model=lambda: {"services": {"playwright": {"image": "playwright-1.61.1-abc"}}})
         return project, calls
@@ -127,6 +129,7 @@ class E2eTest(unittest.TestCase):
             project_e2e.run(local, url="https://stage.example.com/", run_env="AUTOTEST_MAIL_CHECK_URL=https://x.example/{project}")
         docker = commands[-1]
         self.assertIn(f"{framework}:/e2e/framework:ro", docker)
+        self.assertIn(f"{self.root / 'app/.generated/e2e/manifest'}:/e2e/manifest:ro", docker, "url= runs get the manifest too")
         self.assertIn("AUTOTEST_MAIL_CHECK_URL=https://x.example/{project}", docker)
         self.assertFalse([item for item in docker if "framework-modules" in item], "the project installs what it requires")
         plain, _ = self.project()
@@ -134,6 +137,54 @@ class E2eTest(unittest.TestCase):
         with patch("subprocess.run", lambda command, **options: commands.append(command) or SimpleNamespace(returncode=0)):
             project_e2e.run(plain, url="https://stage.example.com/")
         self.assertFalse([item for item in commands[-1] if "/e2e/framework" in item], "a project's own runner: no framework")
+        self.assertFalse([item for item in commands[-1] if "/e2e/manifest" in item], "... and no manifest")
+
+    def test_every_run_of_setups_runner_stages_the_manifest_for_the_kit(self):
+        """test-framework-v2: tests/project.json, as project_manifest reads it, staged in .generated/e2e/manifest before
+        the container starts (run-e2e.sh copies it to <work>/project.json); replaced on every run, removed when the
+        project has none; an invalid manifest or a link stops the run before Docker."""
+        local, _ = self.project()
+        test, calls = self.project("test", command="sh /e2e/config/run-e2e.sh --server-ops-session")
+        self.framework(test)
+        manifest = self.root / "app/tests/project.json"
+        staged = self.root / "app/.generated/e2e/manifest/project.json"
+        seen = []
+        test.run = lambda args, profiles=None: (calls.append(args),
+                                                seen.append(staged.read_bytes() if staged.exists() else None))
+        with patch("project_testing.test_project", lambda given: test):
+            text = b'{"schema": 1, "seeds": ["core"], "effectiveVersions": {}}\n'
+            manifest.write_bytes(text)
+            project_e2e.run(local)
+            self.assertEqual(seen[-1], text, "byte for byte, before the container starts (the kit reads keys setup does not)")
+            self.assertEqual(oct(staged.stat().st_mode & 0o777), "0o644")
+            manifest.write_bytes(b'{"schema": 1}\n')
+            project_e2e.run(local)
+            self.assertEqual(seen[-1], b'{"schema": 1}\n', "replaced on every run")
+            manifest.unlink()
+            project_e2e.run(local)
+            self.assertEqual(seen[-1], None, "no manifest: nothing staged (the kit then takes nothing shared)")
+            self.assertTrue(staged.parent.is_dir(), "the mount source exists even then")
+            self.assertEqual([name for name in os.listdir(staged.parent)], [], "no temporary file left behind")
+            count = len(calls)
+            for content, message in (('{"schema": 2}', '"schema" must be 1'), ('{oops', "is not valid JSON"),
+                                     ('{"schema": 1, "seeds": ["../x"]}', "is not a module name")):
+                manifest.write_text(content)
+                with self.subTest(content=content), self.assertRaisesRegex(ValueError, message):
+                    project_e2e.run(local)
+            manifest.unlink()
+            (self.root / "elsewhere.json").write_text('{"schema": 1}')
+            manifest.symlink_to(self.root / "elsewhere.json")
+            with self.assertRaisesRegex(ValueError, "must not be a link"):
+                project_e2e.run(local)
+            self.assertEqual(len(calls), count, "refused before Docker")
+        plain, plain_calls = self.project("test")
+        manifest.unlink()
+        manifest.write_text('{"schema": 1}')
+        shutil.rmtree(staged.parent)
+        with patch("project_testing.test_project", lambda given: plain):
+            project_e2e.run(local)
+        self.assertEqual(len(plain_calls), 1)
+        self.assertFalse(staged.parent.exists(), "a project's own runner: nothing staged")
 
     def test_a_developer_run_gets_the_unified_report_on_the_host(self):
         local, _ = self.project()

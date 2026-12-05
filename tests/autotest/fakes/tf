@@ -1,0 +1,18 @@
+#!/usr/bin/env python3
+"""Fake test-framework `runner/tf` for make autotest-prepare (copied to tests/test-framework/runner/tf): records its
+arguments one per line in $FAKE_LOG.tf (a "--" line after each call); `facts` writes <--project>/.generated/test/facts.json
+like the real tf facts, or fails with exit 2 and FAKE_TF_FAIL as the reason."""
+import os
+import pathlib
+import sys
+
+args = sys.argv[1:]
+with open(os.environ['FAKE_LOG'] + '.tf', 'a') as log:
+    log.write('\n'.join(args) + '\n--\n')
+if os.environ.get('FAKE_TF_FAIL'):
+    print(f"tf facts: {os.environ['FAKE_TF_FAIL']}", file=sys.stderr)
+    sys.exit(2)
+if args[:1] == ['facts']:
+    out = pathlib.Path(args[args.index('--project') + 1]) / '.generated/test/facts.json'
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text('{"prestashop": {"version": "9.0.2"}, "modules": {}}\n')

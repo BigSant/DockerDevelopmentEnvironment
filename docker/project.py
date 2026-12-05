@@ -154,6 +154,9 @@ class Project:
         # E2E_FRAMEWORK_DIRECTORY), read-only at /e2e/framework; project_e2e refuses a run without its runner contract.
         self.process_env['PROJECT_E2E_FRAMEWORK_DIRECTORY'] = str(
             self.session['framework'] if self.session else self.root / 'app/tests/test-framework')
+        # ... and the project's manifest for it (tests/project.json, the one project_manifest reads), staged by every
+        # run of that runner (project_e2e.stage_manifest), read-only at /e2e/manifest.
+        self.process_env['PROJECT_E2E_MANIFEST_DIRECTORY'] = str(self.directory / '.generated/e2e/manifest')
         # The e2e configuration: the project's (or a session's) config/playwright/ when it holds any file, else setup's
         # own runner (docker/runtime/e2e: run-e2e.sh for make autotest-prepare / autotest-e2e and Server OPS sessions,
         # with the autotest overlay in ENV=test). A project's own directory replaces setup's as a whole.
