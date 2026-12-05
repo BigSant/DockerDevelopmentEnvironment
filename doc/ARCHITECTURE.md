@@ -836,7 +836,9 @@ side, and takes the config (the project's `e2e.projectConfig`, else `e2e.config`
 unit gates (`e2e.unitGates.external` / `.isolated`, `<name>.unit.spec.ts` filters with the gate's `--grep`) and the
 reporter (`e2e.reporter`, `TF_REPORT_LIVE=0`: the image has no python3) from it. A developer's run (`--run-id`) gets
 the unified run report from the host (`project_e2e.RunReport`: the framework's `runner/tf report init` / `add
---format playwright-inbox` / `close` around the container run, never changing its exit code).
+--format playwright-inbox` / `close` around the container run, never changing its exit code). An ENV=test image build
+stage (profile `build_only`: `php-fpm-base`, `php-fpm-core`, `mock`) is exempt from the test container-name rule
+(`validate_test_model`): it is built, never started.
 
 ## 9. Rules — do not break these
 

@@ -38,6 +38,11 @@ change (say how). An empty section still releases a patch.
   Playwright config on top of the kit's) and point the specs' imports at the framework through a `tsconfig.json` path
   `"@tf/*": ["../test-framework/*"]` in `tests/playwright/`; a project still on `tests/playwright/<shop>/<shop>.ts`
   moves it to `tests/playwright/shop.ts`.
+- **`make build ENV=test` builds again.** The ENV=test isolation check refused the PHP base image's build stage
+  ("Test service php-fpm-base: container_name must use the test project prefix"): `php-fpm-base` (profile
+  `build_only`, built, never started) keeps its name shared across projects. An image build stage is now exempt from the
+  container-name rule; every service that runs keeps it.
+
 - **A media set without a data set (`media-set-v2`).** `make media-set ENV=stage set=stage` works for a project with
   no `database/data/<set>/` (or `DATABASE_AS_CODE=off`), e.g. one whose test database is always the newest server
   backup: the set then holds the paths alone, `MEDIA_SET_PATHS` (e.g. `"img/p/ img/c/ img/m/ img/su/ img/st/ img/cms/

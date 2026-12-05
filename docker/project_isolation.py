@@ -12,7 +12,9 @@ def validate_test_model(project, model):
     prefixes = (project.name + '-', project.name + '_')
     for name, service in model.get('services', {}).items():
         container = service.get('container_name', '')
-        if container and not container.startswith(prefixes):
+        # An image build stage (profile build_only: php-fpm-base, php-fpm-core, mock) is built, never started, and the
+        # PHP base's name is shared across projects on purpose: no container of it can reach shared state.
+        if container and not container.startswith(prefixes) and service.get('profiles') != ['build_only']:
             raise ValueError(f'Test service {name}: container_name must use the test project prefix')
         if service.get('network_mode') not in (None, 'none'):
             raise ValueError(f'Test service {name}: use an isolated Compose network')

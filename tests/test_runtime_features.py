@@ -246,6 +246,41 @@ define('_DB_PREFIX_', 'custom_');
         with self.assertRaisesRegex(ValueError, 'E2E_FRAMEWORK_DIRECTORY must be an existing absolute directory'):
             Project(app,'test')
 
+    def test_env_test_builds_its_image_build_stages(self):
+        """make build ENV=test builds php-fpm-base and php-fpm-core in the build_only profile: their shared names are not
+        containers of another project (they are never started), so the ENV=test check lets the build through."""
+        scaffold(self.root/'shop')
+        app=self.root/'shop/app'
+        (app/'env/local.env').write_text('DOMAIN=shop.localhost\nDATABASE_NAME=shop\nDATABASE_USER=local\nDATABASE_ROOT_PASSWORD=r\nDATABASE_PASSWORD=p\nLOCALHOST_PORT=32001\nLOCALHOST_PORT_SSL=32002\n')
+        (app/'public').mkdir();(app/'public/index.php').write_text('<?php echo "x";')
+        (app/'env/test.env').write_text('TEST_TLS=self-signed\nTEST_HOST_ROUTE=off\n')
+        with patch('project_bootstrap.prepare_host'),contextlib.redirect_stdout(io.StringIO()):
+            initialize_test(Project(app))
+        test=Project(app,'test')
+        base=test.model()['services']['php-fpm-base']
+        self.assertEqual(base['profiles'], ['build_only'])
+        self.assertFalse(base['container_name'].startswith(test.name), 'the shared PHP base keeps its own name')
+        test.validate_test_isolation('build_only')
+        built=[]
+        real=subprocess.run
+
+        def docker(command, **options):
+            if 'build' not in command:
+                return real(command, **options)  # the model the ENV=test check reads
+            built.append(command[command.index('build'):])
+            return SimpleNamespace(returncode=0)
+        with patch('subprocess.run', docker):
+            from project_images import build_images
+            build_images(test)
+        self.assertEqual(built[:2], [['build', 'php-fpm-base'], ['build', 'php-fpm-core']])
+        from project_isolation import validate_test_model
+        for profiles in (None, ['playwright']):
+            with self.assertRaisesRegex(ValueError, 'container_name must use the test project prefix'):
+                validate_test_model(test, {'services': {'shared': {'container_name': 'other-database', 'profiles': profiles}}})
+        with self.assertRaisesRegex(ValueError, 'container_name must use the test project prefix'):
+            validate_test_model(test, {'services': {'shared': {'container_name': 'other-database', 'profiles': ['build_only', 'x']}}})
+        validate_test_model(test, {'services': {'stage': {'container_name': 'php-fpm-base-test-8.1', 'profiles': ['build_only']}}})
+
     def test_a_runs_memory_renders_into_the_sessions_model_and_its_confinement(self):
         app, _ = self.session_project()
         plain = Project(app, 'test').model()['services']['playwright']
