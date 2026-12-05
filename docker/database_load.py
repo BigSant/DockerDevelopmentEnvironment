@@ -12,7 +12,7 @@ import tempfile
 from typing import Callable, Optional
 
 from database_client import DatabaseError, extra_schemas
-from database_import import (CHUNK, after_import_hooks, check_dump_tables, load_dump, main_schema, progress_meter,
+from database_import import (CHUNK, after_import_hooks, check_dump_tables, hook_origin, load_dump, main_schema, progress_meter,
                              render_hook, scan_dump, skip_rule, unpack)
 from project_environments import is_server
 from project_prestashop import is_prestashop
@@ -165,7 +165,7 @@ def run_load(project, plan, backup=False):
             print(f"Data set {plan.name}: schema snapshot and {len(plan.data)} files", flush=True)
             load_files(project, [plan.schema, *plan.data], plan.size, progress_meter())
         for path, text in sql:
-            print(f"SQL: {path}", flush=True)
+            print(f"SQL ({hook_origin(project, path)}): {path}", flush=True)
             with project.database.load() as sink:
                 sink.write(text)
         if skipped:

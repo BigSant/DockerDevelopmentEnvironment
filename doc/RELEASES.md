@@ -39,10 +39,22 @@ change (say how). An empty section still releases a patch.
   Playwright config on top of the kit's) and point the specs' imports at the framework through a `tsconfig.json` path
   `"@tf/*": ["../test-framework/*"]` in `tests/playwright/`; a project still on `tests/playwright/<shop>/<shop>.ts`
   moves it to `tests/playwright/shop.ts`.
-- **Stub sets for the shop services in ENV=test.** setup's `docker/mocks/` adds `acc`, `coingate`, `cookiebot`, `dpd`,
-  `esto`, `google-maps`, `inbank`, `lpexpress`, `lutex`, `omnisend`, `omniva`, `paysera`, `recaptcha`, `rivile`,
-  `social-login`, `unisend`, `venipak` and `vies` beside `everypay` (more `everypay` and `rivile` flows too): success by
-  default, every handled failure as a scenario state, test credentials only.
+- **The shared stub sets and module seeds come from the test framework, as `tests/project.json` names them.** setup
+  keeps the mechanism only; `docker/mocks/` is gone. ENV=test's simulator loads two layers per service: the
+  test-framework sets the project names in `tests/project.json` `"mocks"` (`app/tests/test-framework/mocks/<set>/`, a
+  session's `E2E_FRAMEWORK_DIRECTORY`), then every set of the project's `MOCKS_DIRECTORY` (priority band, host union and
+  `__files` rules as before, at most 50 sets); a name the framework does not have, a bad name or a manifest whose
+  `"schema"` is not `1` stops the start. `make mock-status ENV=test` names the layers and the origin of each set
+  (`shared`, `project`, `shared+project`). In ENV=test the after-import SQL runs the shared seeds of the modules in
+  `tests/project.json` `"seeds"` (`modules/<module>/seed/*.sql`, in that order) after `integrations/` and before the
+  project's `test/` scripts; the load log names each file's origin (`SQL (setup|test-framework <module>|project): …`).
+  `make autotest-check` validates the manifest, adds each declared seed's `seed/sentinels.json` to the project's
+  sentinels, simulates only the isolation SQL (setup's profile, `integrations/`, the shared seeds, the project's
+  scripts numbered below `060`) and refuses a fixture seed (`060` and above) that writes a sentinel, `shop_url`,
+  `module_shop` or a module's `active` state. **Projects**: add `tests/project.json` (`{"schema": 1, "mocks": [...],
+  "seeds": [...]}`) naming every shared stub set and module seed they use (without it nothing shared is loaded), delete
+  their copies of moved stubs and seeds, and drop from their own `test/` scripts what would undo a shared seed (it runs
+  before them).
 - **ENV=test runs its own after-import scripts after `integrations/`.** `database/after-import/test/` follows the
   integrations' clean-up, so a test script can point an integration that `integrations/` switched off at the simulator.
 - **Mailpit's API for tests (`AUTOTEST_MAIL_API`).** `make autotest-prepare` and a session's `session-env.cjs` give the

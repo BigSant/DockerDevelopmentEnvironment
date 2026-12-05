@@ -30,8 +30,9 @@ setup/
                                       e2e/: the e2e runner mounted as /e2e/config; it runs the shared test framework)
     autotest/                         host side of the e2e runner: make autotest-prepare / autotest-e2e / autotest-egress-probe
     project_autotest_check.py         make autotest-check (offline: e2e settings, egress list, module review, after-import result)
-    project_mock.py, docker/mock/     ENV=test's outside-service simulator (WireMock; MOCKS=off leaves it out)
-    mocks/<service>/                  the simulator's shared stub sets (hosts.txt, mappings/, __files/), e.g. everypay
+    project_mock.py, docker/mock/     ENV=test's outside-service simulator (WireMock; MOCKS=off leaves it out); its shared
+                                      stub sets are the test framework's mocks/, as tests/project.json names them
+    project_manifest.py               tests/project.json: the shared stub sets and module seeds a project takes
     compatibility.json                PrestaShop line -> supported PHP / MySQL / MariaDB
   templates/                          create-project sources (minimal, shared Makefile), pipelines/ (Bitbucket, GitHub)
   tools/live-probe/                   setup-probe.php: read-only PHP 5.6+ probe uploaded to a LIVE server -> setup settings report
@@ -835,14 +836,16 @@ renders the `mock` service only in the `build_only` profile (`docker/mock/build-
 start ENV=local/test while an image setup builds is missing on this machine (`project_images.require_images`).
 
 Always in ENV=test (`MOCKS=off` leaves it out: no container, CA or `AUTOTEST_MOCK_*`); it serves the whole ENV=test
-(PHP, cron, after-load, tests) with every stub set of setup's `docker/mocks/<service>/` (shared, e.g. everypay) and
-of the project's `MOCKS_DIRECTORY` (default `tests/mocks`, env repo root, so a session takes it from the trusted
-commit). The same name in both: merged, the project winning — its hosts added, every setup stub `priority + 1000`
-(own priority 1..999, default 5) so a project stub always beats a setup stub for the same request, its `__files`
+(PHP, cron, after-load, tests) with two layers of stub sets: the shared test framework's `mocks/<service>/` that
+the project names in `tests/project.json` `"mocks"` (`project_manifest`; `app/tests/test-framework`, a session's
+`E2E_FRAMEWORK_DIRECTORY`; an unknown name is an error, nothing unnamed is loaded), then every set of the project's
+`MOCKS_DIRECTORY` (default `tests/mocks`, env repo root, so a session takes it from the trusted commit). setup ships no
+stub set. The same name in both: merged, the project winning — its hosts added, every shared stub `priority + 1000`
+(own priority 1..999, default 5) so a project stub always beats a shared stub for the same request, its `__files`
 replacing same-named ones. Checked before any Compose call: set names `[a-z0-9-]`, no links, `hosts.txt` in every set
 directory, hostnames only (no IP, no local suffix), no host claimed by two services, at least one host and one stub
 per service, JSON mappings without `proxyBaseUrl`/webhooks, unique ids, no links, bounded sizes, no
-`__files` shared by two services. They are merged into `.generated/test/mock/` (`mappings/<service>/<setup|project>/…`,
+`__files` shared by two services. They are merged into `.generated/test/mock/` (`mappings/<service>/<shared|project>/…`,
 rewritten in place: a running container keeps its bind mount). A throwaway CA signs one
 leaf for `mock` and every host and its key is deleted at once; `.generated/test/mock-ca/` (certificate, PHP bundle =
 CA + this machine's system bundle, `php/zz-mock-ca.ini`) is mounted read-only into php-fpm, cron and Playwright,

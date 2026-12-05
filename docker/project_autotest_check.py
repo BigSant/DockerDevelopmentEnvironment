@@ -1,10 +1,10 @@
 """make autotest-check: offline proof that what a project owns for setup's e2e runner is consistent (no Docker, no
 database, no network). make test-prepare runs it before it loads the ENV=test database and stops on a problem.
 
-The project owns data only: tests/playwright/shop.ts (isolatedSentinels, isolatedModules, boPath), its
-database/after-import SQL, config/autotest/egress-allow.txt and its data set; the shared test framework
-(tests/test-framework, with its runner contract runner/contract.json) is required with playwright in SERVICES. Four
-checks:
+The project owns data only: tests/playwright/shop.ts (isolatedSentinels, isolatedModules, boPath), tests/project.json
+(the shared stub sets and module seeds it takes), its database/after-import SQL, config/autotest/egress-allow.txt and
+its data set; the shared test framework (tests/test-framework, with its runner contract runner/contract.json) is
+required with playwright in SERVICES. Four checks:
 
 1. settings: setup's runner is selected with the project's shop key (E2E_SHOP vs the overlay's export, no old runner
    copies, no PLAYWRIGHT_COMMAND, boPath = PS_ADMIN_DIR, no shop-named overlay folder next to shop.ts, specs import the
@@ -13,19 +13,23 @@ checks:
 2. egress allowlist: config/autotest/egress-allow.txt parses with the framework's rules (egressConfig);
 3. module review: every module the data set (database/data/dev) leaves able to run is either switched off by the
    after-import SQL or reviewed in isolatedModules (skipped, with a note, while there is no data set);
-4. after-import result: the after-import SQL ENV=test runs (setup's profile, the project's common/ and test/, every
-   integrations/ file, INTEGRATIONS_ENABLED ignored) runs on SQLite over tables PRE-FILLED with unsafe values built from
-   the sentinels themselves and the data set's shop URLs; then every sentinel must hold as the framework's gate reads
-   it, every switched-off module must be off in every shop (and nothing else), and every shop must answer on a test
-   domain. A project file SQLite cannot run fails the check (fail closed); setup's own MySQL-only ENV=test files are
-   skipped only while they touch no sentinel.
+4. after-import result: the isolation SQL ENV=test runs (setup's profile, every integrations/ file with
+   INTEGRATIONS_ENABLED ignored, the shared seeds of the modules tests/project.json names, the project's common/ and
+   test/ scripts numbered below 060) runs on SQLite over tables PRE-FILLED with unsafe values built from the sentinels
+   (the project's shop.ts ones and the declared seeds' seed/sentinels.json) and the data set's shop URLs; then every
+   sentinel must hold as the framework's gate reads it, every switched-off module must be off in every shop (and
+   nothing else), and every shop must answer on a test domain. A file SQLite cannot run fails the check (fail closed);
+   setup's own MySQL-only ENV=test files are skipped only while they touch no sentinel. The project's fixture seeds
+   (numbered 060 and above: test data, validated by the MySQL load itself) are not simulated; they must not write a
+   sentinel, shop_url or a module's active state.
 """
 import re
 import sqlite3
 from pathlib import Path
 from types import SimpleNamespace
 
-from database_import import DOCKER_ROOT, after_import_hooks, hook_values, render_hook
+from database_import import DOCKER_ROOT, after_import_directory, after_import_hooks, hook_values, render_hook
+from project_manifest import shared_sentinels
 from project_prestashop import is_prestashop
 
 BAD = 'PREFILLED-NOT-SAFE'
@@ -37,6 +41,11 @@ EGRESS_ENTRY = re.compile(rf'^(\*\.)?({LABEL}(?:\.{LABEL})+):([0-9]{{1,5}})$')
 INTERNAL = ('.local', '.internal', '.localhost')
 RUN_VALUES = ('AUTOTEST_WORKERS', 'AUTOTEST_EGRESS_PROXY', 'AUTOTEST_EGRESS_ALLOW')
 SWITCH_OFF = re.compile(r"^UPDATE `\$\{DB_PREFIX\}module` SET `active` = 0 WHERE `name` = '([a-z0-9_]+)';$", re.M)
+# The project's after-import scripts from this number on are fixture seeds (test data), the rest isolation SQL.
+FIXTURE_FROM = 60
+NUMBERED = re.compile(r'^([0-9]{3})-')
+WRITE = re.compile(r'^\s*(?:UPDATE(?:\s+IGNORE)?|INSERT(?:\s+IGNORE)?\s+INTO|REPLACE\s+INTO|DELETE\s+FROM|TRUNCATE(?:\s+TABLE)?)\s+'
+                   r'`?([A-Za-z0-9_]+)`?', re.I)
 
 
 class Report:
@@ -106,6 +115,55 @@ def sentinels(text):
 
 def sentinel_names(sents):
     return {sent['name'] if kind == 'config' else sent['table'] for kind, sent in sents}
+
+
+def json_sentinel(item, where):
+    """One sentinel of a seed/sentinels.json (the kit's IsolatedSentinel shape) as (kind, data)."""
+    strings = lambda value: isinstance(value, list) and all(isinstance(entry, str) for entry in value)
+    if isinstance(item.get('config'), str) and strings(item.get('expect')):
+        return 'config', {'name': item['config'], 'expect': item['expect'], 'missingIsSafe': item.get('missingIsSafe') is True}
+    if isinstance(item.get('emptyTable'), str):
+        return 'emptyTable', {'table': item['emptyTable']}
+    if isinstance(item.get('emptyValues'), str) and strings(item.get('keys')) and \
+            all(isinstance(item.get(key), str) for key in ('keyColumn', 'valueColumn')):
+        return 'emptyValues', {'table': item['emptyValues'], 'key': item['keyColumn'], 'value': item['valueColumn'],
+                               'keys': item['keys']}
+    raise ValueError(f'{where}: {str(item)[:80]} is not a sentinel (config + expect, emptyTable, or emptyValues)')
+
+
+def shared_sentinel_list(project):
+    """The sentinels of the declared module seeds (tests/project.json "seeds"), as (kind, data)."""
+    return [json_sentinel(item, f'test-framework modules/{module}/seed/sentinels.json')
+            for module, items in shared_sentinels(project) for item in items]
+
+
+def fixture_seed(project, path):
+    """True for the project's after-import scripts numbered FIXTURE_FROM and above (test data, not isolation)."""
+    directory = after_import_directory(project)
+    number = NUMBERED.match(path.name)
+    return path.resolve().is_relative_to(directory) and path.parent.name != 'integrations' and bool(number) \
+        and int(number.group(1)) >= FIXTURE_FROM
+
+
+def fixture_writes(sql, sents, prefix):
+    """What a fixture seed's statements write that only isolation SQL may: a sentinel, shop_url, a module's active."""
+    configs = {sent['name'] for kind, sent in sents if kind == 'config'}
+    tables = {f"{prefix}{sent['table']}" for kind, sent in sents if kind != 'config'}
+    found = []
+    for statement in statements(sql):
+        m = WRITE.match(re.sub(r'^(\s*--[^\n]*\n)+', '', statement))
+        if not m:
+            continue
+        table = m.group(1)
+        if table == f'{prefix}shop_url':
+            found.append('shop_url')
+        elif table == f'{prefix}module_shop' or table == f'{prefix}module' and re.search(r'\bactive\b', statement):
+            found.append(f'{table[len(prefix):]} (a module\'s active state)')
+        elif table in tables:
+            found.append(f'sentinel table {table[len(prefix):]}')
+        elif table == f'{prefix}configuration':
+            found += [f'sentinel {name}' for name in sorted(configs) if re.search(r'\b%s\b' % re.escape(name), statement)]
+    return sorted(set(found))
 
 
 def reviewed_modules(text):
@@ -364,6 +422,12 @@ def check_after_import(project, hooks, sents, prefix, report):
     if not sents:
         report.fail('after-import', 'the overlay declares no isolatedSentinels')
         return
+    fixtures = [path for path in hooks if fixture_seed(project, path)]
+    for path in fixtures:
+        for what in fixture_writes(render_hook(project, path).decode('utf-8'), sents, prefix):
+            report.fail('after-import', f'{path.name}: a fixture seed (from {FIXTURE_FROM:03d}) writes {what} - only '
+                                        f'isolation SQL (below {FIXTURE_FROM:03d}, integrations/, shared seeds) may')
+    hooks = [path for path in hooks if path not in fixtures]
     modules = switched_off(hooks)
     names = sentinel_names(sents)
     values = hook_values(project)
@@ -403,7 +467,8 @@ def check_after_import(project, hooks, sents, prefix, report):
         report.note('after-import', f'setup\'s MySQL-only ENV=test SQL not evaluated here: {", ".join(skipped)}')
     if unmodelled:
         report.note('after-import', f'statements on tables no sentinel names were not evaluated: {", ".join(sorted(unmodelled))}')
-    report.note('after-import', f'{len(hooks)} file(s), {len(sents)} sentinel(s), {len(modules)} module(s) switched off')
+    report.note('after-import', f'{len(hooks)} isolation file(s) simulated, {len(fixtures)} fixture seed(s) checked, '
+                                f'{len(sents)} sentinel(s), {len(modules)} module(s) switched off')
 
 
 def test_view(project):
@@ -415,7 +480,8 @@ def test_view(project):
         source = test_project(project)
     settings = dict(source.settings)
     settings['INTEGRATIONS_ENABLED'] = ''
-    return SimpleNamespace(environment='test', settings=settings, directory=source.directory, root=source.root)
+    return SimpleNamespace(environment='test', settings=settings, directory=source.directory, root=source.root,
+                           session=getattr(source, 'session', None))
 
 
 def run_checks(project):
@@ -436,11 +502,23 @@ def run_checks(project):
         report.note('settings', 'no tests/playwright/shop.ts: no setup e2e runner data to check')
         return report
     view = test_view(project)
-    hooks = after_import_hooks(view)
+    try:
+        hooks = after_import_hooks(view)
+    except ValueError as error:
+        report.fail('manifest', str(error))
+        return report
     prefix = (view.settings.get('PS_DATABASE_PREFIX') or 'ps_') if is_prestashop(view) else ''
     check_settings(project, overlay, report)
     check_egress(project, report)
     sents = sentinels(overlay.read_text(encoding='utf-8'))
+    try:
+        shared = shared_sentinel_list(view)
+    except ValueError as error:
+        report.fail('manifest', str(error))
+        return report
+    if shared:
+        report.note('after-import', f'{len(shared)} sentinel(s) from the shared seeds of tests/project.json')
+    sents += shared
     check_module_review(project, overlay, hooks, prefix, report)
     check_after_import(view, hooks, sents, prefix, report)
     return report

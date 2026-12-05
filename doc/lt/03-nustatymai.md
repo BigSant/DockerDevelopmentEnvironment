@@ -202,8 +202,8 @@ Keliai `SCHEMA_DIRECTORY`, `POST_IMPORT_SQL_DIRECTORY`, `FIXTURES_DIRECTORY` ska
 | `E2E_STAGE_HOSTS` | Tuščias | Hostai, be `stage.*`, kurie yra STAGE taikinys, shell šablonai per tarpą, pvz. `*.hosting.example`; kiti hostai – LIVE. `make e2e url=` pagal juos renkasi `@stage` testus; Playwright konteineris jį gauna kiekviename režime (ir `ENV=test`), nes jį skaito ir bendras testų framework'as. |
 | `TEST_ANONYMIZE` | `off` | `make test-prepare backup=` (ir Server OPS `--db=backup:`): `off` – serverio kopija be pakeitimų, `contacts` – el. paštai, telefonai, slaptažodžiai ir registro `empty` lentelės, `full` – registro `faker` taisyklės. Testų paskyros visada gauna `@example.test`. [Testai](08-kodo-kokybe.md). |
 | `TEST_DB_DEFAULT` | Tuščias | Server OPS testų sesijos DB, kai kvietėjas jos nenurodo: `backup:stage`, `backup:prod` (naujausia tos aplinkos kopija) arba `dataset:<vardas>`. Setup jo nenaudoja. |
-| `MOCKS` | `on` | `ENV=test` išorės paslaugų imitatorius (`mock`, visi setup'o `docker/mocks/` ir projekto rinkiniai); `off` – be jo (nėra konteinerio, CA, `AUTOTEST_MOCK_*`). [Imitatorius](08-kodo-kokybe.md#išorės-paslaugų-imitatorius). |
-| `MOCKS_DIRECTORY` | `tests/mocks` | Projekto imitatoriaus rinkiniai (`<paslauga>/hosts.txt`, `mappings/`, `__files/`), sujungiami su setup'o `docker/mocks/` (tas pats vardas – projekto laimi); kelias nuo aplinkos repo šaknies. |
+| `MOCKS` | `on` | `ENV=test` išorės paslaugų imitatorius (`mock`, framework'o rinkiniai iš `tests/project.json` ir projekto rinkiniai); `off` – be jo (nėra konteinerio, CA, `AUTOTEST_MOCK_*`). [Imitatorius](08-kodo-kokybe.md#išorės-paslaugų-imitatorius). |
+| `MOCKS_DIRECTORY` | `tests/mocks` | Projekto imitatoriaus rinkiniai (`<paslauga>/hosts.txt`, `mappings/`, `__files/`), sujungiami su framework'o rinkiniais, kuriuos išvardija `tests/project.json` (tas pats vardas – projekto laimi); kelias nuo aplinkos repo šaknies. |
 | `DOCTRINE_PHP_VERSION` | `8.3` | Doctrine migracijų įrankio PHP versija. |
 
 ## Serveriai, release ir deploy

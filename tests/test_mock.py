@@ -1,6 +1,6 @@
-"""ENV=test's outside-service simulator (project_mock): always on (MOCKS=off leaves it out) with every stub set of setup's
-docker/mocks and the project's tests/mocks, the rendered mock service, the throwaway CA PHP trusts in ENV=test only, and
-the unmatched-request report."""
+"""ENV=test's outside-service simulator (project_mock): always on (MOCKS=off leaves it out) with the shared test
+framework's stub sets the project names in tests/project.json and every set of the project's tests/mocks, the rendered
+mock service, the throwaway CA PHP trusts in ENV=test only, and the unmatched-request report."""
 import contextlib
 import io
 import json
@@ -35,12 +35,15 @@ class MockTestCase(unittest.TestCase):
                                                'DATABASE_ROOT_PASSWORD=r\nLOCALHOST_PORT=32011\nLOCALHOST_PORT_SSL=32012\n'
                                                'APP_SOURCE_DIRECTORY=\nDATA_DIRECTORY=\n')
         self.mocks = self.app / 'tests/mocks'
-        # setup's shared stub sets: an empty stand-in, so a test sees only the sets it writes.
-        self.setup_mocks = Path(temp.name) / 'setup-mocks'
-        self.setup_mocks.mkdir()
-        patcher = patch.patch.object(project_mock, 'SETUP_MOCKS', self.setup_mocks)
-        patcher.start()
-        self.addCleanup(patcher.stop)
+        # The shared test framework's stub sets (tests/test-framework/mocks): a set written there is loaded only when
+        # tests/project.json names it (service() declares it).
+        self.shared = self.app / 'tests/test-framework/mocks'
+        self.declared = []
+
+    def declare(self, *names, seeds=()):
+        self.declared += [name for name in names if name not in self.declared]
+        (self.app / 'tests').mkdir(exist_ok=True)
+        (self.app / 'tests/project.json').write_text(json.dumps({'schema': 1, 'mocks': self.declared, 'seeds': list(seeds)}))
 
     def settings(self, text):
         with (self.app / 'env/common.env').open('a') as env:
@@ -57,6 +60,8 @@ class MockTestCase(unittest.TestCase):
             path = directory / '__files' / relative
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(data)
+        if directory.parent == self.shared:
+            self.declare(name)
         return directory
 
 
@@ -155,11 +160,12 @@ class ListingAndDefinitionsTest(MockTestCase):
 
 
 class LayeredDefinitionsTest(MockTestCase):
-    """setup's shared stub sets (docker/mocks) first, the project's (tests/mocks) last: the project's win."""
+    """The shared sets tests/project.json names (test-framework mocks) first, the project's (tests/mocks) last: the
+    project's win."""
 
     def setUp(self):
         super().setUp()
-        self.project_mocks, self.mocks = self.mocks, self.setup_mocks  # service() writes setup's sets unless base=
+        self.project_mocks, self.mocks = self.mocks, self.shared  # service() writes (and declares) shared sets unless base=
 
     def load(self):
         with patch.patch('project_mock.compose_files', return_value=[]):
@@ -174,7 +180,7 @@ class LayeredDefinitionsTest(MockTestCase):
                     found[(relative.parts[1], mapping['request']['url'])] = mapping['priority']
         return found
 
-    def test_setup_then_project(self):
+    def test_shared_then_project(self):
         self.service('everypay', mappings={'pay.json': {**PING, 'request': {'url': '/pay'}},
                                            'fail.json': {**PING, 'request': {'url': '/fail'}, 'priority': 1}},
                      files={'everypay/form.html': b'shared', 'everypay/logo.svg': b'svg'})
@@ -182,23 +188,24 @@ class LayeredDefinitionsTest(MockTestCase):
                      mappings={'pay.json': {**PING, 'request': {'url': '/pay'}, 'response': {'status': 402}}},
                      files={'everypay/form.html': b'project'})
         definition = self.load()
-        self.assertEqual(definition['directories'], ['setup docker/mocks', 'tests/mocks'])
+        self.assertEqual(definition['directories'], ['test-framework mocks', 'tests/mocks'])
+        self.assertEqual(definition['origins'], {'everypay': ['shared', 'project']})
         self.assertEqual(definition['hosts'], ['igw-demo.every-pay.com', 'pay.every-pay.eu'], 'the project adds its hosts')
-        self.assertEqual(self.stubs(definition, 'everypay'), {('setup', '/pay'): 1005, ('setup', '/fail'): 1001, ('project', '/pay'): 5},
-                         'every setup stub loses to every project stub; the order inside a set stays')
+        self.assertEqual(self.stubs(definition, 'everypay'), {('shared', '/pay'): 1005, ('shared', '/fail'): 1001, ('project', '/pay'): 5},
+                         'every shared stub loses to every project stub; the order inside a set stays')
         self.assertEqual(dict(definition['files']), {Path('everypay/form.html'): b'project', Path('everypay/logo.svg'): b'svg'})
 
     def test_a_service_of_one_directory_keeps_its_priorities(self):
         self.service('everypay', mappings={'fail.json': {**PING, 'priority': 1}})
         self.service('courier', hosts=('esiunta.courier.example',), base=self.project_mocks)
         definition = self.load()
-        self.assertEqual(self.stubs(definition, 'everypay'), {('setup', '/ping'): 1})
+        self.assertEqual(self.stubs(definition, 'everypay'), {('shared', '/ping'): 1})
         self.assertEqual(self.stubs(definition, 'courier'), {('project', '/ping'): 5}, 'a project-only service')
 
     def test_a_missing_directory_is_skipped(self):
         self.service('everypay')
         self.assertFalse(self.project_mocks.exists())
-        self.assertEqual(self.load()['directories'], ['setup docker/mocks'])
+        self.assertEqual(self.load()['directories'], ['test-framework mocks'])
 
     def test_the_project_may_add_stubs_with_an_empty_hosts_txt(self):
         self.service('everypay')
@@ -397,9 +404,6 @@ class SessionTest(unittest.TestCase):
         for name in ('tests', 'config', 'public', 'framework'):
             (content / name).mkdir(parents=True)
         (content / 'public/index.php').write_text('<?php echo "client";')
-        patcher = patch.patch.object(project_mock, 'SETUP_MOCKS', root / 'setup-mocks')
-        patcher.start()
-        self.addCleanup(patcher.stop)
         definitions = app / 'tests/mocks/everypay'
         (definitions / 'mappings').mkdir(parents=True)
         (definitions / 'hosts.txt').write_text('igw-demo.every-pay.com\n')
@@ -431,35 +435,84 @@ class SessionTest(unittest.TestCase):
         self.assertIn('mock', budget['services'], 'Server OPS admits the session with the simulator counted')
 
 
-class SetupStubSetsTest(unittest.TestCase):
-    def test_every_shared_stub_set_of_setup_loads(self):
-        names = sorted(path.name for path in project_mock.SETUP_MOCKS.iterdir() if path.is_dir())
-        self.assertIn('everypay', names)
-        directory = Path(tempfile.mkdtemp())
-        self.addCleanup(shutil.rmtree, directory)
-        project = patch.Mock(directory=directory, settings={}, environment='test')
-        definition = project_mock.load(project)
-        self.assertEqual(definition['directories'], ['setup docker/mocks'], 'no tests/mocks: setup\'s sets alone')
-        self.assertEqual(definition['services'], names)
-        self.assertIn('igw-demo.every-pay.com', definition['hosts'])
-        everypay = [relative for relative, _ in definition['mappings'] if relative.parts[0] == 'everypay']
-        self.assertGreaterEqual(len(everypay), 10)
+class ManifestLayerTest(MockTestCase):
+    """setup ships no stub set: the shared ones come from the test framework, and only those tests/project.json names."""
+
+    def load(self):
+        with patch.patch('project_mock.compose_files', return_value=[]):
+            project = Project(self.app, 'test')
+        return project_mock.load(project)
+
+    def test_setup_ships_no_stub_set(self):
+        self.assertFalse((ROOT / 'docker/mocks').exists(), 'the shared stub sets live in the test framework (mocks/)')
+
+    def test_only_the_named_shared_sets_load(self):
+        self.service('everypay', base=self.shared)
+        self.service('courier', hosts=('esiunta.courier.example',), base=self.shared)
+        self.declare()
+        self.declared.remove('courier')
+        self.declare()
+        definition = self.load()
+        self.assertEqual(definition['services'], ['everypay'], 'courier is in the framework but not in tests/project.json')
+        self.assertEqual(definition['origins'], {'everypay': ['shared']})
+        (self.app / 'tests/project.json').unlink()
+        self.assertIsNone(self.load(), 'no manifest: no shared set, and the project has none of its own')
+
+    def test_an_unknown_or_badly_named_set_is_an_error(self):
+        self.service('everypay', base=self.shared)
+        self.declare('nope')
+        with self.assertRaisesRegex(ValueError, 'test-framework has no shared stub set "nope" \\(mocks/ has: everypay\\)'):
+            self.load()
+        for manifest, why in (({'schema': 2, 'mocks': []}, '"schema" must be 1'),
+                              ({'schema': 1, 'mocks': 'everypay'}, '"mocks" must be a list'),
+                              ({'schema': 1, 'mocks': ['Every Pay']}, 'is not a shared stub set name'),
+                              ({'schema': 1, 'mocks': ['everypay', 'everypay']}, 'names everypay more than once')):
+            (self.app / 'tests/project.json').write_text(json.dumps(manifest))
+            with self.subTest(why), self.assertRaisesRegex(ValueError, why):
+                self.load()
+        (self.app / 'tests/project.json').write_text('{oops')
+        with self.assertRaisesRegex(ValueError, 'tests/project.json is not valid JSON'):
+            self.load()
+
+    def test_a_named_set_needs_the_framework(self):
+        self.declare('everypay')
+        with self.assertRaisesRegex(ValueError, 'names shared stub sets or seeds, but there is no .*test-framework'):
+            self.load()
+
+    def test_a_link_into_the_shared_sets_is_refused(self):
+        self.service('everypay', base=self.shared)
+        outside = self.app / 'elsewhere'
+        outside.mkdir()
+        (self.shared / 'courier').symlink_to(outside)
+        self.declare('courier')
+        with self.assertRaisesRegex(ValueError, 'links are not allowed'):
+            self.load()
+
+    def test_status_names_the_origin_of_each_set(self):
+        self.service('everypay', base=self.shared)
+        self.service('gtm', hosts=('www.googletagmanager.com',), base=self.shared)
+        self.service('everypay', hosts=(), mappings={'extra.json': {**PING, 'request': {'url': '/x'}}})
+        self.service('rivile', hosts=('api.rivile.example',))
+        with patch.patch('project_mock.compose_files', return_value=[]):
+            project = Project(self.app, 'test')
+        out = io.StringIO()
+        with patch.patch('project_mock.admin', side_effect=ValueError('not started')), contextlib.redirect_stdout(out):
+            project_mock.status(project)
+        text = out.getvalue()
+        self.assertIn('Stub sets: test-framework mocks then tests/mocks', text)
+        self.assertIn('Services: everypay gtm rivile', text)
+        self.assertIn('  shared: gtm\n', text)
+        self.assertIn('  project: rivile\n', text)
+        self.assertIn('  shared+project: everypay\n', text)
 
     @unittest.skipUnless(shutil.which('openssl'), 'needs openssl')
-    def test_every_env_test_has_the_simulator_by_default(self):
-        scratch = ROOT / '.test-work'
-        scratch.mkdir(exist_ok=True)
-        temp = tempfile.TemporaryDirectory(dir=scratch)
-        self.addCleanup(temp.cleanup)
-        with contextlib.redirect_stdout(io.StringIO()):
-            app = scaffold('alpha', temp.name)
-        (app / 'env/test.env').write_text('DOMAIN=alpha.test.local\nDATABASE_NAME=alpha_test\nDATABASE_PASSWORD=p\n'
-                                          'DATABASE_ROOT_PASSWORD=r\nLOCALHOST_PORT=32011\nLOCALHOST_PORT_SSL=32012\n'
-                                          'APP_SOURCE_DIRECTORY=\nDATA_DIRECTORY=\n')
-        model = Project(app, 'test').model()
+    def test_an_env_test_with_a_named_set_has_the_simulator(self):
+        self.service('everypay', base=self.shared)
+        model = Project(self.app, 'test').model()
         self.assertIn('igw-demo.every-pay.com', model['services']['mock']['networks']['network_app']['aliases'])
         self.assertIs(model['networks']['network_app'].get('internal'), True)
-        local = Project(app)
+        self.assertTrue((self.app / '.generated/test/mock/mappings/everypay/shared/ping.json').is_file())
+        local = Project(self.app)
         self.assertNotIn('mock', local.active_model()['services'], 'ENV=test runs it')
         self.assertEqual(local.model()['services']['mock']['profiles'], ['build_only'], 'ENV=local only builds it')
 

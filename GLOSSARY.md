@@ -33,7 +33,7 @@ The test-framework repository, a git submodule at `app/tests/test-framework` (ne
 _Avoid_: kit (one folder of it), new framework (it has a name), `tests/playwright/framework` (the old framework, no longer run)
 
 **Outside-service simulator**:
-ENV=test's `mock` service (WireMock): always in ENV=test unless `MOCKS=off`: the outside hosts of every stub set of setup's `docker/mocks/` and the project's `tests/mocks/` (the same name merged, the project's winning) answer inside the test network, for PHP, cron, after-load and tests, with a throwaway CA only ENV=test's PHP trusts; what nobody stubbed is reported after `make e2e`.
+ENV=test's `mock` service (WireMock): always in ENV=test unless `MOCKS=off`: the outside hosts of the test-framework stub sets the project names in `tests/project.json` and of every set of the project's `tests/mocks/` (the same name merged, the project's winning) answer inside the test network, for PHP, cron, after-load and tests, with a throwaway CA only ENV=test's PHP trusts; what nobody stubbed is reported after `make e2e`.
 _Avoid_: mock server (too vague), fake gateway
 
 **Deploy target**:

@@ -7,6 +7,7 @@ import io
 from pathlib import Path
 import subprocess
 import sys
+import json
 import tempfile
 from types import SimpleNamespace
 import unittest
@@ -348,6 +349,37 @@ class ImportSequenceTest(ImportFixture):
         self.assertEqual([p.name for p in plan_load(self.project, dump=str(self.dump)).paths()],
                          [self.dump.name, "010-first.sql", "020-second.sql", "010-prod.sql"],
                          "a prod restore keeps the shop's own URL, payments and integrations")
+
+    def test_env_test_runs_the_declared_shared_seeds_after_integrations_before_its_own_scripts(self):
+        self.project.settings.update(PROFILE="prestashop", DOMAIN="shop.test.local")
+        self.project.environment = "test"
+        (self.sql / "integrations").mkdir()
+        (self.sql / "integrations/gtm.sql").write_text("SELECT 'gtm off';\n")
+        (self.sql / "test").mkdir()
+        (self.sql / "test/005-urls.sql").write_text("SELECT 'urls';\n")
+        framework = self.project.directory / "tests/test-framework/modules"
+        for module, files in (("prpay", ("020-b.sql", "010-a.sql")), ("prship", ("010-c.sql",)), ("prother", ("010-d.sql",))):
+            (framework / module / "seed").mkdir(parents=True)
+            for name in files:
+                (framework / module / "seed" / name).write_text(f"SELECT '{module} {name}';\n")
+        (framework / "prpay/seed/sentinels.json").write_text("[]")
+        manifest = self.project.directory / "tests/project.json"
+        manifest.write_text(json.dumps({"schema": 1, "mocks": [], "seeds": ["prship", "prpay"]}))
+        hooks = database_import.after_import_hooks(self.project)
+        names = [p.name for p in hooks]
+        self.assertEqual(names[names.index("gtm.sql"):], ["gtm.sql", "010-c.sql", "010-a.sql", "020-b.sql", "005-urls.sql"],
+                         "integrations/, the declared modules' seeds in manifest order (files sorted), then the project's test/")
+        self.assertNotIn("010-d.sql", names, "a module the manifest does not name runs no seed")
+        self.assertEqual([database_import.hook_origin(self.project, p) for p in hooks[-5:]],
+                         ["project", "test-framework prship", "test-framework prpay", "test-framework prpay", "project"])
+        self.assertEqual(database_import.hook_origin(self.project, hooks[0]), "setup")
+        manifest.write_text(json.dumps({"schema": 1, "seeds": ["prnone"]}))
+        with self.assertRaisesRegex(ValueError, 'test-framework has no shared seed for module "prnone"'):
+            database_import.after_import_hooks(self.project)
+        manifest.write_text(json.dumps({"schema": 1, "seeds": ["prpay"]}))
+        self.project.environment = "local"
+        self.assertNotIn("010-a.sql", [p.name for p in database_import.after_import_hooks(self.project)],
+                         "shared seeds are ENV=test only")
 
     def test_profile_hooks_render_prefix_ssl_and_domain(self):
         self.project.settings.update(PROFILE="prestashop", DOMAIN="shop.local", PS_DATABASE_PREFIX="fs_", PS_SSL="off")

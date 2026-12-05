@@ -1,2 +1,0 @@
-api.paysera.com
-translation-proxy.paysera.com

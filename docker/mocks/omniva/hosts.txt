@@ -1,4 +1,0 @@
-omx.omniva.eu
-omniva.ee
-flow.omniva.ee
-edixml.post.ee

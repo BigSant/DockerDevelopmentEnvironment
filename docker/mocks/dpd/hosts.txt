@@ -1,4 +1,0 @@
-lt.integration.dpd.eo.pl
-lv.integration.dpd.eo.pl
-ee.integration.dpd.eo.pl
-esiunta.dpd.lt

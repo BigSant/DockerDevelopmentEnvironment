@@ -241,11 +241,17 @@ imitatoriaus testai praleidžiami.
 paleidžia nekurdamas (`ENV=test` naudoja `ENV=local` image'us). `ENV=local` jis tik kuriamas, niekada nepaleidžiamas
 (`build_only` profilis). Jei image'o nėra, `make test-prepare` sustoja prieš paleidimą ir pasako: `make build`.
 
-**Stub'ų rinkiniai** – visi katalogai dviejose vietose:
+**Stub'ų rinkiniai** – du sluoksniai (setup'as savų rinkinių neturi, tik mechanizmą):
 
-1. **setup'e** – `docker/mocks/<paslauga>/`: bendri rinkiniai, kuriuos naudoja keli projektai (pvz. `everypay`);
-2. **projekte** – `tests/mocks/<paslauga>/` aplinkos repo (`MOCKS_DIRECTORY` keičia kelią): projekto savi rinkiniai
-   arba jo duomenys bendram rinkiniui.
+1. **bendri** – testų framework'o `mocks/<paslauga>/` (`app/tests/test-framework`), bet tik tie, kuriuos projektas
+   išvardija `tests/project.json` `"mocks"` (`{"schema": 1, "mocks": ["everypay", ...], "seeds": [...]}`); nežinomas
+   vardas – klaida, „įkelti viską" nėra;
+2. **projekto** – visi `tests/mocks/<paslauga>/` aplinkos repo (`MOCKS_DIRECTORY` keičia kelią): projekto savi
+   rinkiniai arba jo duomenys bendram rinkiniui.
+
+`make mock-status ENV=test` rodo sluoksnius ir kiekvieno rinkinio kilmę (`shared`, `project`, `shared+project`).
+Bendri modulių seed'ai (`tests/project.json` `"seeds"`, framework'o `modules/<modulis>/seed/*.sql`) vykdomi `ENV=test`
+po `integrations/` ir prieš projekto `test/` scriptus; taisyklės – framework'o `docs/06-mocks-and-seeds.md`.
 
 ```text
 <paslauga>/
@@ -256,12 +262,13 @@ paleidžia nekurdamas (`ENV=test` naudoja `ENV=local` image'us). `ENV=local` jis
 
 Tas pats vardas abiejose vietose – sujungiama, **projektas laimi**:
 
-- projekto `hosts.txt` vardai pridedami prie setup'o;
-- kiekvieno setup'o stub'o `priority` padidinamas 1000. Stub'o savas `priority` (1–999, numatyta 5) tvarką rinkinio
-  viduje išlaiko, bet bet kuris projekto stub'as visada laimi prieš setup'o stub'ą tai pačiai užklausai (WireMock:
-  mažesnis skaičius – aukštesnis prioritetas). Pvz. setup'o numatytasis (5) tampa 1005, setup'o scenarijaus atsakymas
-  (1) – 1001, projekto (5) lieka 5;
-- projekto `__files` failas pakeičia to paties vardo setup'o failą.
+- projekto `hosts.txt` vardai pridedami prie bendro rinkinio;
+- kiekvieno bendro stub'o `priority` padidinamas 1000. Stub'o savas `priority` (1–999, numatyta 5) tvarką rinkinio
+  viduje išlaiko, bet bet kuris projekto stub'as visada laimi prieš bendrą stub'ą tai pačiai užklausai (WireMock:
+  mažesnis skaičius – aukštesnis prioritetas). Pvz. bendras numatytasis (5) tampa 1005, bendro scenarijaus atsakymas
+  (1) – 1001, projekto (5) lieka 5. Projekto stub'as, pakeičiantis bendrą sėkmės atsakymą, turi
+  `"requiredScenarioState": "Started"`, kad bendri klaidų scenarijai veiktų;
+- projekto `__files` failas pakeičia to paties vardo bendrą failą.
 
 Prieš startą setup tikrina: kiekvienas rinkinio katalogas (vardas – mažosios raidės, skaitmenys, `-`) turi `hosts.txt`
 (projekto katalogas bendram rinkiniui gali palikti jį tuščią), kiekviena paslauga – bent vieną vardą (tikrą, ne IP, ne
