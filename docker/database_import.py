@@ -292,7 +292,8 @@ def load_dump(project, handle, skip=None, meter=None):
 def after_import_hooks(project):
     """SQL run after any DB load: profile safe defaults (and in ENV=test the profile's e2e session SQL), project common
     and environment scripts (an extra schema's from <group>/<schema>/), integration switches. ENV=test: then the shared
-    seeds of the modules tests/project.json names (project_manifest), then the project's test/ scripts."""
+    seeds tests/project.json names (project_manifest: the core seed, then the modules' seeds), then the project's test/
+    scripts."""
     directory = after_import_directory(project)
     hooks = []
     safe = project.environment != "prod"
@@ -339,8 +340,9 @@ def after_import_hooks(project):
             hooks.append(resolved)
     shared = []
     if safe and project.environment == "test":
-        # The shared test framework's module seeds (point a module at its stub set: sandbox mode, test credentials),
-        # after integrations/ like the project's test scripts, before them so the project can refine.
+        # The shared test framework's seeds: the core seed (core settings every project needs), then the module seeds
+        # (point a module at its stub set: sandbox mode, test credentials), after integrations/ like the project's
+        # test scripts, before them so the project can refine.
         from project_manifest import shared_seeds
         shared = [path for _, paths in shared_seeds(project) for path in paths]
     return hooks + shared + environment_hooks
@@ -348,11 +350,9 @@ def after_import_hooks(project):
 
 def hook_origin(project, path):
     """Where an after-import script comes from, for the load's log: setup, the shared test framework or the project."""
-    from project_manifest import framework_directory
+    from project_manifest import framework_directory, seed_origin
     resolved = Path(path).resolve()
     if resolved.is_relative_to(DOCKER_ROOT):
         return "setup"
-    framework = framework_directory(project).resolve()
-    if resolved.is_relative_to(framework / "modules"):
-        return f"test-framework {resolved.relative_to(framework / 'modules').parts[0]}"
-    return "project"
+    seed = seed_origin(framework_directory(project), resolved)
+    return f"test-framework {seed}" if seed else "project"

@@ -229,6 +229,27 @@ class AutotestCheckTest(unittest.TestCase):
         (self.root / 'tests/project.json').write_text('{"schema": 1, "seeds": ["prnone"]}')
         self.assertTrue(any('test-framework has no shared seed for module "prnone"' in problem for problem in self.problems()))
 
+    def test_the_core_seed_is_simulated_and_its_sentinels_join_like_a_module_seeds(self):
+        import json
+        core = self.root / 'tests/test-framework/core/seed'
+        core.mkdir(parents=True)
+        (core / '010-smarty-no-compile-check.sql').write_text(
+            "UPDATE `${DB_PREFIX}configuration` SET `value` = '0', `date_upd` = NOW() WHERE `name` = 'PS_SMARTY_FORCE_COMPILE';\n")
+        self.shared_seed(sentinels=[{'config': 'COURIER_TEST_USERNAME', 'expect': ['autotest-courier'], 'why': 'login'}])
+        (self.root / 'tests/project.json').write_text(json.dumps({'schema': 1, 'seeds': ['prcourier', 'core']}))
+        report = check.run_checks(self.project())
+        self.assertEqual(report.problems, [], 'isolation-range core SQL (NOW() included) runs on SQLite')
+        self.assertIn('after-import: 1 sentinel(s) from the shared seeds of tests/project.json', report.notes)
+        (core / 'sentinels.json').write_text(json.dumps([{'config': 'PS_SMARTY_FORCE_COMPILE', 'expect': ['0'], 'why': 'x'}]))
+        report = check.run_checks(self.project())
+        self.assertEqual(report.problems, [])
+        self.assertIn('after-import: 2 sentinel(s) from the shared seeds of tests/project.json', report.notes)
+        (core / 'sentinels.json').write_text(json.dumps([{'config': 'PS_SMARTY_FORCE_COMPILE', 'expect': ['2'], 'why': 'x'}]))
+        self.assertTrue(any('NOT SAFE AFTER IMPORT: PS_SMARTY_FORCE_COMPILE' in problem for problem in self.problems()),
+                        'the core seed is simulated like a module seed')
+        (core / 'sentinels.json').write_text(json.dumps([{'config': 'PS_SMARTY_FORCE_COMPILE', 'expect': '0'}]))
+        self.assertTrue(any('test-framework core/seed/sentinels.json' in problem for problem in self.problems()))
+
     def test_fixture_seeds_are_not_simulated_and_may_not_write_isolation_data(self):
         fixture = self.root / 'database/after-import/test/060-customers.sql'
         fixture.write_text("INSERT INTO `${DB_PREFIX}customer` (`email`) SELECT 'a@example.test' FROM DUAL "

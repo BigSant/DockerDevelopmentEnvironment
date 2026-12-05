@@ -250,8 +250,10 @@ paleidžia nekurdamas (`ENV=test` naudoja `ENV=local` image'us). `ENV=local` jis
    rinkiniai arba jo duomenys bendram rinkiniui.
 
 `make mock-status ENV=test` rodo sluoksnius ir kiekvieno rinkinio kilmę (`shared`, `project`, `shared+project`).
-Bendri modulių seed'ai (`tests/project.json` `"seeds"`, framework'o `modules/<modulis>/seed/*.sql`) vykdomi `ENV=test`
-po `integrations/` ir prieš projekto `test/` scriptus; taisyklės – framework'o `docs/06-mocks-and-seeds.md`.
+Bendri seed'ai (`tests/project.json` `"seeds"`: `core` – framework'o `core/seed/*.sql`, PrestaShop branduolio
+nustatymai, kurių reikia kiekvienam projektui; kitas vardas – modulis, `modules/<modulis>/seed/*.sql`) vykdomi
+`ENV=test` po `integrations/` ir prieš projekto `test/` scriptus: pirma `core`, po jo moduliai manifesto tvarka;
+taisyklės – framework'o `docs/06-mocks-and-seeds.md`.
 
 ```text
 <paslauga>/
