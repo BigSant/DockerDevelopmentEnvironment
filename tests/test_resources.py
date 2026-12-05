@@ -27,8 +27,9 @@ class ResourcePolicyTest(unittest.TestCase):
     def test_internal_sizes_follow_the_limits_and_explicit_values_win(self):
         values = resolve_policy(dict(LIMITS), 'prod')
         self.assertEqual(values['DATABASE_BUFFER_POOL'], '4915M')
-        self.assertEqual(values['PHP_FPM_MAX_CHILDREN'], '31')
-        self.assertEqual((values['PHP_FPM_START_SERVERS'], values['PHP_FPM_MAX_SPARE_SERVERS']), ('7', '15'))
+        # prod runs OPcache: its 512m is reserved from PHP_MEMORY, (4096 - 512) // 128.
+        self.assertEqual(values['PHP_FPM_MAX_CHILDREN'], '28')
+        self.assertEqual((values['PHP_FPM_START_SERVERS'], values['PHP_FPM_MAX_SPARE_SERVERS']), ('7', '14'))
         self.assertEqual(values['MEMCACHED_CACHE_MB'], '230')
         explicit = resolve_policy({**LIMITS, 'DATABASE_BUFFER_POOL': '6G', 'PHP_FPM_MAX_CHILDREN': '12',
                                    'MEMCACHED_MEMORY': '1g', 'MEMCACHED_CACHE_MB': '700'}, 'prod')

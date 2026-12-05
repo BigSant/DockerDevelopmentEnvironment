@@ -100,10 +100,34 @@ Nustatymas pritaikomas kiekvieną PHP startą ir po kiekvieno DB užkėlimo, tod
 | `PHP_OPCACHE`, `PHP_APCU` | `auto`, `off`, `on`; `auto` paveldi `CACHE_MODE`. |
 | `PHP_OPCACHE_VALIDATE_TIMESTAMPS` | `auto`, `off`, `on`; `auto` = `on` local/test, `off` stage/prod. |
 | `PHP_OPCACHE_REVALIDATE_FREQ` | Sekundės `0..1000000`; numatyta `0`. |
+| `PHP_OPCACHE_MEMORY` | OPcache atmintis, `64m`–`4g` sveikais MB (pvz. `768m`); tuščia – `512m`, bet ne daugiau pusės `PHP_MEMORY`. Žr. [OPcache dydis](#opcache-dydis). |
 | `PS_SMARTY_CACHE`, `PS_ASSET_CACHE` | `auto`, `off`, `on`; `auto` paveldi `CACHE_MODE`. Tik PS. |
 | `PS_SMARTY_COMPILE` | `auto`, `never`, `check`, `always`; `auto` = `check`, kai cache išjungtas, `never`, kai įjungtas. |
 | `PS_OBJECT_CACHE` | `auto`, `off`, `on`, `preserve`; `auto` = `off`, kai cache išjungtas, `preserve`, kai įjungtas. |
 | `CACHE_CLEAR_COMMAND` | Ne PS aplikacijoms: komanda PHP konteineryje, pvz. `php bin/console cache:clear`. Shell operatoriai nevykdomi. |
+
+## OPcache dydis
+
+OPcache dydis vienas visoms PHP versijoms (5.6–8.5): jį nustato setup'o `runtime/php-policy/90-cache.ini`, ne PHP versijos `php.ini`.
+
+| OPcache nustatymas | Reikšmė |
+| --- | --- |
+| `opcache.memory_consumption` | `PHP_OPCACHE_MEMORY` (numatyta `512m`, bet ne daugiau pusės `PHP_MEMORY`) |
+| `opcache.interned_strings_buffer` | ⅛ `PHP_OPCACHE_MEMORY` (512m – 64 MB); jis yra `memory_consumption` dalis |
+| `opcache.max_accelerated_files` | `100000` (PHP suapvalina iki 130987 vietų) |
+| `opcache.max_wasted_percentage` | `10` |
+
+Kodėl 512 MB: didelė PrestaShop 8 parduotuvė (47 tūkst. PHP failų) sukompiliavusi visus failus užima ~600 MB scriptų ir ~230 MB interned eilučių; užklausos naudoja maždaug pusę. Su 128 MB tokio projekto cache buvo pilnas, o pataikymai – 85 %: likę failai kompiliuojami kiekvieną užklausą.
+
+```dotenv
+PHP_OPCACHE_MEMORY=768m
+```
+
+```bash
+make restart
+```
+
+Image'o perkurti nereikia. OPcache atmintis yra php-fpm konteinerio `PHP_MEMORY` dalis, todėl, kai OPcache įjungtas, ji atimama skaičiuojant FPM procesus (žr. [Resursai](#resursai-kiekvienam-servisui)); `PHP_OPCACHE_MEMORY` turi būti mažesnis už `PHP_MEMORY`. Ar dydžio užtenka, rodo metrikos (`setup_php_opcache_hit_rate`, `setup_php_opcache_memory_bytes{state="free"}`, `setup_php_opcache_restarts_total{reason="oom"}`, žr. [metrikos](05-servisai.md)). OPcache dydžio nekeisk projekto `config/php/*.ini` failais: naudok `PHP_OPCACHE_MEMORY`, nes iš jo skaičiuojamas ir FPM procesų skaičius.
 
 ## Kas keičiama PrestaShop
 
@@ -145,13 +169,14 @@ Iš limitų apskaičiuojami vidiniai nustatymai, jei jų nenurodai aiškiai:
 | Vidinis nustatymas | Kaip apskaičiuojamas | Rankinis raktas |
 | --- | --- | --- |
 | InnoDB buffer pool | ~60 % `DATABASE_MEMORY` (ne mažiau 64M) | `DATABASE_BUFFER_POOL` (pvz. `1228M`) |
-| FPM procesų skaičius | (`PHP_MEMORY` − 128 MB) / `PHP_FPM_PROCESS_MEMORY` (numatyta `128m`), nuo 2 iki 256 | `PHP_FPM_MAX_CHILDREN` |
+| FPM procesų skaičius | (`PHP_MEMORY` − rezervas) / `PHP_FPM_PROCESS_MEMORY` (numatyta `128m`), nuo 2 iki 256. Rezervas – `PHP_OPCACHE_MEMORY`, kai OPcache įjungtas, bet ne mažiau 128 MB (master procesas) | `PHP_FPM_MAX_CHILDREN` |
+| OPcache atmintis | `512m`, bet ne daugiau pusės `PHP_MEMORY` (ne mažiau `64m`) | `PHP_OPCACHE_MEMORY` |
 | FPM laisvi procesai | start ir min = ¼ procesų, max = ½ procesų (ne mažiau 1) | `PHP_FPM_START_SERVERS`, `PHP_FPM_MIN_SPARE_SERVERS`, `PHP_FPM_MAX_SPARE_SERVERS` |
 | FPM proceso pakeitimas | po 500 užklausų (`0` – niekada) | `PHP_FPM_MAX_REQUESTS` |
 | Memcached atmintis | ~90 % `MEMCACHED_MEMORY` | `MEMCACHED_CACHE_MB` |
 | Redis `maxmemory` | ~90 % `REDIS_MEMORY` | `REDIS_MAXMEMORY_MB` |
 
-Pavyzdžiui, `PHP_MEMORY=1g` duoda 7 FPM procesus. FPM turi galioti `MIN_SPARE_SERVERS ≤ START_SERVERS ≤ MAX_SPARE_SERVERS ≤ MAX_CHILDREN`. Buffer pool gali perrašyti ir MySQL drop-in failu.
+Pavyzdžiui, `PHP_MEMORY=1g` duoda 7 FPM procesus be OPcache (local, test) ir 4 su OPcache (1024 − 512 MB); `PHP_MEMORY=4g` su OPcache (stage, prod) – 28. FPM turi galioti `MIN_SPARE_SERVERS ≤ START_SERVERS ≤ MAX_SPARE_SERVERS ≤ MAX_CHILDREN`. Buffer pool gali perrašyti ir MySQL drop-in failu.
 
 Limitų pakeitimas pritaikomas be image'o perkūrimo:
 

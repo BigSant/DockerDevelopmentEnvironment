@@ -82,8 +82,13 @@ no env/<env>.env needed): they read the committed env files with `project_env_fi
    into the database: after-import SQL may use `${DOMAIN_<NAME>}` for the names `DOMAIN` lists.
 3. Policy (`project_policy.resolve_policy`): defaults, validation and derived values: cache modes,
    MAIL_MODE (mailpit when the service runs), TZ, resources (`<SERVICE>_MEMORY/_CPUS` → buffer pool,
-   FPM pool, memcached/redis memory), PS_SSL, DATABASE_PERFORMANCE_SCHEMA. Results go into the process
-   environment used for Compose interpolation.
+   FPM pool, memcached/redis memory), OPcache's size, PS_SSL, DATABASE_PERFORMANCE_SCHEMA. Results go into the process
+   environment used for Compose interpolation. OPcache is sized once for every PHP version: `PHP_OPCACHE_MEMORY`
+   (empty: 512m, at most half of `PHP_MEMORY`) becomes `PHP_OPCACHE_MEMORY_MB` and `PHP_OPCACHE_INTERNED_STRINGS_MB`
+   (an eighth) for `runtime/php-policy/90-cache.ini`, which also sets `max_accelerated_files` and
+   `max_wasted_percentage`; no per-version `php.ini` sets these (a test guards it). Its shared memory is part of the
+   php-fpm container, so with OPcache on the derived `PHP_FPM_MAX_CHILDREN` is
+   `(PHP_MEMORY − max(128 MB, PHP_OPCACHE_MEMORY)) // PHP_FPM_PROCESS_MEMORY` (2 to 256); with it off, 128 MB for the master.
 4. Compose files: the project network and the four core services (`DATABASE_ENGINE` picks mysql or
    mariadb; a project `include` of them is refused), the generated `APP_ENVIRONMENT` overlay
    (`project_app_environment`: `NAME: ${NAME-}` for each listed name in php-fpm and, when enabled,
@@ -272,7 +277,8 @@ fingerprint is outdated; it removes only with `apply=1`.
   .php files, so visitors never reach it) and runs `runtime/metrics/fpm-opcache.php` there, because OPcache's
   statistics live in the php-fpm master's shared memory. The status has no `pm.max_children`: the service gets
   `PHP_FPM_MAX_CHILDREN` as php-fpm does and serves it as `setup_php_fpm_max_children`, which the PHP workers card
-  counts the active workers against. PHP 8.0+ images also get `zz-setup-status.conf`
+  counts the active workers against. The card also warns on OPcache (`overview_opcache_problem`): memory full (under
+  5 % free or an `oom` restart), no room for more scripts, or under 90 % hits after a million loads. PHP 8.0+ images also get `zz-setup-status.conf`
   (`pm.status_listen = 9001`): php-fpm answers there from a hidden one-worker pool, so the figures come while every
   www worker is busy (on 9000 the request waited in the very queue it reports, and the group went down at saturation)
   and the request is not counted as an active worker. PHP before 8.0 has no such directive and answers on 9000.

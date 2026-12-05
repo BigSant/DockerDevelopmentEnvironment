@@ -74,6 +74,22 @@ change (say how). An empty section still releases a patch.
   ("Test service php-fpm-base: container_name must use the test project prefix"): `php-fpm-base` (profile
   `build_only`, built, never started) keeps its name shared across projects. An image build stage is now exempt from the
   container-name rule; every service that runs keeps it.
+- **OPcache is sized once for every PHP version (`PHP_OPCACHE_MEMORY`, default 512m).** Each PHP image's `php.ini` had its
+  own size (5.6–7.4 and 8.2: 256 MB, 20000 files; 8.0, 8.1, 8.3–8.5: 128 MB, 30000 files; all 16 MB of interned
+  strings), and a large PrestaShop 8 shop (47k PHP files) filled 128 MB and its 16 MB string buffer: 85.7 % hits, the
+  rest compiled on every request. The size now comes only from `runtime/php-policy/90-cache.ini`:
+  `opcache.memory_consumption` = `PHP_OPCACHE_MEMORY` (whole MB, `64m` to `4g`; empty: `512m`, at most half of
+  `PHP_MEMORY`), `opcache.interned_strings_buffer` = an eighth of it (64 MB), `opcache.max_accelerated_files` =
+  `100000` (130987 slots), `opcache.max_wasted_percentage` = `10`; the per-version `php.ini` files set none of them,
+  verified on PHP 5.6 to 8.5. With OPcache on, its memory is reserved from `PHP_MEMORY` when the FPM children are
+  derived: `(PHP_MEMORY − max(128 MB, PHP_OPCACHE_MEMORY)) // PHP_FPM_PROCESS_MEMORY` (at least 2), so
+  `PHP_MEMORY=1g` gives 4 children with OPcache and 7 without, `4g` with OPcache 28 (was 31). `PHP_OPCACHE_MEMORY`
+  must be smaller than `PHP_MEMORY` when OPcache is on. `make restart` applies it, even before the images are rebuilt.
+  The live probe reports `opcache.memory_consumption` against `PHP_OPCACHE_MEMORY`. The metrics Overview's PHP
+  workers card warns when OPcache is full (under 5 % free or an `oom` restart: raise `PHP_OPCACHE_MEMORY`), has no room
+  for more scripts, or hits under 90 % after a million loads. **Projects**: nothing to change; a
+  server with OPcache on gets fewer FPM children for the same `PHP_MEMORY` (raise `PHP_MEMORY` or set
+  `PHP_FPM_MAX_CHILDREN` to keep the count). Setup's PHP 5.6 image has no OPcache (as before), so there it changes nothing.
 
 ## 9.1.0
 

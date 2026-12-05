@@ -523,16 +523,13 @@ function sp_setup_data()
         ),
         // docker/docker/php-fpm/<branch>/conf/php.ini (values a project may need to change with a drop-in)
         'core_ini' => sp_core_ini(),
-        'core_ini_by_branch' => array(
-            'opcache.memory_consumption' => array('default' => '256', '8.0' => '128', '8.1' => '128', '8.3' => '128', '8.4' => '128', '8.5' => '128'),
-            'opcache.max_accelerated_files' => array('default' => '20000', '8.0' => '30000', '8.1' => '30000', '8.3' => '30000', '8.4' => '30000', '8.5' => '30000'),
-        ),
         // ini values setup sets from env (docker/docker/php-fpm/*/conf/php-fpm.conf, runtime/php-policy)
         'env_ini' => array(
             'memory_limit' => 'PHP_MEMORY_LIMIT', 'max_execution_time' => 'PHP_MAX_EXECUTION_TIME',
             'upload_max_filesize' => 'PHP_UPLOAD_MAX_FILESIZE', 'post_max_size' => 'PHP_POST_MAX_SIZE',
             'date.timezone' => 'TZ', 'opcache.enable' => 'PHP_OPCACHE', 'opcache.validate_timestamps' => 'PHP_OPCACHE_VALIDATE_TIMESTAMPS',
             'opcache.revalidate_freq' => 'PHP_OPCACHE_REVALIDATE_FREQ', 'apc.enabled' => 'PHP_APCU',
+            'opcache.memory_consumption' => 'PHP_OPCACHE_MEMORY',
         ),
         // docker-php-ext-install / pecl lines of docker/docker/php-fpm/<branch>/Dockerfile
         'installed_extensions' => sp_installed_extensions(),
@@ -555,8 +552,7 @@ function sp_core_ini()
         'default_charset' => array('UTF-8', 'string'), 'precision' => array('14', 'int'),
         'serialize_precision' => array('17', 'int'), 'session.save_handler' => array('files', 'string'),
         'session.gc_maxlifetime' => array('1440', 'int'), 'session.cookie_lifetime' => array('0', 'int'),
-        'opcache.memory_consumption' => array('128', 'int'), 'opcache.interned_strings_buffer' => array('16', 'int'),
-        'opcache.max_accelerated_files' => array('30000', 'int'), 'pcre.backtrack_limit' => array('1000000', 'int'),
+        'pcre.backtrack_limit' => array('1000000', 'int'),
         'apc.shm_size' => array('32M', 'size'), 'mbstring.func_overload' => array('0', 'int'),
         'zend.assertions' => array('-1', 'int'),
     );
@@ -767,6 +763,7 @@ function sp_collect_php()
     $keys = array_merge(array_keys(sp_core_ini()), array(
         'memory_limit', 'max_execution_time', 'upload_max_filesize', 'post_max_size', 'date.timezone',
         'opcache.enable', 'opcache.enable_cli', 'opcache.validate_timestamps', 'opcache.revalidate_freq',
+        'opcache.memory_consumption', 'opcache.interned_strings_buffer', 'opcache.max_accelerated_files',
         'opcache.jit', 'opcache.jit_buffer_size', 'apc.enabled', 'display_errors', 'display_startup_errors',
         'log_errors', 'error_reporting', 'expose_php', 'auto_prepend_file', 'auto_append_file',
         'open_basedir', 'disable_functions', 'disable_classes', 'session.save_path', 'session.cookie_secure',
@@ -2214,13 +2211,10 @@ function sp_normalise_ini($value, $type)
     return strtolower(trim((string) $value));
 }
 
-function sp_core_ini_value($key, $branch)
+// The same for every branch; OPcache's size comes from runtime/php-policy/90-cache.ini (PHP_OPCACHE_MEMORY, env_ini).
+function sp_core_ini_value($key)
 {
     $data = sp_setup_data();
-    if (isset($data['core_ini_by_branch'][$key])) {
-        $by = $data['core_ini_by_branch'][$key];
-        return isset($by[$branch]) ? $by[$branch] : $by['default'];
-    }
     return $data['core_ini'][$key][0];
 }
 
@@ -2493,7 +2487,7 @@ function sp_plan($r)
         if ($cli && !isset($overrides[$key]) && in_array($key, array('output_buffering', 'max_input_time'), true)) {
             continue;
         }
-        $core_value = sp_core_ini_value($key, $branch);
+        $core_value = sp_core_ini_value($key);
         if (sp_normalise_ini($live, $spec[1]) !== sp_normalise_ini($core_value, $spec[1])) {
             $ini[] = sp_entry($key, $live, $live, $live_source, 'live', 'setup CORE: ' . $core_value);
         }
@@ -3292,7 +3286,7 @@ function sp_render_md($r)
     $data = sp_setup_data();
     $rows = array();
     foreach (array_merge(array_keys($data['env_ini']), array_keys(sp_core_ini())) as $key) {
-        $setup = isset($data['env_ini'][$key]) ? 'env ' . $data['env_ini'][$key] : sp_core_ini_value($key, $ext['target_branch']);
+        $setup = isset($data['env_ini'][$key]) ? 'env ' . $data['env_ini'][$key] : sp_core_ini_value($key);
         $rows[] = array($key, $php['ini'][$key], $setup);
     }
     foreach (array('display_errors', 'log_errors', 'error_reporting', 'open_basedir', 'auto_prepend_file', 'session.save_path', 'opcache.jit', 'xdebug.mode') as $key) {
@@ -3545,7 +3539,7 @@ function sp_llm_instructions($r)
         . "(+ `init.d/` for first DB creation), `config/apache/*.conf`, `config/apache/vhost.d/*.conf`, `config/nginx-proxy/{server.d,location.d}/*.conf`, "
         . "`config/cron/crontab` (+ `crontab.<env>`, with `SERVICES=cron`), `config/startup/*.sh`.\n"
         . "- Never put `date.timezone` in ini (use `TZ`), nor memory/time/upload limits (use `PHP_MEMORY_LIMIT`, `PHP_MAX_EXECUTION_TIME`, "
-        . "`PHP_UPLOAD_MAX_FILESIZE`, `PHP_POST_MAX_SIZE`), nor opcache/APCu switches (use `PHP_OPCACHE`, `PHP_APCU`, `CACHE_MODE`).\n"
+        . "`PHP_UPLOAD_MAX_FILESIZE`, `PHP_POST_MAX_SIZE`), nor opcache/APCu switches or OPcache's size (use `PHP_OPCACHE`, `PHP_APCU`, `CACHE_MODE`, `PHP_OPCACHE_MEMORY`).\n"
         . "- Missing PHP extensions: `app/Dockerfile` whose first lines are exactly `ARG SETUP_PHP_IMAGE` and `FROM \${SETUP_PHP_IMAGE}`, "
         . "plus `app/.dockerignore` with `**` and `!Dockerfile`. `redis`/`memcached` need only `config/php/cache.ini` (`extension=redis.so`).\n"
         . "- After-import SQL: `database/after-import/common/` (every env, including prod imports), `database/after-import/<env>/`, "

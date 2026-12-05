@@ -425,7 +425,7 @@ class ProbeSetupTablesTest(unittest.TestCase):
         policy = ''.join(path.read_text() for path in (ROOT / 'docker/runtime/php-policy').glob('*.ini'))
         for ini_key, setting in self.data['env_ini'].items():
             self.assertTrue(f'php_admin_value[{ini_key}] = ${{{setting}}}' in fpm
-                            or re.search(rf'^{re.escape(ini_key)}\s*=\s*"?\$\{{{setting}\}}', policy, re.M), ini_key)
+                            or re.search(rf'^{re.escape(ini_key)}\s*=\s*"?\$\{{{setting}(?:_MB)?\}}', policy, re.M), ini_key)
 
     def test_core_ini_values(self):
         for branch in self.data['php_branches']:
@@ -435,10 +435,8 @@ class ProbeSetupTablesTest(unittest.TestCase):
                 if match:
                     ini[match.group(1)] = match.group(2).strip('"')
             for key, (default, _type) in self.data['core_ini'].items():
-                by_branch = self.data['core_ini_by_branch'].get(key)
-                expected = by_branch.get(branch, by_branch['default']) if by_branch else default
                 if key in ini:
-                    self.assertEqual(ini[key], expected, f'{branch} {key}')
+                    self.assertEqual(ini[key], default, f'{branch} {key}')
 
     def test_installed_extensions(self):
         for branch in self.data['php_branches']:
