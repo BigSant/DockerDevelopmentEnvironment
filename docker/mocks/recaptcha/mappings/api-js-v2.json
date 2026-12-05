@@ -1,5 +1,5 @@
 {
-  "name": "recaptcha: api.js v2 without render (a .g-recaptcha widget, e.g. prblog comments), filled with autotest-v2",
+  "name": "recaptcha: api.js v2 without render (a .g-recaptcha widget, e.g. blogmodule comments), filled with autotest-v2",
   "priority": 5,
   "request": {
     "method": "GET",

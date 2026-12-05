@@ -1,5 +1,5 @@
 {
-  "name": "venipak: prcarriersintegration tracking - on route, then delivered (any parcel, Basic auth of the sync)",
+  "name": "venipak: carriersmodule tracking - on route, then delivered (any parcel, Basic auth of the sync)",
   "priority": 4,
   "request": {
     "method": "GET",

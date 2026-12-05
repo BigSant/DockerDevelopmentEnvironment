@@ -1,5 +1,5 @@
 {
-  "name": "omnisend: no unsubscribed contacts (modules/promnisend/unsubscribed.php, hard-coded host)",
+  "name": "omnisend: no unsubscribed contacts (modules/marketingmodule/unsubscribed.php, hard-coded host)",
   "priority": 5,
   "request": {
     "method": "GET",

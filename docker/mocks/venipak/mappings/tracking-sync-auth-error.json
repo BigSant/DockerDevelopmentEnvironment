@@ -1,5 +1,5 @@
 {
-  "name": "venipak: prcarriersintegration tracking - login refused (401)",
+  "name": "venipak: carriersmodule tracking - login refused (401)",
   "priority": 1,
   "scenarioName": "venipak",
   "requiredScenarioState": "tracking-sync-auth-error",

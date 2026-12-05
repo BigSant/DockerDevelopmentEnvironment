@@ -1,5 +1,5 @@
 {
-  "name": "acc: GetProduct answers after the stock check's 5 s timeout (PR_ACC_STOCK_CHECK_TIMEOUT)",
+  "name": "acc: GetProduct answers after the stock check's 5 s timeout",
   "priority": 1,
   "scenarioName": "acc",
   "requiredScenarioState": "gateway-timeout",

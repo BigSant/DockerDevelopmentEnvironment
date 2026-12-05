@@ -1,5 +1,5 @@
 {
-  "name": "dpd: prcarriersintegration tracking - API token refused (401)",
+  "name": "dpd: carriersmodule tracking - API token refused (401)",
   "priority": 1,
   "scenarioName": "dpd",
   "requiredScenarioState": "tracking-sync-auth-error",

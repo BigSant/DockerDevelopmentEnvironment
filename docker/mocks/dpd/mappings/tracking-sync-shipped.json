@@ -1,5 +1,5 @@
 {
-  "name": "dpd: prcarriersintegration tracking - picked up by the courier only",
+  "name": "dpd: carriersmodule tracking - picked up by the courier only",
   "priority": 1,
   "scenarioName": "dpd",
   "requiredScenarioState": "tracking-sync-shipped",

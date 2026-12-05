@@ -3,7 +3,7 @@
  * (no www.gstatic.com), shows no badge and scores nobody. It answers the calls a shop makes:
  *
  *   v3 (api.js?render=<site key>): grecaptcha.ready(cb), grecaptcha.execute(siteKey, {action}) -> Promise<token>.
- *   v2 (api.js without render, e.g. prblog comments): every .g-recaptcha element gets a filled
+ *   v2 (api.js without render, e.g. blogmodule comments): every .g-recaptcha element gets a filled
  *      g-recaptcha-response textarea; grecaptcha.render / getResponse / reset.
  *
  * Token = "autotest-<action>", or "autotest-<variant>.<action>" when the page asks for a variant - the siteverify

@@ -1,5 +1,5 @@
 {
-  "name": "dpd: prcarriersintegration tracking - no statuses yet",
+  "name": "dpd: carriersmodule tracking - no statuses yet",
   "priority": 1,
   "scenarioName": "dpd",
   "requiredScenarioState": "tracking-sync-no-status",

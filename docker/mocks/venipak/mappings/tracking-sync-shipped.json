@@ -1,5 +1,5 @@
 {
-  "name": "venipak: prcarriersintegration tracking - on route only",
+  "name": "venipak: carriersmodule tracking - on route only",
   "priority": 1,
   "scenarioName": "venipak",
   "requiredScenarioState": "tracking-sync-shipped",

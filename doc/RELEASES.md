@@ -38,6 +38,19 @@ change (say how). An empty section still releases a patch.
   Playwright config on top of the kit's) and point the specs' imports at the framework through a `tsconfig.json` path
   `"@tf/*": ["../test-framework/*"]` in `tests/playwright/`; a project still on `tests/playwright/<shop>/<shop>.ts`
   moves it to `tests/playwright/shop.ts`.
+- **Stub sets for the shop services in ENV=test.** setup's `docker/mocks/` adds `acc`, `coingate`, `cookiebot`, `dpd`,
+  `esto`, `google-maps`, `inbank`, `lpexpress`, `lutex`, `omnisend`, `omniva`, `paysera`, `recaptcha`, `rivile`,
+  `social-login`, `unisend`, `venipak` and `vies` beside `everypay` (more `everypay` and `rivile` flows too): success by
+  default, every handled failure as a scenario state, test credentials only.
+- **ENV=test runs its own after-import scripts after `integrations/`.** `database/after-import/test/` follows the
+  integrations' clean-up, so a test script can point an integration that `integrations/` switched off at the simulator.
+- **Mailpit's API for tests (`AUTOTEST_MAIL_API`).** `make autotest-prepare` and a session's `session-env.cjs` give the
+  Playwright container `mailpit:8025` with Mailpit's attested private address, so a test can read the e-mails the shop
+  sent.
+- **ENV=test runs only the project tests that may run there.** A project test that declares environments (`@env:…`) but
+  not `@env:test` is left out of an ENV=test run; framework tests declare none and run.
+- **A refresh of the ENV=test copy keeps its own `.htaccess`** (written for the ENV=test domains); the working tree's one
+  locked the test shop out (403).
 - **`make build ENV=test` builds again.** The ENV=test isolation check refused the PHP base image's build stage
   ("Test service php-fpm-base: container_name must use the test project prefix"): `php-fpm-base` (profile
   `build_only`, built, never started) keeps its name shared across projects. An image build stage is now exempt from the
