@@ -12,6 +12,11 @@ spec's import of @playwright/test resolves to /e2e/node_modules, the other packa
 
 Every Playwright container (ENV=test and url=) runs as the account that started it, with PLAYWRIGHT_MEMORY,
 PLAYWRIGHT_CPUS and at most 1024 processes, no capabilities and no-new-privileges: the specs are code from a branch.
+
+setup's own e2e runner (a project without config/playwright/ of its own) runs the shared test framework
+(app/tests/test-framework, read-only as /e2e/framework) and nothing else: a run of it is refused before Docker when the
+framework's runner contract (runner/contract.json) is missing. A developer's run (make autotest-e2e) gets the unified
+run report (`tf report`) in data/playwright/report.
 """
 
 import contextlib
@@ -24,6 +29,7 @@ import shlex
 import shutil
 import stat
 import subprocess
+import sys
 
 TESTS = 'tests/playwright'
 INSTALL_MARKER = '.setup-e2e-install'
@@ -41,12 +47,31 @@ CONTAINER_NAME = re.compile(r'[a-z0-9][a-z0-9_.-]{0,99}')
 EXTERNAL_URL = re.compile(r'https?://[A-Za-z0-9.-]+(?::[0-9]{1,5})?(?:/[A-Za-z0-9._~%/-]*)?')
 AUTH_DIRECTORY = '/e2e/auth'
 REPORT_FILE = '/e2e/data/report.json'
+FRAMEWORK_MOUNT = '/e2e/framework'
+NO_FRAMEWORK = ('this project has no tests/test-framework (git submodule update --init tests/test-framework); setup runs '
+                'e2e only through the shared test framework')
 
 
 def tests_directory(project):
     """tests/playwright, or a test session's specs directory (TEST_SESSION=on)."""
     given = project.process_env.get('PROJECT_E2E_TESTS_DIRECTORY')
     return Path(given) if given else Path(project.process_env['PROJECT_APP_DIRECTORY']) / TESTS
+
+
+def framework_directory(project):
+    """The shared test framework setup's e2e runner runs (project.py sets it), None for a project's own runner."""
+    given = project.process_env.get('PROJECT_E2E_FRAMEWORK_DIRECTORY')
+    return Path(given) if given and getattr(project, 'e2e_runner', None) == 'setup' else None
+
+
+def require_framework(project):
+    """setup's e2e runner runs only through the shared test framework: its runner contract must be there."""
+    framework = framework_directory(project)
+    if framework is not None:
+        from project import TEST_FRAMEWORK_CONTRACT
+        if not (framework / TEST_FRAMEWORK_CONTRACT).is_file():
+            raise ValueError(NO_FRAMEWORK)
+    return framework
 
 
 def config_directory(project):
@@ -245,7 +270,7 @@ def state_options(states):
 
 RUN_MEMORY = re.compile(r'[1-9][0-9]{1,5}m')  # 10m–999999m
 RUN_ENV_KEY = re.compile(r'AUTOTEST_[A-Z0-9_]{1,40}')
-RUN_ENV_VALUE = re.compile(r'[A-Za-z0-9._:/,*@+-]{0,2000}')
+RUN_ENV_VALUE = re.compile(r'[A-Za-z0-9._:/,*@+{}-]{0,2000}')
 
 
 def run_memory(memory):
@@ -264,7 +289,7 @@ def run_env_options(text):
     for item in (text or '').split():
         key, _, value = item.partition('=')
         if not RUN_ENV_KEY.fullmatch(key) or not RUN_ENV_VALUE.fullmatch(value):
-            raise ValueError(f'env: {item[:80]!r} is not AUTOTEST_NAME=VALUE (letters, digits, . _ : / , * @ + -)')
+            raise ValueError(f'env: {item[:80]!r} is not AUTOTEST_NAME=VALUE (letters, digits, . _ : / , * @ + {{ }} -)')
         options += ['--env', f'{key}={value}']
     return options
 
@@ -304,15 +329,80 @@ def run(project, command=None, grep=None, grep_invert=None, files=None, json_rep
     arguments = command_arguments(project, command)  # The setting of the environment make was run in.
     # The run's memory limit renders into its model (and a session's confinement) like PLAYWRIGHT_MEMORY.
     test = test_project(project, {'PLAYWRIGHT_MEMORY': memory}) if memory else test_project(project)
+    require_framework(test)
     mount_points(test)
+    report = run_report(test, arguments)
     options = ['--entrypoint', arguments.pop(0), *(['--name', name] if name else []), *env_options, *mounts]
     # The shared Playwright service otherwise starts `tail -f /dev/null`.
+    code = 1
     try:
+        if report:
+            report.begin()
         test.run(['run', '--rm', *options, 'playwright', *arguments, *extra, *reporter], profiles='playwright')
+        code = 0
+    except subprocess.CalledProcessError as error:
+        code = error.returncode
+        raise
     finally:
+        if report:
+            report.end(code)
         # The outside-service simulator's unmatched requests (project_mock), whatever the run's exit.
         from project_mock import report as mock_report
         mock_report(test, Path(test.process_env['PROJECT_DATA_DIRECTORY']) / 'playwright')
+
+
+class RunReport:
+    """The unified run report of a developer's run (make autotest-e2e) with the shared test framework: `tf report` of
+    the framework (a python3 script) on the host - init before the container run, the reporter's inbox (the container
+    has no python3) and the end after it, then close. A report failure never changes the run's exit code."""
+
+    def __init__(self, tf, directory, run_id, project_name):
+        self.tf, self.directory, self.run_id, self.project_name = tf, directory, run_id, project_name
+
+    def call(self, *arguments, verdict=False):
+        """tf report ARGUMENTS; verdict: its exit code is the report's result (close), not an error of its own."""
+        command = [sys.executable, str(self.tf), 'report', arguments[0], '--dir', str(self.directory), *arguments[1:]]
+        try:
+            result = subprocess.run(command, capture_output=True, text=True, timeout=600)
+        except (OSError, subprocess.SubprocessError) as error:
+            print(f'tf report {arguments[0]}: {error} (the run\'s result is unchanged)', flush=True)
+            return False
+        if verdict and result.returncode in (0, 1) and result.stdout.strip():
+            print(result.stdout.strip().splitlines()[-1], flush=True)
+            return True
+        if result.returncode:
+            detail = (result.stderr or result.stdout).strip().splitlines()
+            print(f'tf report {arguments[0]} failed: {detail[-1] if detail else result.returncode} '
+                  '(the run\'s result is unchanged)', flush=True)
+        return result.returncode == 0
+
+    def begin(self):
+        self.directory.parent.mkdir(parents=True, exist_ok=True)
+        self.call('init', '--run', self.run_id, '--project', self.project_name, '--target', 'test', '--kinds', 'e2e',
+                  '--force')
+
+    def end(self, code):
+        inbox = self.directory / 'inbox/e2e'
+        source = ['--format', 'playwright-inbox', str(inbox)] if inbox.is_dir() else []
+        self.call('add', '--kind', 'e2e', *source, '--end', '--exit-code', str(code))
+        if not self.call('close', verdict=True):
+            print(f'Run report: {self.directory / "index.html"}', flush=True)
+
+
+def run_report(test, arguments):
+    """A RunReport for a developer's run of setup's runner (sh /e2e/config/run-e2e.sh --run-id ID ...) when the project
+    has the shared test framework with its `tf` script, else None."""
+    if '--run-id' not in arguments or not any(item.endswith('/run-e2e.sh') for item in arguments):
+        return None
+    framework = framework_directory(test)
+    if framework is None or not (framework / 'runner/tf').is_file():
+        return None
+    index = arguments.index('--run-id')
+    run_id = arguments[index + 1] if index + 1 < len(arguments) else ''
+    if not re.fullmatch(r'[0-9a-f]{16,64}', run_id):
+        return None
+    directory = Path(test.process_env['PROJECT_DATA_DIRECTORY']) / 'playwright/report'
+    return RunReport(framework / 'runner/tf', directory, run_id, test.settings['PROJECT_NAME'])
 
 
 def playwright_image(project):
@@ -333,6 +423,7 @@ def run_external(project, url, command, extra, options, data, name, memory=None)
     if not EXTERNAL_URL.fullmatch(url or ''):
         raise ValueError('url: http(s)://HOST[:PORT][/PATH]')
     arguments = command_arguments(project, command)
+    framework = require_framework(project)
     for directory in (tests_directory(project), config_directory(project)):
         if not directory.is_dir():
             raise ValueError(f'{directory} is missing: url= runs the project\'s own specs and configuration')
@@ -350,6 +441,7 @@ def run_external(project, url, command, extra, options, data, name, memory=None)
               '--env', f'E2E_SHOP={project.settings.get("E2E_SHOP") or project.settings["PROJECT_NAME"]}',
               '--volume', f'{config_directory(project)}:/e2e/config:ro', '--volume', f'{tests_directory(project)}:/e2e/tests:ro',
               '--volume', f'{modules}:/e2e/tests/node_modules:ro',
+              *(['--volume', f'{framework}:{FRAMEWORK_MOUNT}:ro'] if framework else []),
               '--volume', f'{output}:/e2e/data', *options, '--workdir', '/e2e', '--entrypoint', arguments.pop(0),
               image, *arguments, *extra]
     environment = project.child_env()

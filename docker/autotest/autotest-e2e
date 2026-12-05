@@ -2,7 +2,8 @@
 # Starts an e2e run (rounds 4-5): the container state is proven right BEFORE and again right AFTER
 # the run - a run during which it changed is declared invalid.
 #   make autotest-e2e [args='run-e2e.sh arguments']   e.g. make autotest-e2e args=tests/sanity | args=--read-only
-# 1. no developer credentials in the mounted tests directory; one verified local Docker endpoint;
+# 1. no developer credentials in the mounted tests directory and the shared test framework; one verified local
+#    Docker endpoint;
 # 2. the expected compose config hashes (make config ENV=test + docker compose config --hash) and
 #    stack_check: EXACT networks by id for every container (nginx-proxy included), exact network
 #    members, config hashes; equal to the attestation make autotest-prepare wrote; php-fpm cannot
@@ -30,7 +31,8 @@ PROJECT="$(get PROJECT_NAME env/common.env)"
 [[ "$PROJECT" =~ ^[a-z0-9][a-z0-9_-]*$ ]] || die "PROJECT_NAME '$PROJECT' is not a setup project name"
 OUT=".generated/test/data/playwright"
 [ -f "$OUT/stack.attest" ] && [ -f "$OUT/autotest.env" ] || die "run make autotest-prepare first" 2
-why="$(dev_credentials_in tests/playwright/framework)" || die "refusing: $why"
+why="$(dev_credentials_in tests/playwright)" || die "refusing: $why"
+why="$(dev_credentials_in tests/test-framework)" || die "refusing: $why"
 ENDPOINT="$(docker_endpoint)" || die "refusing: no verified local Docker endpoint (see above)"
 dk() { env -u DOCKER_HOST -u DOCKER_CONTEXT docker -H "$ENDPOINT" "$@"; }
 COMPOSE="${PROJECT}-test"

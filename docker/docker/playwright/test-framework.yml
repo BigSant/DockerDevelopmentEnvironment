@@ -1,0 +1,8 @@
+# setup's e2e runner (a project without config/playwright/ of its own): the shared test framework it runs
+# (app/tests/test-framework, or a test session's E2E_FRAMEWORK_DIRECTORY), read-only at /e2e/framework, where
+# docker/runtime/e2e/run-e2e.sh reads its runner contract (runner/contract.json). make e2e refuses a run before Docker
+# when the contract is missing (project_e2e.require_framework).
+services:
+  playwright:
+    volumes:
+      - ${PROJECT_E2E_FRAMEWORK_DIRECTORY}/:/e2e/framework/:ro

@@ -1,0 +1,26 @@
+{
+  "contract": "tf-runner/1",
+  "setupCapability": "test-framework-v1",
+  "e2e": {
+    "cwd": ".",
+    "config": "kit/playwright.config.ts",
+    "projectConfig": "tf.config.ts",
+    "runTarget": "kit/scripts/run-target.mjs",
+    "unitConfig": "kit/playwright.unit.config.ts",
+    "unitGates": {
+      "external": [
+        {"specs": ["networkHygiene", "mailSafety", "runTarget", "targetGrant", "externalTarget"]}
+      ],
+      "isolated": [
+        {"specs": ["networkHygiene", "mailSafety"], "grep": "network hygiene|route.continue|imports a value from @playwright/test"},
+        {"specs": ["confinementProxy", "confinement.browser", "isolatedWiring", "isolatedBypass", "runTarget", "targetGrant"]}
+      ]
+    },
+    "reporter": "tools/report/playwright-reporter.ts"
+  },
+  "dependencies": {
+    "lock": "runner/package-lock.json",
+    "required": ["dotenv", "mysql2"],
+    "provided": ["@playwright/test"]
+  }
+}

@@ -25,8 +25,12 @@ A one-time shell script of the environment repository (`scripts/migrations/<YYYY
 _Avoid_: deploy script (runs every deploy), hook
 
 **E2e runner**:
-setup's way to run the shared Playwright framework of a project (`tests/playwright/framework`) in ENV=test: `make autotest-prepare` / `make autotest-e2e` on a developer machine, `run-e2e.sh --server-ops-session` in a Server OPS test session, `make e2e url=` against STAGE/LIVE. A project gets it by having no `config/playwright/` of its own; it keeps only its shop overlay (`tests/playwright/shop.ts`), its own specs (`tests/playwright/specs/`) and its test data SQL; `make autotest-check` checks them offline, and the generic ENV=test SQL (shop open, test accounts, the `autotest_gate` user) is setup's profile `after-import/test/`.
+setup's way to run a project's e2e tests through the shared test framework in ENV=test: `make autotest-prepare` / `make autotest-e2e` on a developer machine, `run-e2e.sh --server-ops-session` in a Server OPS test session, `make e2e url=` against STAGE/LIVE. A project gets it by having no `config/playwright/` of its own; it keeps only its shop overlay (`tests/playwright/shop.ts`), its own specs (`tests/playwright/specs/`), its `tests/playwright/tf.config.ts` and its test data SQL; `make autotest-check` checks them offline, and the generic ENV=test SQL (shop open, test accounts, the `autotest_gate` user) is setup's profile `after-import/test/`.
 _Avoid_: autotest scripts (the copies projects used to carry), bin/autotest-*
+
+**Shared test framework**:
+The test-framework repository, a git submodule at `app/tests/test-framework` (next to `app/tests/playwright`), the only thing the e2e runner runs. Its runner contract (`runner/contract.json`, `tf-runner/1`, setup capability `test-framework-v1`) tells setup the config (the project's `tf.config.ts`, else the kit's), the unit gates, run-target and the unified reporter; without the contract, setup refuses the run. It is mounted read-only at `/e2e/framework` and copied next to the project's tests (`<work>/playwright`, `<work>/test-framework`) so the project's `@tf/*` paths resolve.
+_Avoid_: kit (one folder of it), new framework (it has a name), `tests/playwright/framework` (the old framework, no longer run)
 
 **Outside-service simulator**:
 ENV=test's `mock` service (WireMock): always in ENV=test unless `MOCKS=off`: the outside hosts of every stub set of setup's `docker/mocks/` and the project's `tests/mocks/` (the same name merged, the project's winning) answer inside the test network, for PHP, cron, after-load and tests, with a throwaway CA only ENV=test's PHP trusts; what nobody stubbed is reported after `make e2e`.
