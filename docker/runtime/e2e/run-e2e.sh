@@ -1,6 +1,10 @@
 #!/bin/sh
-# Runs the shared Playwright framework (tests/playwright/framework, a git submodule) for this
-# project's shop inside setup's ENV=test Playwright service. Two entries:
+# Runs the shared test framework (app/tests/test-framework, a git submodule, read-only at /e2e/framework) with this
+# project's tests (app/tests/playwright, read-only at /e2e/tests) inside setup's Playwright service. The framework's
+# runner contract (runner/contract.json, tf-runner/1) says how: the config (the project's tests/playwright/tf.config.ts,
+# else the kit's), the working directory, the unit gates of each mode, run-target and the unified reporter; the work
+# copy holds <work>/playwright and <work>/test-framework side by side, as on the host (@tf/* = ../test-framework/*).
+# A project without the framework is refused: setup runs e2e only through it. Entries:
 #
 #   DEVELOPER MACHINE - make autotest-e2e (on the host; checks the containers before and after the run):
 #     make autotest-e2e | make autotest-e2e tests/sanity | make autotest-e2e --read-only
@@ -19,18 +23,13 @@
 #   with the same PLAYWRIGHT_COMMAND: setup runs the image on Docker's bridge network with
 #   E2E_EXTERNAL=1 and BASE_URL=<target address>. EXTERNAL mode: no stack, no database, no session
 #   check and no egress probe (the target is outside by definition). AUTOTEST_TARGET=stage (a stage.* /
-#   *.magnusic.lt host) or live (anything else) and the framework's scripts/run-target.mjs: read-only,
+#   *.magnusic.lt host) or live (anything else) and the framework's run-target (e2e.runTarget): read-only,
 #   only tests that DECLARE @stage (not @stage-write) - for live @live AND @deploy - AND-ed with setup's
 #   own --grep (Server OPS' tag rule); the framework checks BASE_URL against that target.
 #
 # A bare `make e2e` is refused: on a developer machine it has no --run-id and no grant; its default
 # PLAYWRIGHT_COMMAND (--server-ops-session) is refused outside a session (AUTOTEST_SESSION is off).
-# THE SHARED TEST FRAMEWORK (app/tests/test-framework, read-only at /e2e/framework): only when its runner contract
-# (runner/contract.json, tf-runner/1) is there, the run follows the contract (TF_* below): the work copy holds
-# <work>/playwright (the project's tests) and <work>/test-framework side by side, as on the host; the config, the
-# unit gates, run-target and the unified reporter come from the contract. Without it, everything is as before.
-# E2E_CONFIG_DIR / E2E_TESTS_DIR / E2E_FRAMEWORK_DIR / E2E_FRAMEWORK_MODULES_DIR exist only so
-# tests/autotest/test-scripts.sh can run this with fakes.
+# E2E_CONFIG_DIR / E2E_TESTS_DIR / E2E_FRAMEWORK_DIR exist only so tests/autotest/test-scripts.sh can run this with fakes.
 set -eu
 CONFIG="${E2E_CONFIG_DIR:-/e2e/config}"
 TESTS="${E2E_TESTS_DIR:-/e2e/tests}"
@@ -39,8 +38,7 @@ FRAMEWORK="${E2E_FRAMEWORK_DIR:-/e2e/framework}"
 die() { echo "run-e2e: $1" >&2; exit "${2:-3}"; }
 # What this setup offers the framework (docker/project.mk SETUP_CAPABILITIES says the same).
 TF_CAPABILITIES="test-framework-v1"
-TF_CONTRACT=""
-[ ! -f "$FRAMEWORK/runner/contract.json" ] || TF_CONTRACT="$FRAMEWORK/runner/contract.json"
+TF_CONTRACT="$FRAMEWORK/runner/contract.json"
 
 # Traces, saved sessions, screenshots and reports can hold cookies and tokens: private files only
 # (the container runs as the invoking account in setup >= 5.10; see --owner for older ones).
@@ -88,15 +86,11 @@ elif [ "$SESSION" = 1 ]; then
 fi
 
 [ "$SESSION" = 1 ] || [ "$EXTERNAL" = 1 ] || [ -f "$ENV_FILE" ] || die "$ENV_FILE missing - run make autotest-prepare on the host after make test-prepare" 2
-if [ -n "$TF_CONTRACT" ]; then
-  read_tf_contract "$CONFIG/tf-contract.cjs" "$TF_CONTRACT" $TF_CAPABILITIES \
-    || die "refusing: $TF_CONTRACT is not a contract this setup runs (see above)" 2
-else
-  [ -f "$TESTS/framework/playwright.config.ts" ] || die "$TESTS/framework is empty - git submodule update --init tests/playwright/framework" 2
-fi
-# The project's shop overlay: tests/playwright/shop.ts (the env repo holds one shop's tests); before that layout,
-# tests/playwright/<shop>/<shop>.ts, still read when shop.ts is absent.
-[ -f "$TESTS/shop.ts" ] || [ -f "$TESTS/$SHOP/$SHOP.ts" ] || die "no shop config: $TESTS/shop.ts (or the older $TESTS/$SHOP/$SHOP.ts)" 2
+[ -f "$TF_CONTRACT" ] || die "this project has no tests/test-framework (git submodule update --init tests/test-framework); setup runs e2e only through the shared test framework" 2
+read_tf_contract "$CONFIG/tf-contract.cjs" "$TF_CONTRACT" $TF_CAPABILITIES \
+  || die "refusing: $TF_CONTRACT is not a contract this setup runs (see above)" 2
+# The project's shop overlay: tests/playwright/shop.ts (the env repo holds one shop's tests).
+[ -f "$TESTS/shop.ts" ] || die "no shop config: $TESTS/shop.ts" 2
 
 # Workers (Server OPS session and stage/live run only): Server OPS decides per run (AUTOTEST_WORKERS, 1..8,
 # 2026-11-30 contract); without it the project's AUTOTEST_WORKERS_DEFAULT (env/common.env via setup's autotest overlay),
@@ -136,65 +130,41 @@ fi
 #      whose target IS outside).
 [ "$EXTERNAL" = 1 ] || probe="$(egress_probe "$PROBE")" || die "refusing: this container can reach the outside ($probe) - the ENV=test network is not internal"
 
-# 2. Writable copy of the read-only test tree (~15 MB, into the data directory - the root is
-# read-only and /tmp is 256 MB in a session). Never the developer's own framework/.env or cached
-# login sessions (fixtures/.auth). Every path that is deleted is checked to lie inside $DATA first.
+# 2. Writable copy of the read-only trees (into the data directory - the root is read-only and /tmp is 256 MB in a
+# session): <work>/playwright (the project's tests) and <work>/test-framework side by side, so the project's @tf/*
+# paths (../test-framework/*) resolve as on the host. Never a developer's .env files or cached login sessions
+# (fixtures/.auth), at any depth of either tree. Every path that is deleted is checked to lie inside $DATA first.
 for d in "$WORK" "$RESULTS"; do inside "$DATA" "$d" && [ "$d" != "$DATA" ] || die "refusing to delete '$d' (outside $DATA)"; done
-# PW: the work copy of the tests (<work> itself; with the framework's contract <work>/playwright, next to
-# <work>/test-framework, so the project's @tf/* paths (../test-framework/*) resolve as on the host).
-PW="$WORK"
-[ -z "$TF_CONTRACT" ] || PW="$WORK/playwright"
+PW="$WORK/playwright"
+TFW="$WORK/test-framework"
 rm -rf "$WORK"
-mkdir -p "$WORK" "$PW" "$DATA/tmp"
-tar -C "$TESTS" --exclude=./framework/.git --exclude=./framework/node_modules --exclude=./node_modules \
-    --exclude=./framework/reports --exclude=./framework/playwright-report \
-    --exclude=./framework/.env --exclude='./framework/.env.*' --exclude=./framework/fixtures/.auth --exclude=./.autotest-run \
-    -cf - . | tar -C "$PW" -xf -
-[ ! -e "$PW/framework/.env" ] && [ ! -e "$PW/framework/fixtures/.auth" ] || die "credentials leaked into the work copy"
-if [ -n "$TF_CONTRACT" ]; then
-  TFW="$WORK/test-framework"
-  mkdir -p "$TFW"
-  tar -C "$FRAMEWORK" --exclude=./.git --exclude=./node_modules --exclude=./reports --exclude=./playwright-report \
-      --exclude=./.env --exclude='./.env.*' -cf - . | tar -C "$TFW" -xf -
-  [ ! -e "$TFW/.env" ] || die "credentials leaked into the work copy"
-fi
+mkdir -p "$PW" "$TFW" "$DATA/tmp"
+tar -C "$TESTS" --exclude=./node_modules --exclude=./.autotest-run --exclude=.git --exclude=.env --exclude='.env.*' \
+    --exclude=fixtures/.auth -cf - . | tar -C "$PW" -xf -
+tar -C "$FRAMEWORK" --exclude=./node_modules --exclude=./reports --exclude=./playwright-report --exclude=.git \
+    --exclude=.env --exclude='.env.*' --exclude=fixtures/.auth -cf - . | tar -C "$TFW" -xf -
+leaked="$(find "$WORK" \( -name .env -o -name '.env.*' -o -path '*/fixtures/.auth' \) -print | head -n 1)"
+[ -z "$leaked" ] || die "credentials leaked into the work copy (${leaked#"$WORK"/})"
 # Browser profiles and other temporary files go to the data directory, not the 256 MB /tmp.
 export TMPDIR="$DATA/tmp"
 
-# 3. dotenv + mysql2 (tests/playwright/package-lock.json). Session: setup's `make e2e-install`, mounted
-# read-only at $TESTS/node_modules. Developer machine: make autotest-prepare, into $DATA/node_modules.
+# 3. The packages the framework requires (its contract's dependencies.required: dotenv, mysql2), from the project's
+# tests/playwright/package-lock.json. Session / url= run: setup's `make e2e-install`, mounted read-only at
+# $TESTS/node_modules. Developer machine: make autotest-prepare, into $DATA/node_modules. (@playwright/test: the image's.)
 if [ "$SESSION" = 1 ] || [ "$EXTERNAL" = 1 ]; then
   MODULES="$TESTS/node_modules"
-  [ -d "$MODULES/mysql2" ] && [ -d "$MODULES/dotenv" ] || die "dotenv/mysql2 missing in $MODULES - Server OPS must run make e2e-install" 2
+  INSTALL="Server OPS must run make e2e-install"
 else
   MODULES="$DATA/node_modules"
+  INSTALL="run make autotest-prepare on the host"
   WANT="$(sha256sum "$TESTS/package-lock.json" | cut -d' ' -f1)"
   [ "$(cat "$MODULES/.autotest-lock.sha256" 2>/dev/null || true)" = "$WANT" ] \
-    || die "dotenv/mysql2 are not installed for tests/playwright/package-lock.json - run make autotest-prepare on the host" 2
+    || die "the packages of tests/playwright/package-lock.json are not installed - $INSTALL" 2
 fi
+for package in $TF_REQUIRED; do
+  [ -d "$MODULES/$package" ] || die "$package (the framework's dependencies.required) is missing in $MODULES - $INSTALL" 2
+done
 export NODE_PATH="$MODULES"
-# The framework's own packages (its contract's dependencies.lock, when it has one): installed the same way into a
-# node_modules of their own - Server OPS: make e2e-install, read-only at /e2e/framework-modules; developer machine:
-# make autotest-prepare, into $DATA/tf-deps/node_modules - and on NODE_PATH after the project's.
-if [ -n "$TF_CONTRACT" ]; then
-  if [ -n "$TF_LOCK" ] && [ -f "$TFW/$TF_LOCK" ]; then
-    if [ "$SESSION" = 1 ] || [ "$EXTERNAL" = 1 ]; then
-      TF_MODULES="${E2E_FRAMEWORK_MODULES_DIR:-/e2e/framework-modules}"
-      [ -d "$TF_MODULES" ] || die "the framework's packages ($TF_LOCK) are not mounted at $TF_MODULES - Server OPS must run make e2e-install" 2
-    else
-      TF_MODULES="$DATA/tf-deps/node_modules"
-      WANT="$(sha256sum "$TFW/$TF_LOCK" | cut -d' ' -f1)"
-      [ "$(cat "$TF_MODULES/.autotest-lock.sha256" 2>/dev/null || true)" = "$WANT" ] \
-        || die "the framework's packages are not installed for tests/test-framework/$TF_LOCK - run make autotest-prepare on the host" 2
-    fi
-    export NODE_PATH="$MODULES:$TF_MODULES"
-  fi
-  for package in $TF_REQUIRED; do
-    found=0
-    for dir in $(printf '%s' "$NODE_PATH" | tr ':' ' '); do [ ! -d "$dir/$package" ] || found=1; done
-    [ "$found" = 1 ] || die "$package (the framework's dependencies.required) is in none of $NODE_PATH - run make e2e-install / make autotest-prepare" 2
-  done
-fi
 
 # 4. Credentials and test-DB access. Developer machine: written by make autotest-prepare. Session:
 # read inside the container through the read-only gate account (session-env.cjs). Both PARSED as
@@ -218,7 +188,7 @@ fi
 # The shop's own source (mail templates and other source-reading specs): setup >= 5.15 mounts it read-only
 # and names it in AUTOTEST_SHOP_SOURCE (ENV=test: a session or a developer's; never for url= runs). Set => it
 # must exist (an error, not a skip) and the framework reads it. Unset => a path that does not exist, so those
-# specs skip with the reason - the framework's default (<work>/<shop>) is this project's shop-config folder.
+# specs skip with the reason.
 if [ -n "${AUTOTEST_SHOP_SOURCE:-}" ]; then
   [ -d "$AUTOTEST_SHOP_SOURCE" ] || die "AUTOTEST_SHOP_SOURCE=$AUTOTEST_SHOP_SOURCE is not a directory - the shop's code is not mounted as setup says" 2
   export SOURCE_REPO="$AUTOTEST_SHOP_SOURCE"
@@ -227,24 +197,14 @@ else
 fi
 
 if [ "$EXTERNAL" = 1 ]; then
-  # The framework's own reviewed shop config (a project config is refused outside ENV=test); its
-  # declared LIVE baseUrl is replaced by BASE_URL, checked against the target (externalTargetBaseUrl).
+  # A stage/live run: the framework checks BASE_URL against the target (externalTargetBaseUrl).
   export AUTOTEST_TARGET="$TARGET"
-  unset SHOP_CONFIG_DIR
 else
   export AUTOTEST_TARGET=test
 fi
 # The project's own shop config (boPath, isolatedSentinels, isolatedModules): the framework reads
-# <SHOP_CONFIG_DIR>/shop.ts, so SHOP_CONFIG_DIR is the work copy of tests/playwright; the older layout
-# (tests/playwright/<shop>/<shop>.ts, no shop.ts) keeps its folder, where the framework finds <shop>.ts.
-# The old framework reads it in ENV=test only; the shared one (its contract) in every mode, external included.
-if [ "$EXTERNAL" = 0 ] || [ -n "$TF_CONTRACT" ]; then
-  if [ -f "$PW/shop.ts" ]; then
-    export SHOP_CONFIG_DIR="$PW"
-  else
-    export SHOP_CONFIG_DIR="$PW/$SHOP"
-  fi
-fi
+# <SHOP_CONFIG_DIR>/shop.ts in every mode, external included.
+export SHOP_CONFIG_DIR="$PW"
 # The framework's run lock is pid-based and every `docker compose run` is a fresh pid namespace, so it
 # stays container-local; step 0 is what keeps two runs of this project apart.
 export RUN_LOCK_DIR="$DATA/tmp/.run-locks"
@@ -255,11 +215,9 @@ unset AUTOTEST_READ_ONLY PW_READ_ONLY_TARGET AUTOTEST_TARGET_GRANT PROJECT_TEST_
   PLAYWRIGHT_DISABLE_FORCED_CHROMIUM_PROXIED_LOOPBACK PW_TEST_CONNECT_WS_ENDPOINT PW_TEST_CONNECT_HEADERS \
   PW_TEST_CONNECT_EXPOSE_NETWORK PW_TEST_REUSE_CONTEXT PW_CHROMIUM_ATTACH_TO_OTHER AUTOTEST_UNIT_RUNNER \
   AUTOTEST_ISOLATION AUTOTEST_HOST_ATTESTATION AUTOTEST_RUN_ID PROJECT_TEST_DIR
-# The project's own specs (tests/playwright/specs/**/*.spec.ts; they import the framework's fixtures from ../framework):
-# ENV=test only, from the same read-only work copy. The framework runs them as its `project` Playwright project
-# (playwright.config.ts PROJECT_TEST_DIR, explicit here; the framework would also find <SHOP_CONFIG_DIR>/specs) and skips
-# its own tests/shops/<shop>/ copies, so nothing runs twice; setup's grep/files selection applies to them as to every
-# spec. No project spec => the framework's suite as before.
+# The project's own specs (tests/playwright/specs/**/*.spec.ts; they import the framework through @tf/*): ENV=test only,
+# from the same read-only work copy. The framework runs them as its `project` Playwright project (PROJECT_TEST_DIR,
+# explicit here); setup's grep/files selection applies to them as to every spec.
 if [ "$EXTERNAL" = 0 ] && [ -n "$(find "$PW/specs" -type f \( -name '*.spec.ts' -o -name '*.spec.js' -o -name '*.spec.mjs' \) -print 2>/dev/null | head -n 1)" ]; then
   export PROJECT_TEST_DIR="$PW/specs"
 fi
@@ -276,37 +234,23 @@ else
   printf '{"runId":"%s","created":%s000,"attestationSha256":"%s"}\n' "$RUN_ID" "$(date +%s)" "$GRANT_SHA" > "$AUTOTEST_HOST_ATTESTATION"
 fi
 
-# What the suite runs with: the old framework's own files (relative to its folder), or the contract's.
-PW_CONFIG=playwright.config.ts
-RUN_TARGET=scripts/run-target.mjs
-REPORTERS=list,json,junit,html
-if [ -n "$TF_CONTRACT" ]; then
-  # The project's own config (tests/playwright/<e2e.projectConfig>, tf.config.ts) when it has one, else the kit's.
-  if [ -n "$TF_PROJECT_CONFIG" ] && [ -f "$PW/$TF_PROJECT_CONFIG" ]; then
-    PW_CONFIG="$PW/$TF_PROJECT_CONFIG"
-  else
-    PW_CONFIG="$TFW/$TF_CONFIG"
-  fi
-  RUN_TARGET="$TFW/$TF_RUN_TARGET"
-  # The unified run report (developer machine): the framework's reporter writes each test into $DATA/report's inbox
-  # (TF_REPORT_LIVE=0: no python3 in this image); make autotest-e2e's host side adds the inbox after the run.
-  REPORTERS="list,$TFW/$TF_REPORTER"
-  cd "$TFW/$TF_CWD"
+# What the suite runs with, from the contract: the project's own config (tests/playwright/<e2e.projectConfig>,
+# tf.config.ts) when it has one, else the kit's (e2e.config); run-target; the unified reporter (e2e.reporter).
+if [ -n "$TF_PROJECT_CONFIG" ] && [ -f "$PW/$TF_PROJECT_CONFIG" ]; then
+  PW_CONFIG="$PW/$TF_PROJECT_CONFIG"
 else
-  cd "$WORK/framework"
+  PW_CONFIG="$TFW/$TF_CONFIG"
 fi
+RUN_TARGET="$TFW/$TF_RUN_TARGET"
+REPORTER="$TFW/$TF_REPORTER"
+UNIT_CONFIG="$TFW/$TF_UNIT_CONFIG"
+cd "$TFW/$TF_CWD"
 if [ "$EXTERNAL" = 1 ]; then
   # 5e. External run: the hygiene the mail guard leans on, and the target/grant/base-URL rules this run
-  # depends on (no confinement proxy exists in a stage/live run, so its browser tests are not run).
-  if [ -n "$TF_CONTRACT" ]; then
-    tf_unit_gates external "$TFW/$TF_UNIT_CONFIG" \
-      || die "refusing: the framework's hygiene / target rules fail with this image's Playwright (see above)"
-  else
-    env -u PLAYWRIGHT_JSON_OUTPUT_FILE -u PLAYWRIGHT_HTML_OUTPUT_DIR \
-      playwright test --config=playwright.unit.config.ts tests-unit/networkHygiene.unit.spec.ts tests-unit/mailSafety.unit.spec.ts \
-      tests-unit/runTarget.unit.spec.ts tests-unit/targetGrant.unit.spec.ts tests-unit/externalTarget.unit.spec.ts --reporter=line \
-      || die "refusing: the framework's hygiene / target rules fail with this image's Playwright (see above)"
-  fi
+  # depends on (no confinement proxy exists in a stage/live run, so its browser tests are not run): the contract's
+  # e2e.unitGates.external.
+  tf_unit_gates external "$UNIT_CONFIG" \
+    || die "refusing: the framework's hygiene / target rules fail with this image's Playwright (see above)"
   # 6e. Exactly the tests that DECLARE the target's tag, read-only, granted by run-target (the gate stops
   # any other AUTOTEST_TARGET=stage|live run), AND-ed with setup's selection and its reporters ("$@").
   # The mail-safety gate measures through asana.local MCP: unreachable / no key here => not proven =>
@@ -327,33 +271,20 @@ fi
 # network/import hygiene AND the hermetic confinement tests - a real browser through the allowlist
 # proxy (redirect hops, IP literals, WebRTC, service workers) and a child run with the real config and
 # fixtures (proxy bypass switches refused). If the confinement did not take here, the suite stops.
-# Their own report goes to the console only (the session's report.json is the suite's).
-# The shared framework names the same gates in its contract (e2e.unitGates.isolated, in this order).
-if [ -n "$TF_CONTRACT" ]; then
-  tf_unit_gates isolated "$TFW/$TF_UNIT_CONFIG" \
-    || die "refusing: the framework's hygiene or confinement does not hold with this image's Playwright/Chromium (see the failed unit tests)"
-else
-  env -u PLAYWRIGHT_JSON_OUTPUT_FILE -u PLAYWRIGHT_HTML_OUTPUT_DIR \
-    playwright test --config=playwright.unit.config.ts tests-unit/networkHygiene.unit.spec.ts tests-unit/mailSafety.unit.spec.ts \
-    --grep 'network hygiene|route.continue|imports a value from @playwright/test' --reporter=line \
-    || die "refusing: the framework's network/import hygiene fails (see above)"
-  # (round 5 F11: also the suites that lean on Playwright's private fields - _tags, _defaultLaunchOptions)
-  env -u PLAYWRIGHT_JSON_OUTPUT_FILE -u PLAYWRIGHT_HTML_OUTPUT_DIR \
-    playwright test --config=playwright.unit.config.ts tests-unit/confinementProxy.unit.spec.ts \
-    tests-unit/confinement.browser.unit.spec.ts tests-unit/isolatedWiring.unit.spec.ts tests-unit/isolatedBypass.unit.spec.ts \
-    tests-unit/runTarget.unit.spec.ts tests-unit/targetGrant.unit.spec.ts --reporter=line \
-    || die "refusing: the framework's confinement does not hold with this image's Playwright/Chromium (see the failed unit tests)"
-fi
+# Their own report goes to the console only (the session's report.json is the suite's). The gates are the contract's
+# e2e.unitGates.isolated, in its order.
+tf_unit_gates isolated "$UNIT_CONFIG" \
+  || die "refusing: the framework's hygiene or confinement does not hold with this image's Playwright/Chromium (see the failed unit tests)"
 
 # ENV=test runs only the tests allowed there: a project test declares where it may run (@env:test|stage|live,
 # references/tags.md of the project-tests skill, 2026-12-03); one that declares environments but not @env:test
 # (a STAGE/LIVE-only check: sitemap freshness, imports running) is left out. Framework tests declare none and run.
 # Playwright keeps only the last --grep-invert, so a caller's own (Server OPS' tag rule) is OR-ed into this one.
-# A session keeps the caller's reporters (setup-server reads them); with the shared framework its unified reporter is
-# added to each --reporter= list (or, with none given, list + it), writing to $DATA/tf-report (not the HTML report's
-# $DATA/report, which Playwright's HTML reporter empties).
+# A session keeps the caller's reporters (setup-server reads them) and adds the unified reporter to each --reporter=
+# list (or, with none given, list + it), writing to $DATA/tf-report (not the HTML report's $DATA/report, which
+# Playwright's HTML reporter empties).
 TF_ADD_REPORTER=""
-[ "$SESSION" = 0 ] || [ -z "$TF_CONTRACT" ] || TF_ADD_REPORTER="$TFW/$TF_REPORTER"
+[ "$SESSION" = 0 ] || TF_ADD_REPORTER="$REPORTER"
 ENV_RULE='^(?!.*@env:test\b).*@env:'
 n=$#; inv=''; seen_reporter=0
 while [ "$n" -gt 0 ]; do
@@ -385,28 +316,23 @@ if [ "$SESSION" = 1 ]; then
   exit "$rc"
 fi
 
-# 6. Reports: list + html + junit + machine-readable JSON, all in the data directory (0700/0600).
+# 6. Reports: the list on the console and the unified run report - the framework's reporter writes each test into
+# $DATA/report's inbox (TF_REPORT_LIVE=0: no python3 in this image); make autotest-e2e's host side made the report
+# (tf report init) before this run and adds the inbox after it. Attachments under $RESULTS (0700/0600).
 rm -rf "$RESULTS"
 mkdir -p "$RESULTS"
-export PLAYWRIGHT_JSON_OUTPUT_NAME="$RESULTS/results.json"
-export PLAYWRIGHT_JUNIT_OUTPUT_NAME="$RESULTS/junit.xml"
-export PLAYWRIGHT_HTML_OUTPUT_DIR="$RESULTS/html"
-export PLAYWRIGHT_HTML_OPEN=never
-if [ -n "$TF_CONTRACT" ]; then
-  # The unified report: the host made $DATA/report (tf report init) before this run and adds the inbox after it.
-  export TF_REPORT_DIR="$DATA/report" TF_REPORT_LIVE=0 TF_REPORT_KIND=e2e
-fi
+export TF_REPORT_DIR="$DATA/report" TF_REPORT_LIVE=0 TF_REPORT_KIND=e2e
 
 set +e
 if [ "$READ_ONLY" = 1 ]; then
-  # The read-only check: scripts/run-target.mjs selects the tests that DECLARE @deploy (AND-ed with
+  # The read-only check: run-target selects the tests that DECLARE @deploy (AND-ed with
   # "$@"), runs exactly those, read-only, and hands the gate a grant it verifies - the only way an
   # isolated run that is not proven SAFE may start.
   node "$RUN_TARGET" @deploy --read-only -- --config="$PW_CONFIG" \
-    --reporter="$REPORTERS" --output="$RESULTS/test-output" "$@"
+    --reporter="list,$REPORTER" --output="$RESULTS/test-output" "$@"
 else
   # A full run: the framework's gate stops it before the first test unless isolation is confirmed.
-  playwright test --config="$PW_CONFIG" --reporter="$REPORTERS" \
+  playwright test --config="$PW_CONFIG" --reporter="list,$REPORTER" \
     --output="$RESULTS/test-output" --grep-invert="$ENV_RULE" "$@"
 fi
 rc=$?
@@ -418,7 +344,7 @@ if [ -n "$OWNER" ]; then
   if [ "$(id -u):$(id -g)" = "$OWNER" ]; then :
   elif [ "$(id -u)" = 0 ]; then
     chown -R "$OWNER" "$RESULTS" || { echo "run-e2e: could not hand $RESULTS to $OWNER - the results are unreadable for the user" >&2; exit 4; }
-    if [ -n "$TF_CONTRACT" ] && [ -d "$DATA/report" ]; then
+    if [ -d "$DATA/report" ]; then
       chown -R "$OWNER" "$DATA/report" || { echo "run-e2e: could not hand $DATA/report to $OWNER - the report is unreadable for the user" >&2; exit 4; }
     fi
   else

@@ -73,7 +73,7 @@ check_stack_dns() {
 
 # read_tf_contract CONTRACT_JS CONTRACT CAPABILITY... (the shared test framework, app/tests/test-framework): the
 # contract's values as tf-contract.cjs checked and printed them, PARSED (never sourced), known keys only, into TF_CWD,
-# TF_CONFIG, TF_PROJECT_CONFIG, TF_RUN_TARGET, TF_UNIT_CONFIG, TF_REPORTER, TF_LOCK, TF_REQUIRED and TF_GATES (one
+# TF_CONFIG, TF_PROJECT_CONFIG, TF_RUN_TARGET, TF_UNIT_CONFIG, TF_REPORTER, TF_REQUIRED and TF_GATES (one
 # "<external|isolated><TAB><spec names><TAB><grep>" line per unit gate). A refused contract => return 2.
 read_tf_contract() {
   _tf_js="$1"; shift
@@ -84,7 +84,7 @@ read_tf_contract() {
     _tf_key="${_tf_line%%=*}"
     _tf_val="${_tf_line#*=}"
     case "$_tf_key" in
-      TF_CWD|TF_CONFIG|TF_PROJECT_CONFIG|TF_RUN_TARGET|TF_UNIT_CONFIG|TF_REPORTER|TF_LOCK|TF_REQUIRED) eval "$_tf_key=\$_tf_val" ;;
+      TF_CWD|TF_CONFIG|TF_PROJECT_CONFIG|TF_RUN_TARGET|TF_UNIT_CONFIG|TF_REPORTER|TF_REQUIRED) eval "$_tf_key=\$_tf_val" ;;
       TF_GATE) TF_GATES="$TF_GATES$_tf_val
 " ;;
       *) echo "run-e2e: unexpected key '$_tf_key' from $_tf_js" >&2; return 2 ;;

@@ -128,8 +128,6 @@ class Project:
             "PROJECT_DOCKER_DIRECTORY": str(self.directory),
             # make e2e-install's npm dependencies of the specs: outside tests/playwright, mounted read-only.
             "PROJECT_E2E_MODULES_DIRECTORY": str(self.directory / ".generated/e2e/node_modules"),
-            # ... and the shared test framework's own packages (its runner contract's dependencies.lock), beside them.
-            "PROJECT_E2E_FRAMEWORK_MODULES_DIRECTORY": str(self.directory / ".generated/e2e-framework/node_modules"),
             # The specs and their configuration Playwright mounts (a test session's own data directories instead).
             "PROJECT_E2E_TESTS_DIRECTORY": str(self.root / "app/tests/playwright"),
             "PROJECT_E2E_CONFIG_DIRECTORY": str(self.root / "app/config/playwright"),
@@ -158,11 +156,10 @@ class Project:
             self.process_env.update(PROJECT_E2E_TESTS_DIRECTORY=str(self.session['tests']),
                                     PROJECT_E2E_CONFIG_DIRECTORY=str(self.session['config']),
                                     PROJECT_E2E_SHOP_DIRECTORY=str(self.session['app']))
-        # The shared test framework (app/tests/test-framework; a session's E2E_FRAMEWORK_DIRECTORY): mounted read-only
-        # at /e2e/framework, and followed by setup's runner, only when its runner contract is there.
-        framework = self.session.get('framework') if self.session else self.root / 'app/tests/test-framework'
-        if framework and (Path(framework) / TEST_FRAMEWORK_CONTRACT).is_file():
-            self.process_env['PROJECT_E2E_FRAMEWORK_DIRECTORY'] = str(framework)
+        # The shared test framework setup's e2e runner runs (app/tests/test-framework; a session's own
+        # E2E_FRAMEWORK_DIRECTORY), read-only at /e2e/framework; project_e2e refuses a run without its runner contract.
+        self.process_env['PROJECT_E2E_FRAMEWORK_DIRECTORY'] = str(
+            self.session['framework'] if self.session else self.root / 'app/tests/test-framework')
         # The e2e configuration: the project's (or a session's) config/playwright/ when it holds any file, else setup's
         # own runner (docker/runtime/e2e: run-e2e.sh for make autotest-prepare / autotest-e2e and Server OPS sessions,
         # with the autotest overlay in ENV=test). A project's own directory replaces setup's as a whole.
@@ -301,8 +298,8 @@ class Project:
         # setup's e2e runner in ENV=test: the stack has no way out (the project's compose/test.yaml merges on top).
         if environment == 'test' and 'playwright' in services and self.e2e_runner == 'setup':
             self.command += ["-f", str(DOCKER_ROOT / "docker/playwright/autotest.yml")]
-        # The shared test framework, read-only, when the project (or the session) has its runner contract.
-        if 'playwright' in services and self.process_env.get('PROJECT_E2E_FRAMEWORK_DIRECTORY'):
+        # ... and the shared test framework it runs, read-only.
+        if 'playwright' in services and self.e2e_runner == 'setup':
             self.command += ["-f", str(DOCKER_ROOT / "docker/playwright/test-framework.yml")]
         # ENV=test's outside-service simulator unless MOCKS=off (project_mock).
         from project_mock import compose_files as mock_compose_files

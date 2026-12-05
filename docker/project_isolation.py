@@ -41,9 +41,10 @@ def validate_test_model(project, model):
 # (specs, their configuration, the shop code) lives in absolute data directories outside it. ENV=test is confined from
 # its rendered model: every network internal, no published port, no extra host, no Docker socket, every service with
 # few capabilities, no-new-privileges and memory, swap and process limits; Playwright with a read-only root.
-SESSION_KEYS = {'tests': 'E2E_TESTS_DIRECTORY', 'config': 'E2E_CONFIG_DIRECTORY', 'app': 'TEST_APP_SOURCE'}
-# Given only by a session whose specs use the shared test framework (its checkout, mounted read-only like the others).
-OPTIONAL_SESSION_KEYS = {'framework': 'E2E_FRAMEWORK_DIRECTORY'}
+# framework: the shared test framework's checkout of the trusted commit (app/tests/test-framework), which setup's e2e
+# runner runs.
+SESSION_KEYS = {'tests': 'E2E_TESTS_DIRECTORY', 'config': 'E2E_CONFIG_DIRECTORY', 'app': 'TEST_APP_SOURCE',
+                'framework': 'E2E_FRAMEWORK_DIRECTORY'}
 # What the services' entrypoints need as root before they drop to their own user (chown, gosu, binding :80).
 SESSION_CAPABILITIES = ('CHOWN', 'DAC_OVERRIDE', 'FOWNER', 'FSETID', 'KILL', 'NET_BIND_SERVICE', 'SETGID', 'SETUID')
 SESSION_PIDS, PLAYWRIGHT_PIDS = 512, 1024
@@ -63,8 +64,7 @@ def session_directories(project, settings, environment):
     if environment not in ('local', 'test'):
         raise ValueError('TEST_SESSION=on is for a test session\'s ENV=local and ENV=test only')
     found = {}
-    optional = {name: key for name, key in OPTIONAL_SESSION_KEYS.items() if settings.get(key)}
-    for name, key in {**SESSION_KEYS, **optional}.items():
+    for name, key in SESSION_KEYS.items():
         value = str(settings.get(key) or '')
         path = Path(value)
         if not path.is_absolute() or '..' in path.parts or path.is_symlink() or not path.is_dir():

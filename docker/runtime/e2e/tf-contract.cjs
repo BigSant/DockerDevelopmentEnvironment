@@ -4,8 +4,9 @@
 //   node tf-contract.cjs <contract.json> <capability setup advertises>...
 //
 // Prints KEY=VALUE lines that run-e2e.sh PARSES (read_tf_contract in e2e-lib.sh; never sourced):
-//   TF_CWD, TF_CONFIG, TF_PROJECT_CONFIG, TF_RUN_TARGET, TF_UNIT_CONFIG, TF_REPORTER, TF_LOCK  (paths inside the
-//   framework, TF_PROJECT_CONFIG inside the project's tests), TF_REQUIRED (package names, space separated) and one
+//   TF_CWD, TF_CONFIG, TF_PROJECT_CONFIG, TF_RUN_TARGET, TF_UNIT_CONFIG, TF_REPORTER (paths inside the framework,
+//   TF_PROJECT_CONFIG inside the project's tests), TF_REQUIRED (package names, space separated; the project installs
+//   them from tests/playwright/package-lock.json) and one
 //   TF_GATE=<external|isolated><TAB><spec names, space separated><TAB><grep> line per unit gate, in the contract's order.
 // Anything this setup does not know (another contract version, a capability it does not advertise, a path that leaves
 // its directory, a name or pattern with unexpected characters) => the reason on stderr, exit 2.
@@ -76,7 +77,6 @@ function main(argv) {
     `TF_RUN_TARGET=${relative(e2e.runTarget, 'e2e.runTarget')}`,
     `TF_UNIT_CONFIG=${relative(e2e.unitConfig, 'e2e.unitConfig')}`,
     `TF_REPORTER=${relative(e2e.reporter, 'e2e.reporter')}`,
-    `TF_LOCK=${relative(dependencies.lock, 'dependencies.lock', true)}`,
     `TF_REQUIRED=${required.join(' ')}`,
     ...gates(unitGates.external, 'external'),
     ...gates(unitGates.isolated, 'isolated'),

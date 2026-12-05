@@ -89,39 +89,62 @@ class E2eTest(unittest.TestCase):
             with self.subTest(memory=memory, environment=environment), self.assertRaisesRegex(ValueError, message):
                 project_e2e.run(local, memory=memory, run_env=environment)
 
-    def framework(self, project, lock=True):
-        """The shared test framework (app/tests/test-framework with its runner contract) in project; its `tf` records
-        every call in tf.log and fails with exit 1 when TF_FAIL is set."""
+    def framework(self, project, contract=True):
+        """setup's e2e runner with the shared test framework (app/tests/test-framework); its `tf` records every call in
+        tf.log and fails with exit 1 when TF_FAIL is set."""
         framework = self.root / "app/tests/test-framework"
         (framework / "runner").mkdir(parents=True, exist_ok=True)
-        contract = json.loads((ROOT / "tests/autotest/fixtures/tf-contract.json").read_text())
-        if not lock:
-            contract["dependencies"].pop("lock")
-        (framework / "runner/contract.json").write_text(json.dumps(contract))
+        if contract:
+            (framework / "runner/contract.json").write_text((ROOT / "tests/autotest/fixtures/tf-contract.json").read_text())
         (framework / "runner/tf").write_text(
             "import os, sys\n"
             f"open({str(self.root / 'tf.log')!r}, 'a').write(' '.join(sys.argv[1:]) + '\\n')\n"
             "sys.exit(1 if os.environ.get('TF_FAIL') else 0)\n")
-        project.process_env.update(PROJECT_E2E_FRAMEWORK_DIRECTORY=str(framework),
-                                   PROJECT_E2E_FRAMEWORK_MODULES_DIRECTORY=str(self.root / "app/.generated/e2e-framework/node_modules"))
+        project.e2e_runner = "setup"
+        project.process_env["PROJECT_E2E_FRAMEWORK_DIRECTORY"] = str(framework)
         return framework
 
     def tf_calls(self):
         path = self.root / "tf.log"
         return path.read_text().splitlines() if path.exists() else []
 
-    def test_a_developer_run_with_the_shared_framework_gets_the_unified_report_on_the_host(self):
+    def test_setups_runner_runs_only_through_the_shared_framework(self):
         local, _ = self.project()
         test, calls = self.project("test", command="sh /e2e/config/run-e2e.sh --server-ops-session")
+        self.framework(local, contract=False)
+        self.framework(test, contract=False)
+        commands = []
+        with patch("project_testing.test_project", lambda given: test), \
+                patch("subprocess.run", lambda command, **options: commands.append(command) or SimpleNamespace(returncode=0)):
+            for keywords in ({}, {"url": "https://stage.example.com/"}):
+                with self.subTest(**keywords), self.assertRaisesRegex(
+                        ValueError, r"this project has no tests/test-framework \(git submodule update --init "
+                                    r"tests/test-framework\); setup runs e2e only through the shared test framework"):
+                    project_e2e.run(local, **keywords)
+        self.assertEqual((calls, commands), ([], []), "refused before Docker")
+        framework = self.framework(local)
+        with patch("subprocess.run", lambda command, **options: commands.append(command) or SimpleNamespace(returncode=0)):
+            project_e2e.run(local, url="https://stage.example.com/", run_env="AUTOTEST_MAIL_CHECK_URL=https://x.example/{project}")
+        docker = commands[-1]
+        self.assertIn(f"{framework}:/e2e/framework:ro", docker)
+        self.assertIn("AUTOTEST_MAIL_CHECK_URL=https://x.example/{project}", docker)
+        self.assertFalse([item for item in docker if "framework-modules" in item], "the project installs what it requires")
+        plain, _ = self.project()
+        commands.clear()
+        with patch("subprocess.run", lambda command, **options: commands.append(command) or SimpleNamespace(returncode=0)):
+            project_e2e.run(plain, url="https://stage.example.com/")
+        self.assertFalse([item for item in commands[-1] if "/e2e/framework" in item], "a project's own runner: no framework")
+
+    def test_a_developer_run_gets_the_unified_report_on_the_host(self):
+        local, _ = self.project()
+        test, calls = self.project("test", command="sh /e2e/config/run-e2e.sh --server-ops-session")
+        self.framework(test)
         run_id = "0123456789abcdef0123456789abcdef"
         developer = f"sh /e2e/config/run-e2e.sh --run-id {run_id} --owner 1000:1000"
+        report = self.root / "data/playwright/report"
         with patch("project_testing.test_project", lambda given: test):
-            project_e2e.run(local, command=developer)
-            self.assertEqual(self.tf_calls(), [], "no framework: no report, the run as before")
-            self.framework(test)
             project_e2e.run(local)
             self.assertEqual(self.tf_calls(), [], "a session's run (no --run-id): setup-server reads its own reports")
-            report = self.root / "data/playwright/report"
 
             def failing(args, profiles=None):
                 calls.append((args, profiles))
@@ -144,52 +167,6 @@ class E2eTest(unittest.TestCase):
             self.assertEqual(calls[-1][0][-4:], ["--run-id", run_id, "--owner", "1000:1000"], "the command itself unchanged")
             with patch.dict(os.environ, {"TF_FAIL": "1"}):
                 project_e2e.run(local, command=developer)  # a report that fails changes nothing about the run
-
-    def test_the_shared_framework_is_mounted_and_installed_like_the_specs(self):
-        local, calls = self.project()
-        framework = self.framework(local)
-        (framework / "runner/package.json").write_text('{"dependencies": {"dotenv": "16"}}')
-        (framework / "runner/package-lock.json").write_text('{"lockfileVersion": 3}')
-        tests = self.root / "app/tests/playwright"
-        (tests / "package.json").write_text("{}")
-        (tests / "package-lock.json").write_text('{"lockfileVersion": 3}')
-        installs = []
-
-        def npm_ci(args, **keywords):
-            if args[:2] == ["docker", "run"]:
-                installs.append(args)
-                target = Path(args[args.index("--workdir") - 1].split(":")[0])
-                (target / "node_modules/dotenv").mkdir(parents=True, exist_ok=True)
-            return SimpleNamespace(returncode=0, stdout=b"")
-        with patch("subprocess.run", npm_ci):
-            self.assertTrue(project_e2e.install(local))
-            self.assertEqual([args[args.index("--workdir") - 1] for args in installs],
-                             [f"{self.root / 'app/.generated/e2e'}:/e2e/install",
-                              f"{self.root / 'app/.generated/e2e-framework'}:/e2e/install"])
-            self.assertEqual((self.root / "app/.generated/e2e-framework/package-lock.json").read_text(), '{"lockfileVersion": 3}')
-            self.assertFalse(project_e2e.install(local), "both cached by their own marker")
-            (framework / "runner/package-lock.json").write_text('{"lockfileVersion": 3, "x": 1}')
-            self.assertTrue(project_e2e.install(local))
-            self.assertEqual(len(installs), 3, "only the framework's changed lock installs again")
-        self.assertTrue((self.root / "app/.generated/e2e-framework/node_modules").is_dir())
-        commands = []
-        with patch("subprocess.run", lambda command, **options: commands.append(command) or SimpleNamespace(returncode=0)):
-            project_e2e.run(local, url="https://stage.example.com/", run_env="AUTOTEST_MAIL_CHECK_URL=https://x.example/{project}")
-        docker = commands[-1]
-        self.assertIn(f"{framework}:/e2e/framework:ro", docker)
-        self.assertIn(f"{self.root / 'app/.generated/e2e-framework/node_modules'}:/e2e/framework-modules:ro", docker)
-        self.assertIn("AUTOTEST_MAIL_CHECK_URL=https://x.example/{project}", docker)
-        contract = json.loads((framework / "runner/contract.json").read_text())
-        contract["dependencies"]["lock"] = "../playwright/package-lock.json"
-        (framework / "runner/contract.json").write_text(json.dumps(contract))
-        with self.assertRaisesRegex(ValueError, "not a package-lock.json inside it"):
-            project_e2e.install(local)
-        plain, _ = self.project()
-        plain.process_env.pop("PROJECT_E2E_FRAMEWORK_DIRECTORY", None)
-        commands.clear()
-        with patch("subprocess.run", lambda command, **options: commands.append(command) or SimpleNamespace(returncode=0)):
-            project_e2e.run(plain, url="https://stage.example.com/")
-        self.assertFalse([item for item in commands[-1] if "/e2e/framework" in item], "no framework: no mount")
 
     def test_bad_selections_are_refused_before_anything_runs(self):
         local, calls = self.project()

@@ -50,10 +50,12 @@ where="$(integrations_enabled_in env/common.env env/test.env)" \
   || die "refusing: $where - e2e needs every integration switched off (remove it and re-run make test-prepare)"
 [ -z "${INTEGRATIONS_ENABLED:-}" ] || die "refusing: INTEGRATIONS_ENABLED is set in the environment"
 
-# Round 5 P7: setup mounts tests/playwright READ-ONLY into the Playwright container, so a developer's
-# framework/.env (STAGE/LIVE credentials) or cached sessions there would be readable in the run; the same for the
-# shared test framework (tests/test-framework, mounted at /e2e/framework).
-why="$(dev_credentials_in tests/playwright/framework)" || die "refusing: $why"
+# setup runs e2e only through the shared test framework (tests/test-framework with its runner contract).
+[ -f tests/test-framework/runner/contract.json ] \
+  || die "this project has no tests/test-framework (git submodule update --init tests/test-framework); setup runs e2e only through the shared test framework" 2
+# Round 5 P7: setup mounts tests/playwright and tests/test-framework READ-ONLY into the Playwright container, so a
+# developer's .env (STAGE/LIVE credentials) or cached sessions there would be readable in the run.
+why="$(dev_credentials_in tests/playwright)" || die "refusing: $why"
 why="$(dev_credentials_in tests/test-framework)" || die "refusing: $why"
 
 # ── 2. Locality: ONE verified local Docker endpoint, THIS compose project's containers ─────────────
@@ -155,13 +157,10 @@ done
 # same image on Docker's ordinary bridge network, into the data directory the service mounts.
 OUT=".generated/test/data/playwright"   # setup mounts it as /e2e/data in the ENV=test Playwright service
 mkdir -p "$OUT"
-pw_image() {
-  IMAGE="$(dk image ls --filter label=setup.service=playwright --format '{{.Repository}}:{{.Tag}}' | awk -v v="playwright-$PW_VERSION" 'index($0, v) == 1 && !f { print; f = 1 }')"
-  [ -n "$IMAGE" ] || die "the Playwright image playwright-$PW_VERSION is not built yet: run 'make e2e cmd=true' once, then this script again" 2
-}
 WANT="$(sha256sum tests/playwright/package-lock.json | cut -d' ' -f1)"
 if [ "$(cat "$OUT/node_modules/.autotest-lock.sha256" 2>/dev/null || true)" != "$WANT" ]; then
-  pw_image
+  IMAGE="$(dk image ls --filter label=setup.service=playwright --format '{{.Repository}}:{{.Tag}}' | awk -v v="playwright-$PW_VERSION" 'index($0, v) == 1 && !f { print; f = 1 }')"
+  [ -n "$IMAGE" ] || die "the Playwright image playwright-$PW_VERSION is not built yet: run 'make e2e cmd=true' once, then this script again" 2
   rm -rf "$OUT/node_modules"
   dk run --rm --network bridge --user "$(id -u):$(id -g)" -e HOME=/tmp -e npm_config_cache=/tmp/.npm \
     -v "$ROOT/tests/playwright:/cfg:ro" -v "$ROOT/$OUT:/deps" -w /deps --entrypoint sh "$IMAGE" \
@@ -169,29 +168,6 @@ if [ "$(cat "$OUT/node_modules/.autotest-lock.sha256" 2>/dev/null || true)" != "
     || die "npm ci of tests/playwright/package-lock.json failed"
   echo "$WANT" > "$OUT/node_modules/.autotest-lock.sha256"
 fi
-# The shared test framework (tests/test-framework with its runner contract): its own lock file (the contract's
-# dependencies.lock) the same way, into $OUT/tf-deps/node_modules, which run-e2e.sh puts on NODE_PATH after the above.
-TF_CONTRACT_FILE=tests/test-framework/runner/contract.json
-if [ -f "$TF_CONTRACT_FILE" ]; then
-  TF_LOCK="$(python3 -c 'import json, sys; print((json.load(open(sys.argv[1])).get("dependencies") or {}).get("lock") or "")' "$TF_CONTRACT_FILE")" \
-    || die "$TF_CONTRACT_FILE is not readable JSON" 2
-  [[ -z "$TF_LOCK" || ( "$TF_LOCK" =~ ^([A-Za-z0-9_][A-Za-z0-9_.-]*/)*package-lock\.json$ && "$TF_LOCK" != *..* ) ]] \
-    || die "the test framework's dependencies.lock '$TF_LOCK' is not a package-lock.json inside it" 2
-  if [ -n "$TF_LOCK" ] && [ -f "tests/test-framework/$TF_LOCK" ]; then
-    TF_WANT="$(sha256sum "tests/test-framework/$TF_LOCK" | cut -d' ' -f1)"
-    if [ "$(cat "$OUT/tf-deps/node_modules/.autotest-lock.sha256" 2>/dev/null || true)" != "$TF_WANT" ]; then
-      pw_image
-      rm -rf "$OUT/tf-deps"
-      mkdir -p "$OUT/tf-deps"
-      dk run --rm --network bridge --user "$(id -u):$(id -g)" -e HOME=/tmp -e npm_config_cache=/tmp/.npm \
-        -v "$ROOT/tests/test-framework/$(dirname "$TF_LOCK"):/cfg:ro" -v "$ROOT/$OUT/tf-deps:/deps" -w /deps --entrypoint sh "$IMAGE" \
-        -c 'cp /cfg/package.json /cfg/package-lock.json . && npm ci --ignore-scripts --no-audit --no-fund --loglevel=error' \
-        || die "npm ci of tests/test-framework/$TF_LOCK failed"
-      echo "$TF_WANT" > "$OUT/tf-deps/node_modules/.autotest-lock.sha256"
-    fi
-  fi
-fi
-
 # ── 6. Writes: ENV=test database only, one transaction ───────────────────────────────────────────
 #  - the two accounts get their @example.test addresses and the fresh hashes, the FO customer the fresh marker as lastname;
 #  - the dev data set keeps the shop in maintenance (PS_SHOP_ENABLE empty => 503); e2e needs it open;

@@ -37,7 +37,7 @@ services:
       TEST_SESSION: ${TEST_SESSION-}
       E2E_TESTS_DIRECTORY: ${E2E_TESTS_DIRECTORY-}
       E2E_CONFIG_DIRECTORY: ${E2E_CONFIG_DIRECTORY-}
-      # Optional: the shared test framework's checkout (app/tests/test-framework) when the session's specs use it.
+      # ... and the shared test framework's checkout (app/tests/test-framework) setup's e2e runner runs.
       E2E_FRAMEWORK_DIRECTORY: ${E2E_FRAMEWORK_DIRECTORY-}
       TEST_APP_SOURCE: ${TEST_APP_SOURCE-}
       # The session's id (label setup.session on every container and network) and the cgroup slice its containers join.

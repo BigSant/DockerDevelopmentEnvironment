@@ -196,10 +196,11 @@ define('_DB_PREFIX_', 'custom_');
         scaffold(self.root/'shop')
         app=self.root/'shop/app'
         content=self.root/'content'
-        for name in ('tests','config','public'):
+        for name in ('tests','config','public','framework'):
             (content/name).mkdir(parents=True)
         (content/'public/index.php').write_text('<?php echo "client";')
         session=(f'TEST_SESSION=on\nE2E_TESTS_DIRECTORY={content}/tests\nE2E_CONFIG_DIRECTORY={content}/config\n'
+                 f'E2E_FRAMEWORK_DIRECTORY={content}/framework\n'
                  f'TEST_APP_SOURCE={content}/public\nTEST_SESSION_ID=ts-0123456789ab\nTEST_CGROUP_PARENT=setup-server-test.slice\n')
         (app/'env/local.env').write_text('DOMAIN=shop.localhost\nDATABASE_NAME=shop\nDATABASE_USER=local\nDATABASE_ROOT_PASSWORD=r\n'
                                          'DATABASE_PASSWORD=p\nLOCALHOST_PORT=32001\nLOCALHOST_PORT_SSL=32002\n' + session)
@@ -211,7 +212,7 @@ define('_DB_PREFIX_', 'custom_');
             initialize_test(Project(app))
         return app, content
 
-    def test_the_shared_test_framework_is_mounted_read_only_only_with_its_contract(self):
+    def test_setups_e2e_runner_always_mounts_the_shared_test_framework_read_only(self):
         scaffold(self.root/'shop')
         app=self.root/'shop/app'
         (app/'env/local.env').write_text('DOMAIN=shop.localhost\nDATABASE_NAME=shop\nDATABASE_USER=local\nDATABASE_ROOT_PASSWORD=r\nDATABASE_PASSWORD=p\nLOCALHOST_PORT=32001\nLOCALHOST_PORT_SSL=32002\n')
@@ -220,35 +221,28 @@ define('_DB_PREFIX_', 'custom_');
         (app/'env/test.env').write_text('TEST_TLS=self-signed\nTEST_HOST_ROUTE=off\n')
         with patch('project_bootstrap.prepare_host'),contextlib.redirect_stdout(io.StringIO()):
             initialize_test(Project(app))
-        framework=app/'tests/test-framework'
-        (framework/'runner').mkdir(parents=True)
         mounts=lambda: {volume['target']: volume for volume in Project(app,'test').model()['services']['playwright']['volumes']}
-        self.assertNotIn('/e2e/framework', mounts(), 'a framework checkout without its runner contract: nothing changes')
-        (framework/'runner/contract.json').write_text('{"contract": "tf-runner/1"}\n')
         found=mounts()
-        self.assertEqual((Path(found['/e2e/framework']['source']), found['/e2e/framework'].get('read_only')), (framework, True))
-        self.assertEqual((Path(found['/e2e/framework-modules']['source']), found['/e2e/framework-modules'].get('read_only')),
-                         (app/'.generated/e2e-framework/node_modules', True))
+        self.assertEqual((Path(found['/e2e/framework']['source']), found['/e2e/framework'].get('read_only')),
+                         (app/'tests/test-framework', True), 'mounted whatever is there: make e2e refuses a run without it')
         self.assertEqual(Path(found['/e2e/tests']['source']), app/'tests/playwright', 'the specs stay where they were')
+        self.assertNotIn('/e2e/framework-modules', found, 'the project installs what the framework requires')
+        (app/'config/playwright').mkdir(parents=True)
+        (app/'config/playwright/playwright.config.cjs').write_text('module.exports = {};\n')
+        self.assertNotIn('/e2e/framework', mounts(), 'a project\'s own runner gets nothing of setup\'s')
 
     def test_a_session_mounts_its_own_shared_test_framework_read_only(self):
         app, content = self.session_project('playwright')
         (app/'tests/test-framework/runner').mkdir(parents=True)
-        (app/'tests/test-framework/runner/contract.json').write_text('{"contract": "tf-runner/1"}\n')
-        volumes=lambda: {volume['target']: volume for volume in Project(app,'test').model()['services']['playwright']['volumes']}
-        self.assertNotIn('/e2e/framework', volumes(), 'a session takes the framework from its own E2E_FRAMEWORK_DIRECTORY only')
-        (content/'framework/runner').mkdir(parents=True)
-        (content/'framework/runner/contract.json').write_text('{"contract": "tf-runner/1"}\n')
-        for name in ('local.env', 'test.env'):
-            with (app/'env'/name).open('a') as file: file.write(f'E2E_FRAMEWORK_DIRECTORY={content}/framework\n')
         test=Project(app,'test')
         self.assertEqual(test.session['framework'], content/'framework')
-        mounts=volumes()
-        self.assertEqual((Path(mounts['/e2e/framework']['source']), mounts['/e2e/framework'].get('read_only')), (content/'framework', True))
+        mounts={volume['target']: volume for volume in test.model()['services']['playwright']['volumes']}
+        self.assertEqual((Path(mounts['/e2e/framework']['source']), mounts['/e2e/framework'].get('read_only')),
+                         (content/'framework', True), 'the session\'s framework, never the tree\'s own checkout')
         test.validate_test_isolation('playwright')
         for name in ('local.env', 'test.env'):
             path=app/'env'/name
-            path.write_text(path.read_text().replace(f'E2E_FRAMEWORK_DIRECTORY={content}/framework', f'E2E_FRAMEWORK_DIRECTORY={content}/missing'))
+            path.write_text(path.read_text().replace(f'E2E_FRAMEWORK_DIRECTORY={content}/framework\n', ''))
         with self.assertRaisesRegex(ValueError, 'E2E_FRAMEWORK_DIRECTORY must be an existing absolute directory'):
             Project(app,'test')
 

@@ -13,10 +13,10 @@ spec's import of @playwright/test resolves to /e2e/node_modules, the other packa
 Every Playwright container (ENV=test and url=) runs as the account that started it, with PLAYWRIGHT_MEMORY,
 PLAYWRIGHT_CPUS and at most 1024 processes, no capabilities and no-new-privileges: the specs are code from a branch.
 
-The shared test framework (app/tests/test-framework) counts only when its runner contract (runner/contract.json) is
-there: every run then mounts it read-only as /e2e/framework, make e2e-install installs its own lock file
-(dependencies.lock) into .generated/e2e-framework the same way (mounted read-only as /e2e/framework-modules), and a
-developer's run (make autotest-e2e) gets the unified run report (`tf report`) in data/playwright/report.
+setup's own e2e runner (a project without config/playwright/ of its own) runs the shared test framework
+(app/tests/test-framework, read-only as /e2e/framework) and nothing else: a run of it is refused before Docker when the
+framework's runner contract (runner/contract.json) is missing. A developer's run (make autotest-e2e) gets the unified
+run report (`tf report`) in data/playwright/report.
 """
 
 import contextlib
@@ -48,7 +48,8 @@ EXTERNAL_URL = re.compile(r'https?://[A-Za-z0-9.-]+(?::[0-9]{1,5})?(?:/[A-Za-z0-
 AUTH_DIRECTORY = '/e2e/auth'
 REPORT_FILE = '/e2e/data/report.json'
 FRAMEWORK_MOUNT = '/e2e/framework'
-FRAMEWORK_MODULES_MOUNT = '/e2e/framework-modules'
+NO_FRAMEWORK = ('this project has no tests/test-framework (git submodule update --init tests/test-framework); setup runs '
+                'e2e only through the shared test framework')
 
 
 def tests_directory(project):
@@ -58,39 +59,19 @@ def tests_directory(project):
 
 
 def framework_directory(project):
-    """The shared test framework's checkout when it has its runner contract (project.py sets it), else None."""
+    """The shared test framework setup's e2e runner runs (project.py sets it), None for a project's own runner."""
     given = project.process_env.get('PROJECT_E2E_FRAMEWORK_DIRECTORY')
-    return Path(given) if given else None
+    return Path(given) if given and getattr(project, 'e2e_runner', None) == 'setup' else None
 
 
-def framework_contract(project):
-    """The framework's runner contract (a dict), None without the framework."""
+def require_framework(project):
+    """setup's e2e runner runs only through the shared test framework: its runner contract must be there."""
     framework = framework_directory(project)
-    if framework is None:
-        return None
-    from project import TEST_FRAMEWORK_CONTRACT
-    content = regular_file(framework / TEST_FRAMEWORK_CONTRACT, f'test-framework/{TEST_FRAMEWORK_CONTRACT}')
-    if content is None:
-        return None
-    try:
-        contract = json.loads(content)
-    except ValueError as error:
-        raise ValueError(f'test-framework/{TEST_FRAMEWORK_CONTRACT} is not JSON: {error}') from None
-    if not isinstance(contract, dict):
-        raise ValueError(f'test-framework/{TEST_FRAMEWORK_CONTRACT} is not a JSON object')
-    return contract
-
-
-def framework_lock(project):
-    """The framework's own lock file (its contract's dependencies.lock) as a path inside the framework, or None."""
-    contract = framework_contract(project)
-    lock = ((contract or {}).get('dependencies') or {}).get('lock')
-    if not lock:
-        return None
-    relative = PurePosixPath(lock)
-    if relative.is_absolute() or '..' in relative.parts or relative.name != 'package-lock.json':
-        raise ValueError(f'the test framework\'s dependencies.lock {lock!r} is not a package-lock.json inside it')
-    return framework_directory(project) / relative
+    if framework is not None:
+        from project import TEST_FRAMEWORK_CONTRACT
+        if not (framework / TEST_FRAMEWORK_CONTRACT).is_file():
+            raise ValueError(NO_FRAMEWORK)
+    return framework
 
 
 def config_directory(project):
@@ -148,29 +129,11 @@ def install_digest(files, version):
 
 def install(project, container=None):
     """make e2e-install: npm ci of tests/playwright's package.json and package-lock.json (and .npmrc), copied into
-    .generated/e2e, skipped while those files (and PLAYWRIGHT_VERSION) are what the last install used; with the shared
-    test framework, its own lock file's directory the same way into .generated/e2e-framework. Returns True when it
-    installed."""
+    .generated/e2e, skipped while those files (and PLAYWRIGHT_VERSION) are what the last install used. Returns True
+    when it installed."""
     if project.environment != 'local':
         raise ValueError('Run make e2e-install from ENV=local: it installs into .generated/e2e, which every '
                          'environment\'s Playwright mounts read-only')
-    installed = install_project(project, container)
-    lock = framework_lock(project)
-    if lock is not None:
-        if lock.is_file():
-            target = Path(project.process_env['PROJECT_E2E_FRAMEWORK_MODULES_DIRECTORY']).parent
-            label = f'test-framework/{lock.relative_to(framework_directory(project)).parent.as_posix()}'
-            files = {name: regular_file(lock.parent / name, f'{label}/{name}') for name in INSTALL_FILES}
-            if files['package.json'] is None:
-                raise ValueError(f'{label}/package.json is missing next to its package-lock.json')
-            installed = install_files(project, files, label, target, container) or installed
-        else:
-            print(f'the test framework has no {lock.name} at its dependencies.lock: nothing to install for it')
-    return installed
-
-
-def install_project(project, container=None):
-    """tests/playwright's part of make e2e-install."""
     directory = tests_directory(project)
     files = {name: regular_file(directory / name, f'{TESTS}/{name}') for name in INSTALL_FILES}
     if files['package.json'] is None:
@@ -186,22 +149,15 @@ def install_project(project, container=None):
         return False
     if files['package-lock.json'] is None:
         raise ValueError(f'{TESTS}/package-lock.json is missing: make e2e-install installs from the lock file only (npm ci)')
-    return install_files(project, files, TESTS, install_directory(project), container)
-
-
-def install_files(project, files, label, directory, container=None):
-    """npm ci of the install files (name: bytes) of label into directory/node_modules, skipped while they (and
-    PLAYWRIGHT_VERSION) are what the last install there used (its marker). Returns True when it installed."""
-    where = f'.generated/{directory.name}'
-    target = real_directory(directory, where)
+    target = real_directory(install_directory(project), '.generated/e2e')
     modules = target / 'node_modules'
     if modules.is_symlink():
-        raise ValueError(f'{where}/node_modules must not be a symlink')
+        raise ValueError('.generated/e2e/node_modules must not be a symlink')
     digest = install_digest(files, project.settings.get('PLAYWRIGHT_VERSION') or project.process_env.get('PLAYWRIGHT_VERSION', ''))
     marker = target / INSTALL_MARKER
-    if (regular_file(marker, f'{where}/{INSTALL_MARKER}') or b'').decode(errors='replace').strip() == digest \
+    if (regular_file(marker, f'.generated/e2e/{INSTALL_MARKER}') or b'').decode(errors='replace').strip() == digest \
             and modules.is_dir():
-        print(f'{where}/node_modules is up to date with {label}/package-lock.json')
+        print(f'.generated/e2e/node_modules is up to date with {TESTS}/package-lock.json')
         return False
     with contextlib.suppress(FileNotFoundError):
         os.unlink(marker)
@@ -213,9 +169,9 @@ def install_files(project, files, label, directory, container=None):
             descriptor = os.open(target / name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o644)
             with os.fdopen(descriptor, 'wb') as handle:
                 handle.write(content)
-    cache = real_directory(target / '.npm-cache', f'{where}/.npm-cache')
+    cache = real_directory(target / '.npm-cache', '.generated/e2e/.npm-cache')
     mount_points(project)
-    print(f'==> npm ci of {label} into {where} (install files {digest[:12]})', flush=True)
+    print(f'==> npm ci of {TESTS} into .generated/e2e (install files {digest[:12]})', flush=True)
     # A one-off container of the image (no Compose project, so no network or orphan is left), bounded and unprivileged;
     # the bridge network reaches the npm registry.
     memory = limit(project, 'PLAYWRIGHT_MEMORY', '2g')
@@ -237,11 +193,11 @@ def install_files(project, files, label, directory, container=None):
     shutil.rmtree(cache, ignore_errors=True)
     for package in IMAGE_PACKAGES:
         shutil.rmtree(modules / package, ignore_errors=True)
-    real_directory(modules, f'{where}/node_modules')
+    real_directory(modules, '.generated/e2e/node_modules')
     descriptor = os.open(marker, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o644)
     with os.fdopen(descriptor, 'w') as handle:
         handle.write(digest + '\n')
-    print(f'Installed {where}/node_modules (the image\'s @playwright/test is used)')
+    print(f'Installed .generated/e2e/node_modules (the image\'s @playwright/test is used)')
     return True
 
 
@@ -266,10 +222,6 @@ def mount_points(project):
     tests = tests_directory(project)
     if tests.is_dir() and not tests.is_symlink():
         real_directory(tests / 'node_modules', f'{TESTS}/node_modules')
-    if framework_directory(project) is not None:
-        framework_modules = Path(project.process_env['PROJECT_E2E_FRAMEWORK_MODULES_DIRECTORY'])
-        real_directory(framework_modules.parent, '.generated/e2e-framework')
-        real_directory(framework_modules, '.generated/e2e-framework/node_modules')
     return modules
 
 
@@ -377,6 +329,7 @@ def run(project, command=None, grep=None, grep_invert=None, files=None, json_rep
     arguments = command_arguments(project, command)  # The setting of the environment make was run in.
     # The run's memory limit renders into its model (and a session's confinement) like PLAYWRIGHT_MEMORY.
     test = test_project(project, {'PLAYWRIGHT_MEMORY': memory}) if memory else test_project(project)
+    require_framework(test)
     mount_points(test)
     report = run_report(test, arguments)
     options = ['--entrypoint', arguments.pop(0), *(['--name', name] if name else []), *env_options, *mounts]
@@ -462,15 +415,6 @@ def playwright_image(project):
     return image
 
 
-def framework_volumes(project):
-    """docker run options mounting the shared test framework and its packages read-only (none without it)."""
-    framework = framework_directory(project)
-    if framework is None:
-        return []
-    return ['--volume', f'{framework}:{FRAMEWORK_MOUNT}:ro',
-            '--volume', f'{project.process_env["PROJECT_E2E_FRAMEWORK_MODULES_DIRECTORY"]}:{FRAMEWORK_MODULES_MOUNT}:ro']
-
-
 def run_external(project, url, command, extra, options, data, name, memory=None):
     """Playwright against a real address (a STAGE or LIVE site): the same image, mounts and command as make e2e, with
     BASE_URL set to url, on Docker's default bridge network (nothing of a project's network), as this account."""
@@ -479,6 +423,7 @@ def run_external(project, url, command, extra, options, data, name, memory=None)
     if not EXTERNAL_URL.fullmatch(url or ''):
         raise ValueError('url: http(s)://HOST[:PORT][/PATH]')
     arguments = command_arguments(project, command)
+    framework = require_framework(project)
     for directory in (tests_directory(project), config_directory(project)):
         if not directory.is_dir():
             raise ValueError(f'{directory} is missing: url= runs the project\'s own specs and configuration')
@@ -495,7 +440,8 @@ def run_external(project, url, command, extra, options, data, name, memory=None)
               '--env', 'PLAYWRIGHT_DATA_DIR=/e2e/data', '--env', 'E2E_EXTERNAL=1',
               '--env', f'E2E_SHOP={project.settings.get("E2E_SHOP") or project.settings["PROJECT_NAME"]}',
               '--volume', f'{config_directory(project)}:/e2e/config:ro', '--volume', f'{tests_directory(project)}:/e2e/tests:ro',
-              '--volume', f'{modules}:/e2e/tests/node_modules:ro', *framework_volumes(project),
+              '--volume', f'{modules}:/e2e/tests/node_modules:ro',
+              *(['--volume', f'{framework}:{FRAMEWORK_MOUNT}:ro'] if framework else []),
               '--volume', f'{output}:/e2e/data', *options, '--workdir', '/e2e', '--entrypoint', arguments.pop(0),
               image, *arguments, *extra]
     environment = project.child_env()

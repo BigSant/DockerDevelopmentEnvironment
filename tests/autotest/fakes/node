@@ -10,7 +10,7 @@ if [[ "${1:-}" == */e2e-probe.cjs ]]; then
   exit 2
 fi
 # `node <...>/tf-contract.cjs ...` (the shared test framework's contract) runs with the REAL node: test-scripts.sh
-# links it as realbin/node next to the fakes' bin/ (its tests are skipped where no node is installed).
+# links it as realbin/node next to the fakes' bin/.
 if [[ "${1:-}" == */tf-contract.cjs ]]; then exec "$(dirname "$0")/../realbin/node" "$@"; fi
 # `node <...>/session-env.cjs ...` (a Server OPS session) prints FAKE_SESSION_ENV, or fails with FAKE_SESSION_FAIL.
 if [[ "${1:-}" == */session-env.cjs ]]; then

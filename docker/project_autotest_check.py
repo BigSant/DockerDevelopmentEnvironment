@@ -2,7 +2,9 @@
 database, no network). make test-prepare runs it before it loads the ENV=test database and stops on a problem.
 
 The project owns data only: tests/playwright/shop.ts (isolatedSentinels, isolatedModules, boPath), its
-database/after-import SQL, config/autotest/egress-allow.txt and its data set. Four checks:
+database/after-import SQL, config/autotest/egress-allow.txt and its data set; the shared test framework
+(tests/test-framework, with its runner contract runner/contract.json) is required with playwright in SERVICES. Four
+checks:
 
 1. settings: setup's runner is selected with the project's shop key (E2E_SHOP vs the overlay's export, no old runner
    copies, no PLAYWRIGHT_COMMAND, boPath = PS_ADMIN_DIR, no shop-named overlay folder next to shop.ts, specs import the
@@ -53,11 +55,9 @@ def shop_key(project):
 
 
 def overlay_path(directory, shop):
-    """tests/playwright/shop.ts; the older <shop>/<shop>.ts while a project still has it; None without either."""
-    for path in (directory / 'tests/playwright/shop.ts', directory / f'tests/playwright/{shop}/{shop}.ts'):
-        if path.is_file():
-            return path
-    return None
+    """tests/playwright/shop.ts, None without it."""
+    path = directory / 'tests/playwright/shop.ts'
+    return path if path.is_file() else None
 
 
 def strip_comments(text):
@@ -142,20 +142,12 @@ def check_settings(project, overlay, report):
     text = overlay.read_text(encoding='utf-8')
     if not re.search(rf'export const {re.escape(shop)}\b', text):
         report.fail('settings', f'{overlay.relative_to(directory)} exports no `{shop}` (E2E_SHOP)')
-    if overlay.name == 'shop.ts' and (directory / f'tests/playwright/{shop}').exists():
+    if (directory / f'tests/playwright/{shop}').exists():
         report.fail('settings', f'tests/playwright/{shop}/ is left beside shop.ts: one shop per env repo, no shop-named folder')
-    elif overlay.name != 'shop.ts':
-        report.note('settings', f'{overlay.relative_to(directory)} is the older layout: move it to tests/playwright/shop.ts')
     specs = directory / 'tests/playwright/specs'
     for spec in sorted(specs.rglob('*.spec.ts')) if specs.is_dir() else []:
         if re.search(r"^import (?!type\b)[^;]*from '@playwright/test'", spec.read_text(encoding='utf-8'), re.M):
             report.fail('settings', f'{spec.relative_to(directory)} imports a value from @playwright/test: use the framework fixtures')
-    framework = directory / 'tests/playwright/framework'
-    # The shared test framework (tests/test-framework with its runner contract) reads the project's shop.ts only: no
-    # shop file of its own is needed then.
-    shared = (directory / 'tests/test-framework/runner/contract.json').is_file()
-    if not shared and (framework / 'playwright.config.ts').is_file() and not (framework / f'data/shops/{shop}.ts').is_file():
-        report.fail('settings', f'the framework has no data/shops/{shop}.ts')
     for path in committed_env_files(directory):
         services = env_value(path, 'SERVICES')
         if path.name in ('common.env', 'local.env.example') and services is not None and 'playwright' not in services.split():
@@ -434,6 +426,12 @@ def run_checks(project):
     if own_runner.is_dir() and any(path.is_file() for path in own_runner.iterdir()):
         report.note('settings', 'config/playwright/ has files: the project runs its own e2e runner, which checks itself')
         return report
+    # setup's runner runs e2e only through the shared test framework.
+    if 'playwright' in str(project.settings.get('SERVICES') or '').split() and \
+            not (project.directory / 'tests/test-framework/runner/contract.json').is_file():
+        report.fail('settings', 'no tests/test-framework/runner/contract.json: this project has no tests/test-framework '
+                                '(git submodule update --init tests/test-framework); setup runs e2e only through the shared '
+                                'test framework')
     if overlay is None:
         report.note('settings', 'no tests/playwright/shop.ts: no setup e2e runner data to check')
         return report
