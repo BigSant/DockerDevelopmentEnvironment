@@ -165,6 +165,9 @@ define('_DB_PREFIX_', 'custom_');
         (app/'env/local.env').write_text('DOMAIN=shop.localhost\nDATABASE_NAME=shop\nDATABASE_USER=local\nDATABASE_ROOT_PASSWORD=r\nDATABASE_PASSWORD=p\nLOCALHOST_PORT=32001\nLOCALHOST_PORT_SSL=32002\n')
         (app/'public').mkdir();(app/'public/index.php').write_text('<?php echo "x";')
         (app/'env/common.env').write_text((app/'env/common.env').read_text() + 'SERVICES=playwright\n')
+        (app/'tests/mocks/everypay/mappings').mkdir(parents=True)
+        (app/'tests/mocks/everypay/hosts.txt').write_text('igw-demo.every-pay.com\n')
+        (app/'tests/mocks/everypay/mappings/ping.json').write_text('{"request": {"url": "/ping"}, "response": {"status": 200}}')
         (app/'env/test.env').write_text('TEST_TLS=self-signed\nTEST_HOST_ROUTE=off\nPUBLISH_ADDRESS=10.0.0.5\nPLAYWRIGHT_MEMORY=1024m\nPLAYWRIGHT_CPUS=1.5\n')
         project=Project(app)
         with patch('project_bootstrap.prepare_host'),contextlib.redirect_stdout(io.StringIO()):
