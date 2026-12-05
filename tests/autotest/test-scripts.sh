@@ -172,6 +172,29 @@ refused "cached login sessions in the checkout" "fixtures/.auth exists"
 rmdir "$P/tests/playwright/framework/fixtures/.auth"; touch "$P/tests/playwright/framework/.env.example"
 prepare
 eq "the committed .env.example is not a credential" "$rc" "0"
+# the shared test framework (tests/test-framework, mounted at /e2e/framework): a developer .env there is refused too,
+# and its own lock file (the contract's dependencies.lock) is installed like tests/playwright's, into tf-deps
+mkdir -p "$P/tests/test-framework/runner"; printf 'X=1\n' > "$P/tests/test-framework/.env"
+refused "a developer .env in tests/test-framework" "test-framework/.env exists - it would be readable inside the e2e container"
+rm "$P/tests/test-framework/.env"
+cp "$FIX/tf-contract.json" "$P/tests/test-framework/runner/contract.json"
+cp "$FIX/package.json" "$FIX/package-lock.json" "$P/tests/test-framework/runner/"
+OUTD="$P/.generated/test/data/playwright"
+prepare AUTOTEST_STAGE_HOSTS=stage.example.test,.stage.example.test 'AUTOTEST_MAIL_CHECK_URL=https://mail-check.example.test/{project}'
+eq "tf: prepare with the shared framework's contract" "$rc" "0"
+check "tf: its lock installed by a one-off container of the image into data/playwright/tf-deps" \
+  grep -qF -- "-v $P/tests/test-framework/runner:/cfg:ro -v $P/.generated/test/data/playwright/tf-deps:/deps" "$T/log"
+check "tf: ... marked with its own lock hash" \
+  test "$(cat "$OUTD/tf-deps/node_modules/.autotest-lock.sha256" 2>/dev/null)" = "$(sha256sum "$P/tests/test-framework/runner/package-lock.json" | cut -d' ' -f1)"
+check "tf: AUTOTEST_STAGE_HOSTS reaches autotest.env when set" grep -qx 'AUTOTEST_STAGE_HOSTS=stage.example.test,.stage.example.test' "$OUTD/autotest.env"
+check "tf: AUTOTEST_MAIL_CHECK_URL reaches autotest.env when set" grep -qxF 'AUTOTEST_MAIL_CHECK_URL=https://mail-check.example.test/{project}' "$OUTD/autotest.env"
+check "tf: an unset AUTOTEST_MAIL_CHECK_KEY is not written (no default)" test -z "$(grep AUTOTEST_MAIL_CHECK_KEY "$OUTD/autotest.env")"
+prepare
+check "tf: an unchanged lock is not installed again" test -z "$(grep -F ':/deps' "$T/log")"
+check "tf: nothing set => no target settings in autotest.env" test -z "$(grep -E 'AUTOTEST_(STAGE_HOSTS|MAIL_CHECK)' "$OUTD/autotest.env")"
+python3 -c 'import json, sys; c = json.load(open(sys.argv[1])); c["dependencies"]["lock"] = "../playwright/package-lock.json"; json.dump(c, open(sys.argv[1], "w"))' "$P/tests/test-framework/runner/contract.json"
+refused "tf: a dependencies.lock outside the framework" "is not a package-lock.json inside it"
+rm -r "$P/tests/test-framework"
 refused "an active shop_url row on another domain (item 5)" "is not alpha.test.local - not the test copy" FAKE_SHOP_URL_BAD=1
 refused "php-fpm can connect out" "can open a connection to the internet" FAKE_EGRESS=OPEN
 refused "web container without a private address" "no private address" FAKE_WEB_IP=8.8.8.8
@@ -240,6 +263,8 @@ launch_refused "php-fpm can connect out at run time" "can open a connection" FAK
 launch_refused "the remote context at run time" "no verified local Docker endpoint" DOCKER_CONTEXT=remote
 mv "$ATT" "$ATT.bak"; launch_refused "no attestation" "run make autotest-prepare first"; mv "$ATT.bak" "$ATT"
 printf 'X=1\n' > "$P/tests/playwright/framework/.env"; launch_refused "a developer .env at run time (P7)" "framework/.env exists"; rm "$P/tests/playwright/framework/.env"
+mkdir -p "$P/tests/test-framework"; printf 'X=1\n' > "$P/tests/test-framework/.env"
+launch_refused "a developer .env in tests/test-framework at run time" "test-framework/.env exists"; rm -r "$P/tests/test-framework"
 
 # ══ config/playwright/run-e2e.sh against fakes ═══════════════════════════════════════════════════
 E="$T/e2e"; D="$E/data"
@@ -475,6 +500,125 @@ external FAKE_PW_FAIL=externalTarget
 check "external: a failing target-rule unit check stops the run before the suite" test "$rc" = 3 -a -z "$(grep '^node scripts/run-target' "$T/elog")"
 
 mkdir -p "$D/node_modules"; sha256sum "$E/tests/package-lock.json" | cut -d' ' -f1 > "$D/node_modules/.autotest-lock.sha256"
+
+# ══ run-e2e.sh with the shared test framework (app/tests/test-framework, runner contract tf-runner/1) ═══════════
+# The contract is read by tf-contract.cjs with the REAL node (the fake node hands it on); everything else is faked.
+if REAL_NODE="$(command -v node)"; then
+  mkdir -p "$E/realbin"; ln -sf "$REAL_NODE" "$E/realbin/node"
+  F="$E/framework"   # the framework's read-only checkout (/e2e/framework)
+  mkdir -p "$F/runner" "$F/kit/scripts" "$F/tools/report" "$F/.git" "$F/node_modules/leftpad" "$F/reports"
+  touch "$F/kit/playwright.config.ts" "$F/tools/report/playwright-reporter.ts"
+  printf 'SECRET=1\n' > "$F/.env"
+  TFW="$D/work/test-framework"; REP="$TFW/tools/report/playwright-reporter.ts"
+  # dev_data: what make autotest-prepare leaves in the data directory (the earlier runs emptied it)
+  dev_data() {
+    mkdir -p "$D/node_modules/dotenv" "$D/node_modules/mysql2"
+    sha256sum "$E/tests/package-lock.json" | cut -d' ' -f1 > "$D/node_modules/.autotest-lock.sha256"
+    printf 'FO_USER=qa@example.test\nFO_PASSWORD=Fo-1\nAUTOTEST_STAGE_HOSTS=stage.example.test,.stage.example.test\n' > "$D/autotest.env"
+    printf 'network alpha-test-network %s\nnetwork alpha-test-edge %s\ndatabase %s %s 172.30.0.3\nphp-fpm %s %s 172.30.0.4\nwebserver %s %s 172.30.0.5\n' \
+      "$(printf '1%.0s' $(seq 64))" "$(printf '2%.0s' $(seq 64))" "$(printf 'a%.0s' $(seq 64))" "$(printf '5%.0s' $(seq 64))" \
+      "$(printf 'b%.0s' $(seq 64))" "$(printf '6%.0s' $(seq 64))" "$(printf 'c%.0s' $(seq 64))" "$(printf '7%.0s' $(seq 64))" > "$D/stack.attest"
+  }
+  rm -rf "$D"; mkdir -p "$D"; dev_data
+  [ -f "$E/tests/shop.ts" ] || printf "export const alpha = { key: 'alpha' };\n" > "$E/tests/shop.ts"
+  # Without the contract: the framework checkout is ignored, the old framework runs as before.
+  e2e "E2E_FRAMEWORK_DIR=$F"
+  check "tf: no runner/contract.json => the old path (tests/playwright/framework, its own config and unit files)" \
+    grep -q '^playwright test --config=playwright.config.ts --reporter=list,json,junit,html' "$T/elog"
+  check "tf: ... and no test-framework work copy" test ! -e "$D/work/test-framework" -a -d "$D/work/framework"
+  cp "$FIX/tf-contract.json" "$F/runner/contract.json"
+  e2e "E2E_FRAMEWORK_DIR=$F"
+  eq "tf: a developer run with the contract" "$rc" "0"
+  [ "$rc" = 0 ] || echo "$out"
+  check "tf: work copy <work>/playwright (the project's tests) next to <work>/test-framework" \
+    test -f "$D/work/playwright/shop.ts" -a -f "$TFW/runner/contract.json" -a -f "$TFW/kit/playwright.config.ts" -a ! -e "$D/work/shop.ts"
+  check "tf: the framework's .git, node_modules, reports and .env stay out of the work copy" \
+    test ! -e "$TFW/.git" -a ! -e "$TFW/node_modules" -a ! -e "$TFW/reports" -a ! -e "$TFW/.env"
+  check "tf: the project copy keeps its excludes (no node_modules, no .autotest-run, no old framework credentials)" \
+    test ! -e "$D/work/playwright/node_modules" -a ! -e "$D/work/playwright/.autotest-run" -a ! -e "$D/work/playwright/framework/.env"
+  check "tf: isolated gate 1 from the contract: hygiene with its grep, the kit's unit config" \
+    grep -qF -- "playwright test --config=$TFW/kit/playwright.unit.config.ts --reporter=line networkHygiene.unit.spec.ts mailSafety.unit.spec.ts --grep=network hygiene|route.continue|imports a value from @playwright/test|AUTOTEST_TARGET=" "$T/elog"
+  order="$(grep -E '^playwright test' "$T/elog" | sed -E 's/^playwright test --config=[^ ]* --reporter=line ([^ |]+).*/\1/; s/^playwright test --config=[^ ]*kit\/playwright\.config\.ts .*/SUITE/' | tr '\n' ' ')"
+  eq "tf: the isolated gates in the contract's order, before the suite" "$order" "networkHygiene.unit.spec.ts confinementProxy.unit.spec.ts SUITE "
+  check "tf: gate 2 lists the contract's specs in order" grep -qF -- "--reporter=line confinementProxy.unit.spec.ts confinement.browser.unit.spec.ts isolatedWiring.unit.spec.ts isolatedBypass.unit.spec.ts runTarget.unit.spec.ts targetGrant.unit.spec.ts|" "$T/elog"
+  check "tf: no old tests-unit/ paths" test -z "$(grep 'tests-unit/' "$T/elog")"
+  check "tf: no tf.config.ts => the kit's config, the unified reporter instead of list,json,junit,html, in the framework's cwd" \
+    grep -qF "playwright test --config=$TFW/kit/playwright.config.ts --reporter=list,$REP --output=$D/results/test-output --grep-invert=" "$T/elog"
+  check "tf: SHOP_CONFIG_DIR is <work>/playwright, the report goes to \$DATA/report (TF_REPORT_LIVE=0, kind e2e)" \
+    grep -q "^playwright test --config=$TFW/kit/playwright.config.ts.*|SHOP_CONFIG_DIR=$D/work/playwright|.*|NODE_PATH=$D/node_modules|.*|PWD=$TFW|TF_REPORT=$D/report:0:e2e|" "$T/elog"
+  check "tf: the gates write no unified report (their report goes to the console)" \
+    test -z "$(grep 'unit.config.ts' "$T/elog" | grep -v '|TF_REPORT=::|')"
+  check "tf: AUTOTEST_STAGE_HOSTS from autotest.env reaches the suite" grep -q "|STAGE_HOSTS=stage.example.test,.stage.example.test$" "$T/elog"
+  mkdir -p "$E/tests/specs"; printf 'x\n' > "$E/tests/specs/a.spec.ts"
+  e2e "E2E_FRAMEWORK_DIR=$F"
+  check "tf: PROJECT_TEST_DIR is <work>/playwright/specs" grep -q "^playwright test --config=$TFW/kit/playwright.config.ts.*|PROJECT_TEST_DIR=$D/work/playwright/specs|" "$T/elog"
+  rm -r "$E/tests/specs"
+  printf 'export default {};\n' > "$E/tests/tf.config.ts"
+  e2e "E2E_FRAMEWORK_DIR=$F"
+  check "tf: the project's tf.config.ts (e2e.projectConfig) wins over the kit's config" \
+    grep -qF "playwright test --config=$D/work/playwright/tf.config.ts --reporter=list,$REP " "$T/elog"
+  e2e "E2E_FRAMEWORK_DIR=$F" --read-only
+  check "tf: read-only goes through the contract's run-target with the project config and the unified reporter" \
+    grep -qF "node $TFW/kit/scripts/run-target.mjs @deploy --read-only -- --config=$D/work/playwright/tf.config.ts --reporter=list,$REP --output=$D/results/test-output|" "$T/elog"
+  rm "$E/tests/tf.config.ts"
+  e2e "E2E_FRAMEWORK_DIR=$F" FAKE_PW_FAIL=isolatedBypass
+  check "tf: a failing contract gate stops the run before the suite" \
+    test "$rc" = 3 -a -z "$(grep -- "--config=$TFW/kit/playwright.config.ts" "$T/elog")" -a -n "$(grep 'confinement does not hold' <<<"$out")"
+  # the framework's own packages (dependencies.lock): installed by make autotest-prepare into $DATA/tf-deps
+  printf '{"lockfileVersion":3}\n' > "$F/runner/package-lock.json"
+  e2e "E2E_FRAMEWORK_DIR=$F"
+  check "tf: the framework's lock without its install => refused" test "$rc" = 2 -a -n "$(grep 'tests/test-framework/runner/package-lock.json - run make autotest-prepare' <<<"$out")"
+  mkdir -p "$D/tf-deps/node_modules"; sha256sum "$F/runner/package-lock.json" | cut -d' ' -f1 > "$D/tf-deps/node_modules/.autotest-lock.sha256"
+  e2e "E2E_FRAMEWORK_DIR=$F"
+  check "tf: both installs on NODE_PATH, the project's first" grep -q "^playwright test --config=$TFW/kit/playwright.config.ts.*|NODE_PATH=$D/node_modules:$D/tf-deps/node_modules|" "$T/elog"
+  rm -r "$D/node_modules/mysql2"; e2e "E2E_FRAMEWORK_DIR=$F"; mkdir -p "$D/node_modules/mysql2"
+  check "tf: a package of dependencies.required in neither install => refused" test "$rc" = 2 -a -n "$(grep 'mysql2 (the framework' <<<"$out")"
+  rm "$F/runner/package-lock.json"
+  # contracts this setup does not run: refused before anything is deleted
+  tf_contract() { python3 -c 'import json, sys; c = json.load(open(sys.argv[1])); exec(sys.argv[2]); json.dump(c, open(sys.argv[3], "w"))' "$FIX/tf-contract.json" "$1" "$F/runner/contract.json"; }
+  for change in 'c["contract"] = "tf-runner/2"' 'c["setupCapability"] = "test-framework-v2"' 'c["e2e"]["config"] = "../x/playwright.config.ts"' \
+                'c["e2e"]["unitGates"]["isolated"] = []' 'c["e2e"]["unitGates"]["external"][0]["specs"] = ["a b"]' \
+                'c["e2e"]["unitGates"]["isolated"][0]["grep"] = "a\nb"' 'c["dependencies"]["required"] = ["$(id)"]'; do
+    tf_contract "$change"; e2e "E2E_FRAMEWORK_DIR=$F"
+    if [ "$rc" = 2 ] && [ -e "$D/work/SENTINEL" ] && grep -q 'is not a contract this setup runs' <<<"$out" && [ ! -s "$T/elog" ]; then ok; else no "tf: contract change accepted [$change] (rc=$rc): $out"; fi
+  done
+  printf '{not json' > "$F/runner/contract.json"; e2e "E2E_FRAMEWORK_DIR=$F"
+  check "tf: an unreadable contract => refused" test "$rc" = 2 -a -n "$(grep 'not readable JSON' <<<"$out")"
+  cp "$FIX/tf-contract.json" "$F/runner/contract.json"
+
+  # Server OPS session: the caller's reporters stay, the unified reporter is added; the gates of the isolated mode
+  session AUTOTEST_SESSION=on "E2E_FRAMEWORK_DIR=$F" --grep=@sanity --reporter=list,html,json
+  eq "tf session: exit" "$rc" "0"
+  [ "$rc" = 0 ] || echo "$out"
+  check "tf session: the caller's reporters + the unified one, its report in \$DATA/tf-report (not the HTML report's dir)" \
+    grep -qF "playwright test --config=$TFW/kit/playwright.config.ts --workers=1 --output=$D/test-output --grep-invert=^(?!.*@env:test\\b).*@env: --grep=@sanity --reporter=list,html,json,$REP|" "$T/elog"
+  check "tf session: report variables" grep -q "^playwright test --config=$TFW/kit/playwright.config.ts.*|SHOP_CONFIG_DIR=$D/work/playwright|.*|JSONFILE=$D/report.json|" "$T/elog"
+  check "tf session: ... TF_REPORT_DIR" grep -q "^playwright test --config=$TFW/kit/playwright.config.ts.*|TF_REPORT=$D/tf-report:0:e2e|" "$T/elog"
+  check "tf session: the isolated gates run" test "$(grep -c "unit.config.ts" "$T/elog")" = 2
+  session AUTOTEST_SESSION=on "E2E_FRAMEWORK_DIR=$F"
+  check "tf session: no caller reporter => list + the unified reporter" grep -qF " --reporter=list,$REP|" "$T/elog"
+  printf '{"lockfileVersion":3}\n' > "$F/runner/package-lock.json"
+  session AUTOTEST_SESSION=on "E2E_FRAMEWORK_DIR=$F" "E2E_FRAMEWORK_MODULES_DIR=$E/tf-modules"
+  check "tf session: the framework's lock without its mounted install (make e2e-install) => refused" test "$rc" = 2 -a -n "$(grep 'Server OPS must run make e2e-install' <<<"$out")"
+  mkdir -p "$E/tf-modules"
+  session AUTOTEST_SESSION=on "E2E_FRAMEWORK_DIR=$F" "E2E_FRAMEWORK_MODULES_DIR=$E/tf-modules"
+  check "tf session: the read-only installs on NODE_PATH, the project's first" grep -q "^playwright test --config=$TFW/kit/playwright.config.ts.*|NODE_PATH=$E/tests/node_modules:$E/tf-modules|" "$T/elog"
+  rm "$F/runner/package-lock.json"
+
+  # Server OPS stage/live run (url=): the external gates, run-target of the contract, SHOP_CONFIG_DIR set
+  external "E2E_FRAMEWORK_DIR=$F" --reporter=list,html,json
+  eq "tf external: exit" "$rc" "0"
+  [ "$rc" = 0 ] || echo "$out"
+  check "tf external: the contract's external gate" grep -qF "playwright test --config=$TFW/kit/playwright.unit.config.ts --reporter=line networkHygiene.unit.spec.ts mailSafety.unit.spec.ts runTarget.unit.spec.ts targetGrant.unit.spec.ts externalTarget.unit.spec.ts|" "$T/elog"
+  check "tf external: only the external gate" test "$(grep -c "unit.config.ts" "$T/elog")" = 1
+  check "tf external: run-target of the contract, the caller's reporters unchanged, SHOP_CONFIG_DIR=<work>/playwright" \
+    grep -qF "node $TFW/kit/scripts/run-target.mjs @stage --exclude @stage-write --read-only -- --config=$TFW/kit/playwright.config.ts --workers=1 --output=$D/test-output --reporter=list,html,json|AUTOTEST_TARGET=stage|SHOP_CONFIG_DIR=$D/work/playwright|" "$T/elog"
+  external "E2E_FRAMEWORK_DIR=$F" FAKE_PW_FAIL=externalTarget
+  check "tf external: a failing gate stops the run before run-target" test "$rc" = 3 -a -z "$(grep '^node ' "$T/elog")"
+  rm -rf "$D"; mkdir -p "$D"; dev_data
+else
+  echo "SKIP: the shared test framework's runner tests need node"
+fi
 
 # ── session-env.cjs's OWN code with the real node and a fake mysql2 (round 6) ──
 if command -v node >/dev/null; then

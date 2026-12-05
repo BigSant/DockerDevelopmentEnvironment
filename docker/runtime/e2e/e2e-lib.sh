@@ -8,7 +8,7 @@ load_autotest_env() {
     key="${line%%=*}"
     val="${line#*=}"
     case "$key" in
-      BO_PATH|BO_USER|BO_PASSWORD|FO_USER|FO_PASSWORD|AUTOTEST_DB_HOST|AUTOTEST_DB_PORT|AUTOTEST_DB_NAME|AUTOTEST_DB_USER|AUTOTEST_DB_PASSWORD|AUTOTEST_DB_PREFIX|AUTOTEST_MAIL_CATCHER|AUTOTEST_WEB_ADDRESSES|AUTOTEST_TIE_MARKER|AUTOTEST_MOCK_ADDRESSES|AUTOTEST_MAIL_API|AUTOTEST_MAIL_API_ADDRESSES)
+      BO_PATH|BO_USER|BO_PASSWORD|FO_USER|FO_PASSWORD|AUTOTEST_DB_HOST|AUTOTEST_DB_PORT|AUTOTEST_DB_NAME|AUTOTEST_DB_USER|AUTOTEST_DB_PASSWORD|AUTOTEST_DB_PREFIX|AUTOTEST_MAIL_CATCHER|AUTOTEST_WEB_ADDRESSES|AUTOTEST_TIE_MARKER|AUTOTEST_MOCK_ADDRESSES|AUTOTEST_MAIL_API|AUTOTEST_MAIL_API_ADDRESSES|AUTOTEST_STAGE_HOSTS|AUTOTEST_MAIL_CHECK_URL|AUTOTEST_MAIL_CHECK_KEY)
         export "$key=$val" ;;
       *) echo "run-e2e: unexpected key '$key' in $1" >&2; return 2 ;;
     esac
@@ -69,4 +69,52 @@ check_stack_dns() {
     _r="$(node "$1" dns "$_svc" "$_ip")" || { echo "$_svc resolves to ${_r#MISMATCH:}, attested $_ip" >&2; return 1; }
   done
   [ "$_n" -gt 0 ] || { echo "the attestation lists no container" >&2; return 1; }
+}
+
+# read_tf_contract CONTRACT_JS CONTRACT CAPABILITY... (the shared test framework, app/tests/test-framework): the
+# contract's values as tf-contract.cjs checked and printed them, PARSED (never sourced), known keys only, into TF_CWD,
+# TF_CONFIG, TF_PROJECT_CONFIG, TF_RUN_TARGET, TF_UNIT_CONFIG, TF_REPORTER, TF_LOCK, TF_REQUIRED and TF_GATES (one
+# "<external|isolated><TAB><spec names><TAB><grep>" line per unit gate). A refused contract => return 2.
+read_tf_contract() {
+  _tf_js="$1"; shift
+  _tf_out="$(node "$_tf_js" "$@")" || return 2
+  TF_GATES=""
+  while IFS= read -r _tf_line; do
+    [ -n "$_tf_line" ] || continue
+    _tf_key="${_tf_line%%=*}"
+    _tf_val="${_tf_line#*=}"
+    case "$_tf_key" in
+      TF_CWD|TF_CONFIG|TF_PROJECT_CONFIG|TF_RUN_TARGET|TF_UNIT_CONFIG|TF_REPORTER|TF_LOCK|TF_REQUIRED) eval "$_tf_key=\$_tf_val" ;;
+      TF_GATE) TF_GATES="$TF_GATES$_tf_val
+" ;;
+      *) echo "run-e2e: unexpected key '$_tf_key' from $_tf_js" >&2; return 2 ;;
+    esac
+  done <<EOF
+$_tf_out
+EOF
+  [ -n "$TF_GATES" ] || { echo "run-e2e: the contract names no unit gates" >&2; return 2; }
+}
+
+# tf_unit_gates MODE UNIT_CONFIG (MODE external|isolated): the contract's unit gates of MODE, in its order, each as
+#   playwright test --config=UNIT_CONFIG --reporter=line <name>.unit.spec.ts... [--grep <pattern>]
+# without the suite's report variables (a gate reports to the console only). The first failing gate => return 1.
+tf_unit_gates() {
+  _tf_tab="$(printf '\t')"
+  while IFS="$_tf_tab" read -r _tf_mode _tf_specs _tf_grep; do
+    [ "$_tf_mode" = "$1" ] || continue
+    _tf_files=""
+    # The names are checked by tf-contract.cjs (letters, digits, _ . -): splitting them on spaces is safe.
+    for _tf_s in $_tf_specs; do _tf_files="$_tf_files $_tf_s.unit.spec.ts"; done
+    if [ -n "$_tf_grep" ]; then
+      # shellcheck disable=SC2086
+      env -u PLAYWRIGHT_JSON_OUTPUT_FILE -u PLAYWRIGHT_HTML_OUTPUT_DIR \
+        playwright test --config="$2" --reporter=line $_tf_files --grep="$_tf_grep" || return 1
+    else
+      # shellcheck disable=SC2086
+      env -u PLAYWRIGHT_JSON_OUTPUT_FILE -u PLAYWRIGHT_HTML_OUTPUT_DIR \
+        playwright test --config="$2" --reporter=line $_tf_files || return 1
+    fi
+  done <<EOF
+$TF_GATES
+EOF
 }

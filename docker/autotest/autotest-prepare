@@ -51,8 +51,10 @@ where="$(integrations_enabled_in env/common.env env/test.env)" \
 [ -z "${INTEGRATIONS_ENABLED:-}" ] || die "refusing: INTEGRATIONS_ENABLED is set in the environment"
 
 # Round 5 P7: setup mounts tests/playwright READ-ONLY into the Playwright container, so a developer's
-# framework/.env (STAGE/LIVE credentials) or cached sessions there would be readable in the run.
+# framework/.env (STAGE/LIVE credentials) or cached sessions there would be readable in the run; the same for the
+# shared test framework (tests/test-framework, mounted at /e2e/framework).
 why="$(dev_credentials_in tests/playwright/framework)" || die "refusing: $why"
+why="$(dev_credentials_in tests/test-framework)" || die "refusing: $why"
 
 # ── 2. Locality: ONE verified local Docker endpoint, THIS compose project's containers ─────────────
 ENDPOINT="$(docker_endpoint)" || die "refusing: no verified local Docker endpoint (see above)"
@@ -153,16 +155,41 @@ done
 # same image on Docker's ordinary bridge network, into the data directory the service mounts.
 OUT=".generated/test/data/playwright"   # setup mounts it as /e2e/data in the ENV=test Playwright service
 mkdir -p "$OUT"
-WANT="$(sha256sum tests/playwright/package-lock.json | cut -d' ' -f1)"
-if [ "$(cat "$OUT/node_modules/.autotest-lock.sha256" 2>/dev/null || true)" != "$WANT" ]; then
+pw_image() {
   IMAGE="$(dk image ls --filter label=setup.service=playwright --format '{{.Repository}}:{{.Tag}}' | awk -v v="playwright-$PW_VERSION" 'index($0, v) == 1 && !f { print; f = 1 }')"
   [ -n "$IMAGE" ] || die "the Playwright image playwright-$PW_VERSION is not built yet: run 'make e2e cmd=true' once, then this script again" 2
+}
+WANT="$(sha256sum tests/playwright/package-lock.json | cut -d' ' -f1)"
+if [ "$(cat "$OUT/node_modules/.autotest-lock.sha256" 2>/dev/null || true)" != "$WANT" ]; then
+  pw_image
   rm -rf "$OUT/node_modules"
   dk run --rm --network bridge --user "$(id -u):$(id -g)" -e HOME=/tmp -e npm_config_cache=/tmp/.npm \
     -v "$ROOT/tests/playwright:/cfg:ro" -v "$ROOT/$OUT:/deps" -w /deps --entrypoint sh "$IMAGE" \
     -c 'cp /cfg/package.json /cfg/package-lock.json . && npm ci --ignore-scripts --no-audit --no-fund --loglevel=error' \
     || die "npm ci of tests/playwright/package-lock.json failed"
   echo "$WANT" > "$OUT/node_modules/.autotest-lock.sha256"
+fi
+# The shared test framework (tests/test-framework with its runner contract): its own lock file (the contract's
+# dependencies.lock) the same way, into $OUT/tf-deps/node_modules, which run-e2e.sh puts on NODE_PATH after the above.
+TF_CONTRACT_FILE=tests/test-framework/runner/contract.json
+if [ -f "$TF_CONTRACT_FILE" ]; then
+  TF_LOCK="$(python3 -c 'import json, sys; print((json.load(open(sys.argv[1])).get("dependencies") or {}).get("lock") or "")' "$TF_CONTRACT_FILE")" \
+    || die "$TF_CONTRACT_FILE is not readable JSON" 2
+  [[ -z "$TF_LOCK" || ( "$TF_LOCK" =~ ^([A-Za-z0-9_][A-Za-z0-9_.-]*/)*package-lock\.json$ && "$TF_LOCK" != *..* ) ]] \
+    || die "the test framework's dependencies.lock '$TF_LOCK' is not a package-lock.json inside it" 2
+  if [ -n "$TF_LOCK" ] && [ -f "tests/test-framework/$TF_LOCK" ]; then
+    TF_WANT="$(sha256sum "tests/test-framework/$TF_LOCK" | cut -d' ' -f1)"
+    if [ "$(cat "$OUT/tf-deps/node_modules/.autotest-lock.sha256" 2>/dev/null || true)" != "$TF_WANT" ]; then
+      pw_image
+      rm -rf "$OUT/tf-deps"
+      mkdir -p "$OUT/tf-deps"
+      dk run --rm --network bridge --user "$(id -u):$(id -g)" -e HOME=/tmp -e npm_config_cache=/tmp/.npm \
+        -v "$ROOT/tests/test-framework/$(dirname "$TF_LOCK"):/cfg:ro" -v "$ROOT/$OUT/tf-deps:/deps" -w /deps --entrypoint sh "$IMAGE" \
+        -c 'cp /cfg/package.json /cfg/package-lock.json . && npm ci --ignore-scripts --no-audit --no-fund --loglevel=error' \
+        || die "npm ci of tests/test-framework/$TF_LOCK failed"
+      echo "$TF_WANT" > "$OUT/tf-deps/node_modules/.autotest-lock.sha256"
+    fi
+  fi
 fi
 
 # ── 6. Writes: ENV=test database only, one transaction ───────────────────────────────────────────
@@ -181,11 +208,20 @@ UPDATE \`${PREFIX}configuration\` SET value='1' WHERE name='PS_SHOP_ENABLE';
 ${WL}COMMIT;"
 
 # ── 7. Container env file: atomic replace, mode 0600 (write_env_atomic) ─────────────────────────────
+# The framework's target settings, only when the caller's environment sets them (no defaults here):
+# AUTOTEST_STAGE_HOSTS (shared stage hosts a run may treat as non-production), AUTOTEST_MAIL_CHECK_URL / _KEY.
+PASS_ENV=()
+for key in AUTOTEST_STAGE_HOSTS AUTOTEST_MAIL_CHECK_URL AUTOTEST_MAIL_CHECK_KEY; do
+  value="${!key:-}"
+  [ -n "$value" ] || continue
+  [[ "$value" != *$'\n'* && "$value" != *$'\r'* ]] || die "$key contains a line break"
+  PASS_ENV+=("$key" "$value")
+done
 write_env_atomic "$OUT/autotest.env" \
   BO_PATH "$ADMIN_DIR" BO_USER "$BO_EMAIL" BO_PASSWORD "$BO_PASS" FO_USER "$FO_EMAIL" FO_PASSWORD "$FO_PASS" \
   AUTOTEST_DB_HOST database AUTOTEST_DB_NAME "$DB_NAME" AUTOTEST_DB_USER "$DB_USER" AUTOTEST_DB_PASSWORD "$DB_PASS" \
   AUTOTEST_DB_PREFIX "$PREFIX" AUTOTEST_WEB_ADDRESSES "$WEB_IP" AUTOTEST_TIE_MARKER "$MARKER" "${MOCK_ENV[@]}" "${MAIL_ENV[@]}" \
-  || die "could not write $OUT/autotest.env"
+  "${PASS_ENV[@]}" || die "could not write $OUT/autotest.env"
 # The container state these checks proved; make autotest-e2e compares it right before every run.
 (umask 077; printf '%s\n' "$STACK" > "$OUT/stack.attest.tmp" && mv -f "$OUT/stack.attest.tmp" "$OUT/stack.attest") || die "could not write $OUT/stack.attest"
 
