@@ -48,8 +48,9 @@ class CreateProjectTest(unittest.TestCase):
         project = Project(app)
         active = json.loads(project.capture(['config', '--format', 'json']))['services']
         self.assertEqual(set(active), {'nginx-proxy', 'webserver', 'php-fpm', 'database'})
-        # The build-only images ENV=local builds and never starts: the PHP chain and ENV=test's simulator (mock).
-        self.assertEqual(set(project.model()['services']), set(active) | {'php-fpm-base', 'php-fpm-core', 'mock'})
+        # The build-only images ENV=local builds and never starts: the PHP chain (a new project names no stub set, so
+        # ENV=test has no simulator and nothing builds its image).
+        self.assertEqual(set(project.model()['services']), set(active) | {'php-fpm-base', 'php-fpm-core'})
         self.assertEqual(Path(active['php-fpm']['build']['dockerfile']), ROOT / 'docker/docker/php-fpm/project/Dockerfile')
         self.assertEqual(project.settings['EXTRA_COMPOSE_FILES'], '')
         self.assertEqual((app / 'env/common.env').read_text(), '# Project\nPROJECT_NAME=new-shop\nCI_PROVIDER=bitbucket\n')
@@ -103,8 +104,8 @@ class CreateProjectTest(unittest.TestCase):
             self.assertEqual(other.settings['PROFILE'], '')
             self.assertEqual(other.profiles, '')
             active = json.loads(other.capture(['config', '--format', 'json']))['services']
-            # ENV=test always has the outside-service simulator (MOCKS=off leaves it out).
-            self.assertEqual(set(active), {'nginx-proxy', 'webserver', 'php-fpm', 'database', *(['mock'] if environment == 'test' else [])})
+            # No stub set (tests/project.json, tests/mocks): no outside-service simulator in ENV=test either.
+            self.assertEqual(set(active), {'nginx-proxy', 'webserver', 'php-fpm', 'database'})
 
     def test_bootstrap_assigns_distinct_ports_and_preserves_credentials(self):
         first, second = Project(self.create('one')), Project(self.create('two'))

@@ -204,6 +204,52 @@ class AutotestCheckTest(unittest.TestCase):
         self.assertIn("COLUMN_NAME = 'gatoken'", accounts)
         self.assertIn("'${DB_PREFIX}gdpr_approval_customer'", accounts)
 
+    def shared_seed(self, module='prcourier', sql=None, sentinels=None):
+        seed = self.root / 'tests/test-framework/modules' / module / 'seed'
+        seed.mkdir(parents=True, exist_ok=True)
+        (seed / '010-courier-mock.sql').write_text(sql or "UPDATE `${DB_PREFIX}configuration` SET `value` = 'autotest-courier' "
+                                                          "WHERE `name` = 'COURIER_TEST_USERNAME';\n")
+        if sentinels is not None:
+            import json
+            (seed / 'sentinels.json').write_text(json.dumps(sentinels))
+        (self.root / 'tests/project.json').write_text('{"schema": 1, "mocks": [], "seeds": ["%s"]}' % module)
+
+    def test_the_declared_seeds_sentinels_join_the_projects(self):
+        sentinel = {'config': 'COURIER_TEST_USERNAME', 'expect': ['autotest-courier'], 'why': 'the stub set login'}
+        self.shared_seed(sentinels=[sentinel])
+        report = check.run_checks(self.project())
+        self.assertEqual(report.problems, [])
+        self.assertIn('after-import: 1 sentinel(s) from the shared seeds of tests/project.json', report.notes)
+        self.shared_seed(sql="UPDATE `${DB_PREFIX}configuration` SET `value` = 'live-login' WHERE `name` = 'COURIER_TEST_USERNAME';\n",
+                         sentinels=[sentinel])
+        self.assertTrue(any('NOT SAFE AFTER IMPORT: COURIER_TEST_USERNAME' in problem for problem in self.problems()),
+                        'a shared seed is simulated like the project\'s isolation SQL')
+        self.shared_seed(sentinels=[{'config': 'COURIER_TEST_USERNAME', 'expect': 'x'}])
+        self.assertTrue(any(problem.startswith('manifest: ') and 'is not a sentinel' in problem for problem in self.problems()))
+        (self.root / 'tests/project.json').write_text('{"schema": 1, "seeds": ["prnone"]}')
+        self.assertTrue(any('test-framework has no shared seed for module "prnone"' in problem for problem in self.problems()))
+
+    def test_fixture_seeds_are_not_simulated_and_may_not_write_isolation_data(self):
+        fixture = self.root / 'database/after-import/test/060-customers.sql'
+        fixture.write_text("INSERT INTO `${DB_PREFIX}customer` (`email`) SELECT 'a@example.test' FROM DUAL "
+                           "ON DUPLICATE KEY UPDATE `email` = VALUES(`email`);\n"
+                           "UPDATE `${DB_PREFIX}customer` c JOIN `${DB_PREFIX}shop_url` su ON su.`id_shop` = c.`id_shop` SET c.`note` = 'x';\n")
+        report = check.run_checks(self.project())
+        self.assertEqual(report.problems, [], 'MySQL-only syntax and reading shop_url are fine in a fixture seed')
+        self.assertTrue(any('1 fixture seed(s) checked' in note for note in report.notes))
+        for label, sql in (('a sentinel', "UPDATE `${DB_PREFIX}configuration` SET `value` = 'x' WHERE `name` = 'COURIER_WEB_SERVICE_USERNAME';"),
+                           ('a sentinel table', 'INSERT INTO `${DB_PREFIX}newsletter_key` (`a`) VALUES (1);'),
+                           ('shop_url', "UPDATE `${DB_PREFIX}shop_url` SET `domain` = 'x';"),
+                           ('a module\'s active state', "UPDATE `${DB_PREFIX}module` SET `active` = 1 WHERE `name` = 'paysera';"),
+                           ('module_shop', 'DELETE FROM `${DB_PREFIX}module_shop`;')):
+            with self.subTest(label):
+                fixture.write_text(sql + '\n')
+                self.assertTrue(any('060-customers.sql: a fixture seed (from 060) writes' in problem for problem in self.problems()),
+                                f'not caught: {label}')
+        fixture.unlink()
+        (self.root / 'database/after-import/test/059-isolation.sql').write_text('UPDATE `${DB_PREFIX}configuration` SET;\n')
+        self.assertTrue(any('059-isolation.sql' in problem for problem in self.problems()), 'below 060: simulated (fail closed)')
+
     def test_own_runner_and_no_overlay_are_left_alone(self):
         (self.root / 'tests/playwright/shop.ts').unlink()
         self.assertEqual(self.problems(), [])

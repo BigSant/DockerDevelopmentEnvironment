@@ -1,3 +1,0 @@
-{{~regexExtract request.pathSegments.[2] '^autotest_(esto-[0-9]+-[0-9]+)_([0-9]+)p?([0-9]*)$' 'p'~}}
-{{~#assign 'amount'}}{{p.1}}{{#if p.2}}.{{p.2}}{{/if}}{{/assign~}}
-{"data":"{\"id\":\"{{{request.pathSegments.[2]}}}\",\"status\":\"APPROVED\",\"merchant_reference\":\"{{{p.0}}}\",\"amount\":{{{amount}}} }","mac":"AUTOTEST-NOT-CHECKED-BY-THE-SHOP"}

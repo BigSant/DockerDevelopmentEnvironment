@@ -75,9 +75,12 @@ class ProjectFingerprintTest(unittest.TestCase):
             (directory / "env/common.env").write_text("PROJECT_NAME=example\nPROFILE=prestashop\n")
             (directory / "env/local.env").write_text("DOMAIN=example.local\nLOCALHOST_PORT=3301\nLOCALHOST_PORT_SSL=3302\n"
                                                      "DATABASE_USER=t\nDATABASE_NAME=t\nDATABASE_ROOT_PASSWORD=root-test-only\nDATABASE_PASSWORD=t\n")
+            (directory / "tests/mocks/everypay/mappings").mkdir(parents=True)
+            (directory / "tests/mocks/everypay/hosts.txt").write_text("igw-demo.every-pay.com\n")
+            (directory / "tests/mocks/everypay/mappings/ping.json").write_text('{"request": {"url": "/ping"}, "response": {"status": 200}}')
             project = Project(directory)
             suffixes = project.image_suffixes
-            # mock: ENV=test's simulator, built with ENV=local's images (build_only there).
+            # mock: ENV=test's simulator (the project has a stub set), built with ENV=local's images (build_only there).
             self.assertEqual(set(suffixes), {"php-fpm-base", "php-fpm-core", "php-fpm", "webserver", "nginx-proxy", "database",
                                              "mock"})
             self.assertEqual(len(set(suffixes.values())), len(suffixes))

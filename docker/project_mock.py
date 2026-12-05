@@ -4,13 +4,16 @@ after-load and the tests alike.
 
 - Always on in ENV=test; MOCKS=off (env file) leaves it out: no mock container, no CA, no AUTOTEST_MOCK_* (the
   framework's mock tests then skip).
-- Stub sets: every setup docker/mocks/<service>/ (shared, e.g. everypay) and every project MOCKS_DIRECTORY/<service>/
-  (default tests/mocks, from the environment repository root), each with hosts.txt (hostnames, one per line),
-  mappings/ (WireMock stub mappings, JSON) and optionally __files/ (response bodies). The same name in both: merged,
-  the project winning - its hosts are added; every setup stub gets priority + 1000 (a stub's own priority, 1..999,
-  default 5, keeps its order inside its set), so a project stub always beats a setup stub for the same request; its
-  __files replace same-named ones. Two services never claim one host. All of it is data, checked before anything
-  starts: no proxying to a real host, no webhook (a test sends callbacks itself), sizes bounded.
+- Stub sets, two layers: the shared test framework's sets the project names in tests/project.json "mocks"
+  (test-framework mocks/<service>/, project_manifest; nothing else of it is loaded), then every project
+  MOCKS_DIRECTORY/<service>/ (default tests/mocks, from the environment repository root). Each set has hosts.txt
+  (hostnames, one per line), mappings/ (WireMock stub mappings, JSON) and optionally __files/ (response bodies). The
+  same name in both: merged, the project winning - its hosts are added; every shared stub gets priority + 1000 (a
+  stub's own priority, 1..999, default 5, keeps its order inside its set), so a project stub always beats a shared
+  stub for the same request; its __files replace same-named ones. Two services never claim one host. All of it is
+  data, checked before anything starts: no proxying to a real host, no webhook (a test sends callbacks itself), sizes
+  bounded. A project stub that replaces a shared happy path keeps "requiredScenarioState": "Started", so the shared
+  set's error scenarios still answer.
 - The service `mock` (docker/mock) joins the project network with every listed host as a network alias: HTTPS 443 with
   a leaf certificate naming them all, HTTP and the admin API on 8080 (http://mock:8080/__admin). A throwaway CA signs
   the leaf and is then deleted (its key never outlives the generation); only ENV=test's PHP trusts it, besides its
@@ -33,9 +36,9 @@ import subprocess
 from pathlib import Path
 
 DEFAULT_DIRECTORY = 'tests/mocks'
-# setup's shared stub sets (docker/mocks/<service>/), looked up before the project's.
-SETUP_MOCKS = Path(__file__).resolve().parent / 'mocks'
-# A setup stub loses to every project stub of the same service: priority + LAYER_BAND.
+# The layers' labels: the shared test framework's sets (tests/project.json "mocks"), then the project's.
+SHARED_LABEL, SHARED, PROJECT = 'test-framework mocks', 'shared', 'project'
+# A shared stub loses to every project stub of the same service: priority + LAYER_BAND.
 LAYER_BAND, DEFAULT_PRIORITY = 1000, 5
 SERVICE = re.compile(r'[a-z0-9]+(?:-[a-z0-9]+)*')
 LABEL = r'[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?'
@@ -69,35 +72,45 @@ def active(project):
 
 
 def service_names(project):
-    """Every service name with a stub set in setup's docker/mocks or the project's MOCKS_DIRECTORY, sorted."""
-    names = set()
-    for label, root in definitions_directories(project):
-        for path in root.iterdir():
-            if path.name.startswith('.') or not path.is_dir() and not path.is_symlink():
-                continue
-            if path.is_symlink():
-                raise ValueError(f'{label}/{path.name}: links are not allowed')
-            if not SERVICE.fullmatch(path.name):
-                raise ValueError(f'{label}/{path.name}: not a stub set name (a-z, 0-9, -)')
-            names.add(path.name)
+    """Every service name with a stub set in one of the layers (layers()), sorted."""
+    names = sorted({name for _, _, sets in layers(project) for name in sets})
     if len(names) > MAX_SERVICES:
         raise ValueError(f'mock services: more than {MAX_SERVICES} stub sets')
-    return sorted(names)
+    return names
 
 
-def definitions_directories(project):
-    """[(label, directory)] where stub sets are looked up, in order: setup's docker/mocks, then the project's
-    MOCKS_DIRECTORY (default tests/mocks) when it exists."""
+def project_directory(project):
+    """(label, directory) of the project's MOCKS_DIRECTORY (default tests/mocks); directory None when absent."""
     value = str(project.settings.get('MOCKS_DIRECTORY') or DEFAULT_DIRECTORY).strip().rstrip('/')
     relative = Path(value)
     if not value or relative.is_absolute() or '..' in relative.parts:
         raise ValueError('MOCKS_DIRECTORY must be a path inside the environment repository (relative, no ..)')
-    found = [('setup docker/mocks', SETUP_MOCKS)] if SETUP_MOCKS.is_dir() else []
     directory = project.directory / relative
     if directory.is_symlink():
         raise ValueError(f'MOCKS_DIRECTORY: {directory} must not be a link')
-    if directory.is_dir():
-        found.append((value, directory))
+    return value, (directory if directory.is_dir() else None)
+
+
+def layers(project):
+    """[(label, origin, {set name: directory})] in loading order: the shared sets tests/project.json names (in
+    test-framework mocks/), then every set of the project's MOCKS_DIRECTORY. A layer without a set is left out."""
+    from project_manifest import shared_mock_sets
+    found = []
+    shared = dict(shared_mock_sets(project))
+    if shared:
+        found.append((SHARED_LABEL, SHARED, shared))
+    label, directory = project_directory(project)
+    own = {}
+    for path in sorted(directory.iterdir()) if directory else ():
+        if path.name.startswith('.') or not path.is_dir() and not path.is_symlink():
+            continue
+        if path.is_symlink():
+            raise ValueError(f'{label}/{path.name}: links are not allowed')
+        if not SERVICE.fullmatch(path.name):
+            raise ValueError(f'{label}/{path.name}: not a stub set name (a-z, 0-9, -)')
+        own[path.name] = path
+    if own:
+        found.append((label, PROJECT, own))
     return found
 
 
@@ -190,29 +203,26 @@ def layer_mappings(label, stubs, offset, seen_ids):
 
 
 def load(project):
-    """{services, hosts, directories, mappings: [(target, bytes)], files: [(target, bytes)]} of every stub set, setup's
-    and the project's merged (see the module doc), every rule checked; None when the simulator is off or has no set."""
+    """{services, hosts, directories, origins, mappings: [(target, bytes)], files: [(target, bytes)]} of every stub set,
+    the shared and the project's merged (see the module doc), every rule checked; None when the simulator is off or has
+    no set. origins: {service: ['shared', 'project'] - the layers it comes from}."""
     if project.environment != 'test' or not enabled(project):
         return None
     names = service_names(project)
     if not names:
         return None
-    directories = definitions_directories(project)
+    directories = layers(project)
     hosts, owners, mappings, files, file_owners, seen_ids, total = [], {}, [], {}, {}, set(), 0
+    origins = {}
     for name in names:
-        layers = []
-        for index, (entry, root) in enumerate(directories):
-            directory = root / name
-            if directory.is_symlink():
-                raise ValueError(f'mock service {name} in {entry}: must not be a link')
-            if directory.is_dir():
-                layers.append((index, entry, directory, root))
+        found = [(entry, origin, sets[name]) for entry, origin, sets in directories if name in sets]
+        origins[name] = [origin for _, origin, _ in found]
         service_hosts, stub_count = [], 0
-        for position, (index, entry, directory, root) in enumerate(layers):
+        for position, (entry, origin, directory) in enumerate(found):
             label = f'mock service {name} in {entry}'
             listing = directory / 'hosts.txt'
             if listing.is_symlink() or not listing.is_file():
-                raise ValueError(f'{label}: hosts.txt is missing (it may be empty when the setup set lists the hosts)')
+                raise ValueError(f'{label}: hosts.txt is missing (it may be empty when the shared set lists the hosts)')
             if listing.is_file():
                 for line in listing.read_text().splitlines():
                     host = line.strip()
@@ -228,12 +238,11 @@ def load(project):
             if stubs.is_symlink():
                 raise ValueError(f'{label}: mappings must not be a link')
             if stubs.is_dir():
-                offset = LAYER_BAND * (len(layers) - 1 - position)
-                found, size = layer_mappings(label, stubs, offset, seen_ids)
+                offset = LAYER_BAND * (len(found) - 1 - position)
+                stubs_found, size = layer_mappings(label, stubs, offset, seen_ids)
                 total += size
-                stub_count += len(found)
-                origin = 'setup' if root == SETUP_MOCKS else 'project'
-                mappings += [(Path(name) / origin / relative, data) for relative, data in found]
+                stub_count += len(stubs_found)
+                mappings += [(Path(name) / origin / relative, data) for relative, data in stubs_found]
             bodies = directory / '__files'
             if bodies.is_symlink():
                 raise ValueError(f'{label}: __files must not be a link')
@@ -256,8 +265,8 @@ def load(project):
     if len(hosts) > MAX_HOSTS or len(mappings) + len(files) > MAX_FILES or total > MAX_TOTAL_BYTES:
         raise ValueError(f'mock services: at most {MAX_HOSTS} hosts, {MAX_FILES} files and '
                          f'{MAX_TOTAL_BYTES // 1024 // 1024} MB together')
-    return {'services': names, 'hosts': hosts, 'directories': [entry for entry, _ in directories],
-            'mappings': mappings, 'files': sorted(files.items())}
+    return {'services': names, 'hosts': hosts, 'directories': [entry for entry, _, _ in directories],
+            'origins': origins, 'mappings': mappings, 'files': sorted(files.items())}
 
 
 def write_tree(target, entries):
@@ -485,6 +494,10 @@ def status(project):
         return
     print(f"Stub sets: {' then '.join(definition['directories'])} (the project's win)")
     print(f"Services: {' '.join(definition['services'])}")
+    for origin in (SHARED, PROJECT, f'{SHARED}+{PROJECT}'):
+        named = [name for name, found in definition['origins'].items() if '+'.join(found) == origin]
+        if named:
+            print(f"  {origin}: {' '.join(named)}")
     print(f"Hosts: {' '.join(definition['hosts'])}")
     print(f"Stub mappings: {len(definition['mappings'])} files, response bodies: {len(definition['files'])}")
     try:

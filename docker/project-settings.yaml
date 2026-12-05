@@ -102,8 +102,8 @@ services:
       E2E_SHOP: ${E2E_SHOP-}
       # make e2e url=: hosts besides stage.* that are a stage target, space-separated shell patterns.
       E2E_STAGE_HOSTS: ${E2E_STAGE_HOSTS-}
-      # ENV=test's outside-service simulator: on (default) or off, and the project's own stub sets (merged over setup's
-      # docker/mocks; default tests/mocks).
+      # ENV=test's outside-service simulator: on (default) or off, and the project's own stub sets (merged over the
+      # test-framework sets tests/project.json names; default tests/mocks).
       MOCKS: ${MOCKS-}
       # make test-prepare backup=FILE: off (default, imported as is), contacts (e-mails, phones, passwords) or full
       # (the registry's faker rules).
