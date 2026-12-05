@@ -18,7 +18,8 @@ setup's own e2e runner (a project without config/playwright/ of its own) runs th
 framework's runner contract (runner/contract.json) is missing. Every run of it stages the project's manifest
 (tests/project.json) read-only at /e2e/manifest, which run-e2e.sh copies next to the tests in its work copy
 (test-framework-v2). A developer's run (make autotest-e2e) gets the unified run report (`tf report`) in
-data/playwright/report.
+data/playwright/report; with report=add it is added to the report already there (a re-run of the failed cases), whose
+earlier results the framework keeps (its runner contract's report.rerun).
 """
 
 import contextlib
@@ -53,6 +54,7 @@ REPORT_FILE = '/e2e/data/report.json'
 FRAMEWORK_MOUNT = '/e2e/framework'
 MANIFEST_MOUNT = '/e2e/manifest'
 MANIFEST_FILE = 'project.json'
+REPORT_MODES = ('add',)
 NO_FRAMEWORK = ('this project has no tests/test-framework (git submodule update --init tests/test-framework); setup runs '
                 'e2e only through the shared test framework')
 
@@ -344,9 +346,13 @@ def command_arguments(project, command):
 
 
 def run(project, command=None, grep=None, grep_invert=None, files=None, json_report=False, url=None, states=None,
-        data=None, name=None, memory=None, run_env=None):
-    """make e2e [cmd=] [grep=] [grep_invert=] [files=] [json=1] [storage_states=] [name=] in ENV=test, or with url=
-    against that address. Nothing given: exactly the old make e2e."""
+        data=None, name=None, memory=None, run_env=None, report=None):
+    """make e2e [cmd=] [grep=] [grep_invert=] [files=] [json=1] [storage_states=] [name=] [report=add] in ENV=test, or
+    with url= against that address. Nothing given: exactly the old make e2e."""
+    if report not in (None, '', *REPORT_MODES):
+        raise ValueError(f'report: {report[:40]!r} is not one of {", ".join(REPORT_MODES)}')
+    if report and url:
+        raise ValueError('report=add goes with a developer\'s ENV=test run (make autotest-e2e report=add), not with url=')
     extra = selection(grep, grep_invert, files)
     env_options, reporter = report_options(json_report)
     memory = run_memory(memory)
@@ -364,7 +370,7 @@ def run(project, command=None, grep=None, grep_invert=None, files=None, json_rep
     test = test_project(project, {'PLAYWRIGHT_MEMORY': memory}) if memory else test_project(project)
     stage_manifest(test, require_framework(test))
     mount_points(test)
-    report = run_report(test, arguments)
+    report = run_report(test, arguments, add=bool(report))
     # Playwright joins the running ENV=test containers in the same Docker engine: say so when they may not fit it.
     from project_health import check_engine_memory
     check_engine_memory(test, playwright=True)
@@ -390,10 +396,14 @@ def run(project, command=None, grep=None, grep_invert=None, files=None, json_rep
 class RunReport:
     """The unified run report of a developer's run (make autotest-e2e) with the shared test framework: `tf report` of
     the framework (a python3 script) on the host - init before the container run, the reporter's inbox (the container
-    has no python3) and the end after it, then close. A report failure never changes the run's exit code."""
+    has no python3) and the end after it, then close. A report failure never changes the run's exit code.
 
-    def __init__(self, tf, directory, run_id, project_name):
-        self.tf, self.directory, self.run_id, self.project_name = tf, directory, run_id, project_name
+    add (make autotest-e2e report=add): no init - the run is the kind's next pass in the report already there (`add
+    --kind e2e --begin`), and the framework keeps each re-run case's earlier result in its history. One report path:
+    the inbox, the end and the close are the same as a new report's."""
+
+    def __init__(self, tf, directory, run_id, project_name, add=False):
+        self.tf, self.directory, self.run_id, self.project_name, self.add = tf, directory, run_id, project_name, add
 
     def call(self, *arguments, verdict=False):
         """tf report ARGUMENTS; verdict: its exit code is the report's result (close), not an error of its own."""
@@ -413,6 +423,9 @@ class RunReport:
         return result.returncode == 0
 
     def begin(self):
+        if self.add:
+            self.call('add', '--kind', 'e2e', '--begin')
+            return
         self.directory.parent.mkdir(parents=True, exist_ok=True)
         self.call('init', '--run', self.run_id, '--project', self.project_name, '--target', 'test', '--kinds', 'e2e',
                   '--force')
@@ -425,20 +438,36 @@ class RunReport:
             print(f'Run report: {self.directory / "index.html"}', flush=True)
 
 
-def run_report(test, arguments):
+def run_report(test, arguments, add=False):
     """A RunReport for a developer's run of setup's runner (sh /e2e/config/run-e2e.sh --run-id ID ...) when the project
-    has the shared test framework with its `tf` script, else None."""
-    if '--run-id' not in arguments or not any(item.endswith('/run-e2e.sh') for item in arguments):
-        return None
-    framework = framework_directory(test)
-    if framework is None or not (framework / 'runner/tf').is_file():
-        return None
-    index = arguments.index('--run-id')
-    run_id = arguments[index + 1] if index + 1 < len(arguments) else ''
-    if not re.fullmatch(r'[0-9a-f]{16,64}', run_id):
-        return None
+    has the shared test framework with its `tf` script, else None. add (report=add) is refused here, before Docker, for
+    any other run, without a report to add to, and with a framework whose runner contract does not say it keeps the
+    earlier results of a re-run (report.rerun): adding to it would overwrite them."""
     directory = Path(test.process_env['PROJECT_DATA_DIRECTORY']) / 'playwright/report'
-    return RunReport(framework / 'runner/tf', directory, run_id, test.settings['PROJECT_NAME'])
+    found = None
+    if '--run-id' in arguments and any(item.endswith('/run-e2e.sh') for item in arguments):
+        framework = framework_directory(test)
+        index = arguments.index('--run-id')
+        run_id = arguments[index + 1] if index + 1 < len(arguments) else ''
+        if framework is not None and (framework / 'runner/tf').is_file() and re.fullmatch(r'[0-9a-f]{16,64}', run_id):
+            found = (framework, run_id)
+    if not add:
+        return found and RunReport(found[0] / 'runner/tf', directory, found[1], test.settings['PROJECT_NAME'])
+    if found is None:
+        raise ValueError('report=add adds a developer\'s run of setup\'s runner to its unified report: run make autotest-e2e '
+                         'report=add in a project with the shared test framework')
+    if not (directory / 'report.json').is_file():
+        raise ValueError(f'report=add: no report to add to ({directory}/report.json is missing) - run make autotest-e2e '
+                         'without report=add first')
+    from project import TEST_FRAMEWORK_CONTRACT
+    try:
+        contract = json.loads((found[0] / TEST_FRAMEWORK_CONTRACT).read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        contract = {}
+    if not isinstance(contract, dict) or not isinstance(contract.get('report'), dict) or not contract['report'].get('rerun'):
+        raise ValueError('report=add: this test framework does not keep the earlier results of a re-run (its runner '
+                         'contract has no report.rerun) - update tests/test-framework, or run without report=add')
+    return RunReport(found[0] / 'runner/tf', directory, found[1], test.settings['PROJECT_NAME'], add=True)
 
 
 def playwright_image(project):

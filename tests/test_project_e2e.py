@@ -219,6 +219,40 @@ class E2eTest(unittest.TestCase):
             with patch.dict(os.environ, {"TF_FAIL": "1"}):
                 project_e2e.run(local, command=developer)  # a report that fails changes nothing about the run
 
+    def test_report_add_adds_the_run_to_the_existing_report(self):
+        local, _ = self.project()
+        test, calls = self.project("test", command="sh /e2e/config/run-e2e.sh --server-ops-session")
+        framework = self.framework(test)
+        run_id = "0123456789abcdef0123456789abcdef"
+        developer = f"sh /e2e/config/run-e2e.sh --run-id {run_id} --owner 1000:1000"
+        report = self.root / "data/playwright/report"
+        with patch("project_testing.test_project", lambda given: test):
+            with self.assertRaisesRegex(ValueError, r"report=add: no report to add to .*without report=add first"):
+                project_e2e.run(local, command=developer, report="add")
+            self.assertEqual((calls, self.tf_calls()), ([], []), "refused before Docker and before tf")
+            (report / "inbox/e2e").mkdir(parents=True)
+            (report / "report.json").write_text("{}")
+            project_e2e.run(local, command=developer, report="add")
+            self.assertEqual(self.tf_calls(), [
+                f"report add --dir {report} --kind e2e --begin",
+                f"report add --dir {report} --kind e2e --format playwright-inbox {report}/inbox/e2e --end --exit-code 0",
+                f"report close --dir {report}"], "no init: the run is the kind's next pass in the same report")
+            self.assertEqual(len(calls), 1)
+            for keywords, message in (({"command": developer, "report": "new"}, "is not one of add"),
+                                      ({"report": "add"}, "make autotest-e2e report=add"),
+                                      ({"command": developer, "report": "add", "url": "https://stage.example.com/"}, "not with url=")):
+                with self.subTest(**keywords), self.assertRaisesRegex(ValueError, message):
+                    project_e2e.run(local, **keywords)
+            contract = json.loads((framework / "runner/contract.json").read_text())
+            del contract["report"]["rerun"]
+            (framework / "runner/contract.json").write_text(json.dumps(contract))
+            with self.assertRaisesRegex(ValueError, r"does not keep the earlier results of a re-run .*report\.rerun"):
+                project_e2e.run(local, command=developer, report="add")
+            self.assertEqual(len(calls), 1, "every refusal comes before Docker")
+            project_e2e.run(local, command=developer)  # without report=add: a new report, as before
+            self.assertEqual(self.tf_calls()[3],
+                             f"report init --dir {report} --run {run_id} --project alpha --target test --kinds e2e --force")
+
     def test_bad_selections_are_refused_before_anything_runs(self):
         local, calls = self.project()
         for keywords in ({"files": "../secret.spec.ts"}, {"files": "-x"}, {"files": "/etc/passwd"}, {"grep": "a\nb"},
@@ -368,6 +402,8 @@ class MakeArgumentsTest(unittest.TestCase):
         self.assertEqual(self.make("e2e", environment={"url": "https://live.example", "data": "/tmp", "grep": "x", "json": "1",
                                                        "storage_states": "a=/b.json", "container": "c", "cmd": "sh"}),
                          ["e2e"], "nothing exported reaches make e2e")
+        self.assertEqual(self.make("e2e", "report=add"), ["e2e", "--report=add"])
+        self.assertEqual(self.make("e2e", environment={"report": "add"}), ["e2e"], "an exported report= is not given")
         self.assertEqual(self.make("test-prepare", environment={"dump": "/etc/shadow"}), ["test-prepare"])
         self.assertEqual(self.make("test-prepare", "dump=/backups/x.sql"), ["test-prepare", "--dump=/backups/x.sql"])
 

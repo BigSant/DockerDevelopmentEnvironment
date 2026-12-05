@@ -260,6 +260,11 @@ launch
 check "a second run gets another run id" test "$(sed -n 's/.*--run-id \([0-9a-f]*\) .*/\1/p' "$T/log.make")" != "$RID"
 launch FAKE_E2E_RC=1
 eq "a failing run keeps its exit code when nothing changed" "$rc" "1"
+launch
+check "without report=add make e2e gets no report= (a new report, as before)" test -z "$(grep 'report=' "$T/log.make")"
+launch AUTOTEST_REPORT=add
+check "report=add: make e2e gets report=add (it checks the report and the framework before Docker)" \
+  grep -qxE "make e2e cmd=sh /e2e/config/run-e2e.sh --run-id [0-9a-f]{32} --owner $(id -u):$(id -g) --read-only tests/sanity report=add" "$T/log.make"
 launch FAKE_DURING_RUN='FAKE_PHP_ID=eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee'
 check "php-fpm recreated DURING the run => RUN INVALID, exit 3, a marker next to the results" \
   test "$rc" = 3 -a -n "$(grep 'RUN INVALID' <<<"$out")" -a -n "$(ls "$P"/.generated/test/data/playwright/RUN-INVALID-*.txt 2>/dev/null)"
@@ -276,6 +281,7 @@ launch_refused "an inspect error at run time" "docker inspect failed" FAKE_INSPE
 launch_refused "the network is no longer internal" "is not an internal network" FAKE_INTERNAL=false
 launch_refused "php-fpm can connect out at run time" "can open a connection" FAKE_EGRESS=OPEN
 launch_refused "the remote context at run time" "no verified local Docker endpoint" DOCKER_CONTEXT=remote
+launch_refused "report= with another value than add" "is not add" AUTOTEST_REPORT=new
 mv "$ATT" "$ATT.bak"; launch_refused "no attestation" "run make autotest-prepare first"; mv "$ATT.bak" "$ATT"
 printf 'X=1\n' > "$P/tests/playwright/.env"; launch_refused "a developer .env at run time (P7)" "playwright/.env exists"; rm "$P/tests/playwright/.env"
 printf 'X=1\n' > "$P/tests/test-framework/.env"

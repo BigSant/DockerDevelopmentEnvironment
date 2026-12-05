@@ -503,6 +503,7 @@ def main():
     parser.add_argument('--container', help='e2e: the Playwright container\'s name (so a caller can stop it)')
     parser.add_argument('--memory', help='e2e: this run\'s Playwright memory limit (e.g. 3072m) instead of PLAYWRIGHT_MEMORY')
     parser.add_argument('--run-env', help='e2e: AUTOTEST_NAME=VALUE ..., given to the Playwright container')
+    parser.add_argument('--report', choices=['add'], help='e2e (make autotest-e2e report=add): add this run to the existing unified run report instead of starting a new one')
     parser.add_argument('--module', help='phpunit: run only this module suite (or shop)')
     parser.add_argument('--filter', dest='test_filter', help='phpunit: --filter pattern')
     parser.add_argument('--no-sync', action='store_true', help='phpunit: do not refresh the test application copy first')
@@ -815,7 +816,7 @@ def main():
             from project_e2e import run as run_e2e
             run_e2e(project, args.command, grep=args.grep, grep_invert=args.grep_invert, files=args.files,
                     json_report=args.json, url=args.url, states=args.storage_states, data=args.data, name=args.container,
-                    memory=args.memory, run_env=args.run_env)
+                    memory=args.memory, run_env=args.run_env, report=args.report)
         elif args.action in ("php-lint", "php-lint-baseline"):
             from project_upgrade import php_lint
             php_lint(project, args.php, args.paths, baseline=args.action == "php-lint-baseline")

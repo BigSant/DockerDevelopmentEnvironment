@@ -22,5 +22,10 @@
     "lock": "runner/package-lock.json",
     "required": ["dotenv", "mysql2"],
     "provided": ["@playwright/test"]
+  },
+  "report": {
+    "command": "runner/tf report",
+    "host": "init before the container run, add --format playwright-inbox <report>/inbox/e2e after it, close at the end",
+    "rerun": "a re-run into an existing report: no init; add --kind e2e --begin before the container run, the inbox after it and close at the end"
   }
 }

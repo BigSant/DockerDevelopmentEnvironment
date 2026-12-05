@@ -344,7 +344,8 @@ fi
 
 # 6. Reports: the list on the console and the unified run report - the framework's reporter writes each test into
 # $DATA/report's inbox (TF_REPORT_LIVE=0: no python3 in this image); make autotest-e2e's host side made the report
-# (tf report init) before this run and adds the inbox after it. Attachments under $RESULTS (0700/0600).
+# (tf report init; with report=add the existing report's next pass) before this run and adds the inbox after it.
+# Attachments under $RESULTS (0700/0600).
 rm -rf "$RESULTS"
 mkdir -p "$RESULTS"
 export TF_REPORT_DIR="$DATA/report" TF_REPORT_LIVE=0 TF_REPORT_KIND=e2e

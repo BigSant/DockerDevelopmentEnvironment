@@ -77,6 +77,13 @@ change (say how). An empty section still releases a patch.
   `integrations/`, before the modules' seeds and the project's `test/` scripts); the load log names it
   (`SQL (test-framework core): …`), `make autotest-check` simulates it and adds its `seed/sentinels.json` when it has
   one. Every other name is still a module (`modules/<module>/seed/`).
+- **A re-run goes into the existing run report: `make autotest-e2e report=add`.** The run (for example the failed
+  cases again, `args='--grep "CHK-1\b"'`) is added to the unified run report in `data/playwright/report` instead of
+  starting a new one: no `tf report init`, `tf report add --kind e2e --begin` before the container run (the kind's next
+  pass), then the inbox, the end and `close` as before. The framework keeps each re-run case's id and its earlier result
+  in the case's history, so the report holds the full run and its re-runs. It stops before Docker without a report to
+  add to, outside a developer's run of setup's runner, with `url=`, and with a framework whose runner contract has no
+  `report.rerun` (it would overwrite the earlier results). Without `report=add` nothing changes.
 - **ENV=test runs its own after-import scripts after `integrations/`.** `database/after-import/test/` follows the
   integrations' clean-up, so a test script can point an integration that `integrations/` switched off at the simulator.
 - **Mailpit's API for tests (`AUTOTEST_MAIL_API`).** `make autotest-prepare` and a session's `session-env.cjs` give the
