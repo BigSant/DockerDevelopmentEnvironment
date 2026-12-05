@@ -11,7 +11,37 @@ Every merge to `master` is released by itself once its CI passed (`.github/workf
 `## Unreleased (minor)` something new with nothing to change in projects, `## Unreleased (major)` projects must
 change (say how). An empty section still releases a patch.
 
-## Unreleased
+## Unreleased (major)
+
+- **e2e only through the shared test framework (`test-framework-v1`); the old `tests/playwright/framework` is no longer
+  run.** setup's e2e runner (a project without its own `config/playwright/`) runs the test-framework repository at
+  `app/tests/test-framework` and nothing else: without its runner contract `runner/contract.json` (`tf-runner/1`)
+  `make e2e` / `make autotest-prepare` / `make autotest-e2e` stop before Docker, and `run-e2e.sh` stops too ("this
+  project has no tests/test-framework (git submodule update --init tests/test-framework); setup runs e2e only through
+  the shared test framework"); `make autotest-check` fails with playwright in `SERVICES`. The framework is mounted
+  read-only at `/e2e/framework` (`url=` runs too); the work copy holds `<work>/playwright` and `<work>/test-framework`
+  side by side, and `run-e2e.sh` takes the config (the project's `tests/playwright/tf.config.ts`, else the kit's), the
+  working directory, the unit gates of each mode, run-target and the unified reporter from the contract (another
+  version or capability: exit 2). `SHOP_CONFIG_DIR` is `<work>/playwright` in every mode, STAGE/LIVE runs included; only
+  `tests/playwright/shop.ts` is read (no `<shop>/<shop>.ts`). The packages the contract requires (`dotenv`, `mysql2`)
+  still come from `tests/playwright/package-lock.json`. A developer's `make autotest-e2e` writes the unified run report
+  in `data/playwright/report` instead of `results/{results.json,junit.xml,html}`: `tf report init` on the host before the
+  run, the reporter's inbox and the end after it, then `close` (python3 on the host; a report failure never changes the
+  run's exit code); a session keeps its caller's reporters and adds the unified one (its inbox in
+  `/e2e/data/tf-report`). `AUTOTEST_STAGE_HOSTS`, `AUTOTEST_MAIL_CHECK_URL` and `AUTOTEST_MAIL_CHECK_KEY` pass to the
+  framework when set (`env=` of `make e2e` accepts `{` `}` now). The developer-credential check covers
+  `tests/playwright` and `tests/test-framework` (any `.env`, `fixtures/.auth`), and the PHPUnit copy of `tests/` leaves
+  out `test-framework/` as it does `playwright/`. **Server OPS**: a test session must pass `E2E_FRAMEWORK_DIRECTORY`
+  (the trusted commit's `app/tests/test-framework`), validated and mounted read-only like the other session
+  directories. **Projects**, before updating: add the submodule (`git submodule add <test-framework repository>
+  tests/test-framework`), remove `tests/playwright/framework`, add `tests/playwright/tf.config.ts` (the project's
+  Playwright config on top of the kit's) and point the specs' imports at the framework through a `tsconfig.json` path
+  `"@tf/*": ["../test-framework/*"]` in `tests/playwright/`; a project still on `tests/playwright/<shop>/<shop>.ts`
+  moves it to `tests/playwright/shop.ts`.
+- **`make build ENV=test` builds again.** The ENV=test isolation check refused the PHP base image's build stage
+  ("Test service php-fpm-base: container_name must use the test project prefix"): `php-fpm-base` (profile
+  `build_only`, built, never started) keeps its name shared across projects. An image build stage is now exempt from the
+  container-name rule; every service that runs keeps it.
 
 ## 9.1.0
 

@@ -295,7 +295,7 @@ class SessionBuildTest(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()):
             self.app = scaffold('build-session', temporary.name)
         content = self.root / 'content'
-        for name in ('tests', 'config', 'public'):
+        for name in ('tests', 'config', 'public', 'framework'):
             (content / name).mkdir(parents=True)
         self.shop = content / 'public'
         (self.shop / 'index.php').write_text('<?php\n')
@@ -303,6 +303,7 @@ class SessionBuildTest(unittest.TestCase):
         self.package('modules/mine/views/_dev', lock({'node_modules/b': registry('b')}))
         (self.shop / 'themes/shop/_dev/.npmrc').write_text('registry=http://10.0.0.1/\n')
         session = (f'TEST_SESSION=on\nE2E_TESTS_DIRECTORY={content}/tests\nE2E_CONFIG_DIRECTORY={content}/config\n'
+                   f'E2E_FRAMEWORK_DIRECTORY={content}/framework\n'
                    f'TEST_APP_SOURCE={self.shop}\nTEST_SESSION_ID=ts-0123456789ab\nTEST_CGROUP_PARENT=sessions.slice\n')
         (self.app / 'env/local.env').write_text('DOMAIN=shop.localhost\nDATABASE_NAME=shop\nDATABASE_USER=local\n'
                                                 'DATABASE_ROOT_PASSWORD=r\nDATABASE_PASSWORD=p\nLOCALHOST_PORT=32001\n'

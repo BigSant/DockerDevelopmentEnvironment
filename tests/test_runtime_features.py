@@ -196,10 +196,11 @@ define('_DB_PREFIX_', 'custom_');
         scaffold(self.root/'shop')
         app=self.root/'shop/app'
         content=self.root/'content'
-        for name in ('tests','config','public'):
+        for name in ('tests','config','public','framework'):
             (content/name).mkdir(parents=True)
         (content/'public/index.php').write_text('<?php echo "client";')
         session=(f'TEST_SESSION=on\nE2E_TESTS_DIRECTORY={content}/tests\nE2E_CONFIG_DIRECTORY={content}/config\n'
+                 f'E2E_FRAMEWORK_DIRECTORY={content}/framework\n'
                  f'TEST_APP_SOURCE={content}/public\nTEST_SESSION_ID=ts-0123456789ab\nTEST_CGROUP_PARENT=setup-server-test.slice\n')
         (app/'env/local.env').write_text('DOMAIN=shop.localhost\nDATABASE_NAME=shop\nDATABASE_USER=local\nDATABASE_ROOT_PASSWORD=r\n'
                                          'DATABASE_PASSWORD=p\nLOCALHOST_PORT=32001\nLOCALHOST_PORT_SSL=32002\n' + session)
@@ -210,6 +211,75 @@ define('_DB_PREFIX_', 'custom_');
         with patch('project_bootstrap.prepare_host'),contextlib.redirect_stdout(io.StringIO()):
             initialize_test(Project(app))
         return app, content
+
+    def test_setups_e2e_runner_always_mounts_the_shared_test_framework_read_only(self):
+        scaffold(self.root/'shop')
+        app=self.root/'shop/app'
+        (app/'env/local.env').write_text('DOMAIN=shop.localhost\nDATABASE_NAME=shop\nDATABASE_USER=local\nDATABASE_ROOT_PASSWORD=r\nDATABASE_PASSWORD=p\nLOCALHOST_PORT=32001\nLOCALHOST_PORT_SSL=32002\n')
+        (app/'public').mkdir();(app/'public/index.php').write_text('<?php echo "x";')
+        (app/'env/common.env').write_text((app/'env/common.env').read_text() + 'SERVICES=playwright\n')
+        (app/'env/test.env').write_text('TEST_TLS=self-signed\nTEST_HOST_ROUTE=off\n')
+        with patch('project_bootstrap.prepare_host'),contextlib.redirect_stdout(io.StringIO()):
+            initialize_test(Project(app))
+        mounts=lambda: {volume['target']: volume for volume in Project(app,'test').model()['services']['playwright']['volumes']}
+        found=mounts()
+        self.assertEqual((Path(found['/e2e/framework']['source']), found['/e2e/framework'].get('read_only')),
+                         (app/'tests/test-framework', True), 'mounted whatever is there: make e2e refuses a run without it')
+        self.assertEqual(Path(found['/e2e/tests']['source']), app/'tests/playwright', 'the specs stay where they were')
+        self.assertNotIn('/e2e/framework-modules', found, 'the project installs what the framework requires')
+        (app/'config/playwright').mkdir(parents=True)
+        (app/'config/playwright/playwright.config.cjs').write_text('module.exports = {};\n')
+        self.assertNotIn('/e2e/framework', mounts(), 'a project\'s own runner gets nothing of setup\'s')
+
+    def test_a_session_mounts_its_own_shared_test_framework_read_only(self):
+        app, content = self.session_project('playwright')
+        (app/'tests/test-framework/runner').mkdir(parents=True)
+        test=Project(app,'test')
+        self.assertEqual(test.session['framework'], content/'framework')
+        mounts={volume['target']: volume for volume in test.model()['services']['playwright']['volumes']}
+        self.assertEqual((Path(mounts['/e2e/framework']['source']), mounts['/e2e/framework'].get('read_only')),
+                         (content/'framework', True), 'the session\'s framework, never the tree\'s own checkout')
+        test.validate_test_isolation('playwright')
+        for name in ('local.env', 'test.env'):
+            path=app/'env'/name
+            path.write_text(path.read_text().replace(f'E2E_FRAMEWORK_DIRECTORY={content}/framework\n', ''))
+        with self.assertRaisesRegex(ValueError, 'E2E_FRAMEWORK_DIRECTORY must be an existing absolute directory'):
+            Project(app,'test')
+
+    def test_env_test_builds_its_image_build_stages(self):
+        """make build ENV=test builds php-fpm-base and php-fpm-core in the build_only profile: their shared names are not
+        containers of another project (they are never started), so the ENV=test check lets the build through."""
+        scaffold(self.root/'shop')
+        app=self.root/'shop/app'
+        (app/'env/local.env').write_text('DOMAIN=shop.localhost\nDATABASE_NAME=shop\nDATABASE_USER=local\nDATABASE_ROOT_PASSWORD=r\nDATABASE_PASSWORD=p\nLOCALHOST_PORT=32001\nLOCALHOST_PORT_SSL=32002\n')
+        (app/'public').mkdir();(app/'public/index.php').write_text('<?php echo "x";')
+        (app/'env/test.env').write_text('TEST_TLS=self-signed\nTEST_HOST_ROUTE=off\n')
+        with patch('project_bootstrap.prepare_host'),contextlib.redirect_stdout(io.StringIO()):
+            initialize_test(Project(app))
+        test=Project(app,'test')
+        base=test.model()['services']['php-fpm-base']
+        self.assertEqual(base['profiles'], ['build_only'])
+        self.assertFalse(base['container_name'].startswith(test.name), 'the shared PHP base keeps its own name')
+        test.validate_test_isolation('build_only')
+        built=[]
+        real=subprocess.run
+
+        def docker(command, **options):
+            if 'build' not in command:
+                return real(command, **options)  # the model the ENV=test check reads
+            built.append(command[command.index('build'):])
+            return SimpleNamespace(returncode=0)
+        with patch('subprocess.run', docker):
+            from project_images import build_images
+            build_images(test)
+        self.assertEqual(built[:2], [['build', 'php-fpm-base'], ['build', 'php-fpm-core']])
+        from project_isolation import validate_test_model
+        for profiles in (None, ['playwright']):
+            with self.assertRaisesRegex(ValueError, 'container_name must use the test project prefix'):
+                validate_test_model(test, {'services': {'shared': {'container_name': 'other-database', 'profiles': profiles}}})
+        with self.assertRaisesRegex(ValueError, 'container_name must use the test project prefix'):
+            validate_test_model(test, {'services': {'shared': {'container_name': 'other-database', 'profiles': ['build_only', 'x']}}})
+        validate_test_model(test, {'services': {'stage': {'container_name': 'php-fpm-base-test-8.1', 'profiles': ['build_only']}}})
 
     def test_a_runs_memory_renders_into_the_sessions_model_and_its_confinement(self):
         app, _ = self.session_project()

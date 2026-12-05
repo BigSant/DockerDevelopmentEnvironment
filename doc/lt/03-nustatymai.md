@@ -198,7 +198,7 @@ Keliai `SCHEMA_DIRECTORY`, `POST_IMPORT_SQL_DIRECTORY`, `FIXTURES_DIRECTORY` ska
 | `MOCK_MEMORY` / `MOCK_CPUS` | `384m` / `0.5` | `ENV=test` imitatoriaus (`mock`, WireMock) konteinerio ribos. |
 | `PHPSTAN_BASELINE_FILE` | Tuščias | Konteinerio kelias, kur `make phpstan-baseline` rašo baseline. |
 | `PLAYWRIGHT_COMMAND` | `sh /e2e/config/run-e2e.sh --server-ops-session` (setup'o e2e paleidiklis) arba `npx playwright test` (projektas turi savo `config/playwright/`) | `make e2e` komanda. |
-| `E2E_SHOP` | `PROJECT_NAME` | Framework'o parduotuvės raktas setup'o e2e paleidikliui (`data/shops/<raktas>.ts`; senesnis išdėstymas – ir `tests/playwright/<raktas>/<raktas>.ts`, kai nėra `tests/playwright/shop.ts`): mažosios raidės, skaitmenys, `_`. Rašyk, kai skiriasi nuo `PROJECT_NAME` (pvz. `delta-new` → `delta`). |
+| `E2E_SHOP` | `PROJECT_NAME` | Parduotuvės raktas setup'o e2e paleidikliui (jį eksportuoja `tests/playwright/shop.ts`): mažosios raidės, skaitmenys, `_`. Rašyk, kai skiriasi nuo `PROJECT_NAME` (pvz. `delta-new` → `delta`). |
 | `E2E_STAGE_HOSTS` | Tuščias | `make e2e url=`: hostai, be `stage.*`, kurie yra STAGE taikinys (paleidžiami `@stage` testai), shell šablonai per tarpą, pvz. `*.hosting.example`. Kiti hostai – LIVE. |
 | `TEST_ANONYMIZE` | `off` | `make test-prepare backup=` (ir Server OPS `--db=backup:`): `off` – serverio kopija be pakeitimų, `contacts` – el. paštai, telefonai, slaptažodžiai ir registro `empty` lentelės, `full` – registro `faker` taisyklės. Testų paskyros visada gauna `@example.test`. [Testai](08-kodo-kokybe.md). |
 | `TEST_DB_DEFAULT` | Tuščias | Server OPS testų sesijos DB, kai kvietėjas jos nenurodo: `backup:stage`, `backup:prod` (naujausia tos aplinkos kopija) arba `dataset:<vardas>`. Setup jo nenaudoja. |

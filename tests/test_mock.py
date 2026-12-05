@@ -394,7 +394,7 @@ class SessionTest(unittest.TestCase):
         from project_scaffold import scaffold as scaffold_shop
         scaffold_shop(root / 'shop')
         app, content = root / 'shop/app', root / 'content'
-        for name in ('tests', 'config', 'public'):
+        for name in ('tests', 'config', 'public', 'framework'):
             (content / name).mkdir(parents=True)
         (content / 'public/index.php').write_text('<?php echo "client";')
         patcher = patch.patch.object(project_mock, 'SETUP_MOCKS', root / 'setup-mocks')
@@ -405,6 +405,7 @@ class SessionTest(unittest.TestCase):
         (definitions / 'hosts.txt').write_text('igw-demo.every-pay.com\n')
         (definitions / 'mappings/ping.json').write_text(json.dumps(PING))
         session = (f'TEST_SESSION=on\nE2E_TESTS_DIRECTORY={content}/tests\nE2E_CONFIG_DIRECTORY={content}/config\n'
+                   f'E2E_FRAMEWORK_DIRECTORY={content}/framework\n'
                    f'TEST_APP_SOURCE={content}/public\nTEST_SESSION_ID=ts-0123456789ab\nTEST_CGROUP_PARENT=setup-server-test.slice\n')
         (app / 'env/local.env').write_text('DOMAIN=shop.localhost\nDATABASE_NAME=shop\nDATABASE_USER=local\nDATABASE_ROOT_PASSWORD=r\n'
                                            'DATABASE_PASSWORD=p\nLOCALHOST_PORT=32001\nLOCALHOST_PORT_SSL=32002\n' + session)

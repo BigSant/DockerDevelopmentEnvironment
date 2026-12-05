@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / 'docker')]
 import project_autotest_check as check
 
-SHOP_TS = """import type { ShopConfig } from './framework/data/shops/types';
+SHOP_TS = """import type { ShopConfig } from '@tf/kit/shop/types';
 const cleared = (why: string, ...names: string[]) => names.map((config) => ({ config, expect: [''], missingIsSafe: true, why }));
 const isolatedSentinels = [
   ...cleared('courier login cleared', 'COURIER_WEB_SERVICE_USERNAME', 'COURIER_WEB_SERVICE_PASSWORD'),
@@ -64,7 +64,8 @@ class AutotestCheckTest(unittest.TestCase):
             'env/common.env': 'PROJECT_NAME=fixture\nPROFILE=prestashop\nPS_ADMIN_DIR=admintestas\nSERVICES="pma playwright"\n',
             'env/local.env.example': 'SERVICES="pma mailpit playwright"\n',
             'tests/playwright/shop.ts': SHOP_TS,
-            'tests/playwright/specs/checkout.spec.ts': "import { test, expect } from '../framework/fixtures';\n",
+            'tests/playwright/specs/checkout.spec.ts': "import { test, expect } from '@tf/kit/fixtures';\n",
+            'tests/test-framework/runner/contract.json': '{"contract": "tf-runner/1"}\n',
             'database/after-import/integrations/suppliers.sql': INTEGRATION,
             'database/after-import/test/020-outbound-modules-off.sql': SWITCH_OFF,
             'config/autotest/egress-allow.txt': '# fonts\nfonts.googleapis.com:443\n',
@@ -116,7 +117,7 @@ class AutotestCheckTest(unittest.TestCase):
             ('boPath differs from PS_ADMIN_DIR', 'tests/playwright/shop.ts', "boPath: 'admintestas/'", "boPath: 'admin/'"),
             ('overlay exports another key', 'tests/playwright/shop.ts', 'export const fixture', 'export const other'),
             ('spec imports a value from @playwright/test', 'tests/playwright/specs/checkout.spec.ts',
-             "from '../framework/fixtures'", "from '@playwright/test'"),
+             "from '@tf/kit/fixtures'", "from '@playwright/test'"),
             ('committed env file hides a run value', 'env/local.env.example', 'SERVICES=', 'AUTOTEST_WORKERS=4\nSERVICES='),
             ('PLAYWRIGHT_COMMAND set', 'env/common.env', 'SERVICES=', 'PLAYWRIGHT_COMMAND=npx playwright test\nSERVICES='),
             ('egress entry malformed', 'config/autotest/egress-allow.txt', 'fonts.googleapis.com:443', 'fonts.googleapis.com'),
@@ -128,6 +129,26 @@ class AutotestCheckTest(unittest.TestCase):
                 self.mutate(name, old, new)
                 self.assertTrue(self.problems(), f'not caught: {label}')
                 path.write_text(text)
+
+    def test_the_shared_test_framework_is_required_with_playwright(self):
+        contract = self.root / 'tests/test-framework/runner/contract.json'
+        contract.unlink()
+        self.assertEqual(self.problems(), [
+            'settings: no tests/test-framework/runner/contract.json: this project has no tests/test-framework (git submodule '
+            'update --init tests/test-framework); setup runs e2e only through the shared test framework'])
+        self.assertEqual(self.problems(SERVICES='pma'), [], 'no playwright in SERVICES: no e2e, no framework needed')
+        (self.root / 'tests/playwright/framework/data/shops').mkdir(parents=True)
+        contract.write_text('{"contract": "tf-runner/1"}\n')
+        self.assertEqual(self.problems(), [], 'no rule of the old tests/playwright/framework is left')
+
+    def test_only_shop_ts_is_the_overlay(self):
+        (self.root / 'tests/playwright/shop.ts').rename(self.root / 'fixture.ts')
+        (self.root / 'tests/playwright/fixture').mkdir()
+        (self.root / 'fixture.ts').rename(self.root / 'tests/playwright/fixture/fixture.ts')
+        report = check.run_checks(self.project())
+        self.assertEqual(report.problems, [])
+        self.assertEqual(report.notes, ['settings: no tests/playwright/shop.ts: no setup e2e runner data to check'],
+                         'the older <shop>/<shop>.ts layout is not read')
 
     def test_statement_on_an_unmodelled_table_is_left_to_the_data_set(self):
         (self.root / 'database/after-import/test/026-home-products.sql').write_text(

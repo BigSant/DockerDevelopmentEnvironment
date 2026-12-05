@@ -12,7 +12,9 @@ def validate_test_model(project, model):
     prefixes = (project.name + '-', project.name + '_')
     for name, service in model.get('services', {}).items():
         container = service.get('container_name', '')
-        if container and not container.startswith(prefixes):
+        # An image build stage (profile build_only: php-fpm-base, php-fpm-core, mock) is built, never started, and the
+        # PHP base's name is shared across projects on purpose: no container of it can reach shared state.
+        if container and not container.startswith(prefixes) and service.get('profiles') != ['build_only']:
             raise ValueError(f'Test service {name}: container_name must use the test project prefix')
         if service.get('network_mode') not in (None, 'none'):
             raise ValueError(f'Test service {name}: use an isolated Compose network')
@@ -41,7 +43,10 @@ def validate_test_model(project, model):
 # (specs, their configuration, the shop code) lives in absolute data directories outside it. ENV=test is confined from
 # its rendered model: every network internal, no published port, no extra host, no Docker socket, every service with
 # few capabilities, no-new-privileges and memory, swap and process limits; Playwright with a read-only root.
-SESSION_KEYS = {'tests': 'E2E_TESTS_DIRECTORY', 'config': 'E2E_CONFIG_DIRECTORY', 'app': 'TEST_APP_SOURCE'}
+# framework: the shared test framework's checkout of the trusted commit (app/tests/test-framework), which setup's e2e
+# runner runs.
+SESSION_KEYS = {'tests': 'E2E_TESTS_DIRECTORY', 'config': 'E2E_CONFIG_DIRECTORY', 'app': 'TEST_APP_SOURCE',
+                'framework': 'E2E_FRAMEWORK_DIRECTORY'}
 # What the services' entrypoints need as root before they drop to their own user (chown, gosu, binding :80).
 SESSION_CAPABILITIES = ('CHOWN', 'DAC_OVERRIDE', 'FOWNER', 'FSETID', 'KILL', 'NET_BIND_SERVICE', 'SETGID', 'SETUID')
 SESSION_PIDS, PLAYWRIGHT_PIDS = 512, 1024
