@@ -27,7 +27,7 @@ setup/
     profile/<profile>/                image-baked per-profile config (prestashop, akeneo)
     database-profile/<profile>/       NOT baked: default table registry, data-set recipe, safe after-import SQL
     runtime/                          scripts used inside containers (start, templates, PS adapters, cron, dbmonitor, metrics,
-                                      e2e/: the framework e2e runner mounted as /e2e/config)
+                                      e2e/: the e2e runner mounted as /e2e/config; it runs the shared test framework)
     autotest/                         host side of the e2e runner: make autotest-prepare / autotest-e2e / autotest-egress-probe
     project_autotest_check.py         make autotest-check (offline: e2e settings, egress list, module review, after-import result)
     project_mock.py, docker/mock/     ENV=test's outside-service simulator (WireMock; MOCKS=off leaves it out)
@@ -823,19 +823,20 @@ stack check requires its container when the model has it. After `make e2e` (the 
 unmatched requests are read inside the container (`exec … curl`) into `.generated/test/results/mock-unmatched.json`;
 the run's exit stays the tests'.
 
-**The shared test framework** (`test-framework-v1`): `app/tests/test-framework` counts only with its runner contract
-`runner/contract.json` (`tf-runner/1`; project.py sets `PROJECT_E2E_FRAMEWORK_DIRECTORY`, a session only from its
-optional `E2E_FRAMEWORK_DIRECTORY`). `docker/playwright/test-framework.yml` then mounts it read-only at `/e2e/framework`
-and its own packages (`make e2e-install` of the contract's `dependencies.lock` into `.generated/e2e-framework`) at
-`/e2e/framework-modules`; `url=` runs add the same two mounts. `run-e2e.sh` reads the contract with node
+**The shared test framework** (`test-framework-v1`): setup's e2e runner runs `app/tests/test-framework` and nothing
+else (project.py sets `PROJECT_E2E_FRAMEWORK_DIRECTORY`; a session's required `E2E_FRAMEWORK_DIRECTORY`).
+`docker/playwright/test-framework.yml` mounts it read-only at `/e2e/framework` whenever setup's runner is selected;
+`url=` runs add the same mount. Without its runner contract `runner/contract.json` (`tf-runner/1`) a run is refused
+before Docker (`project_e2e.require_framework`, `autotest-prepare`) and again in the container; `make autotest-check`
+fails. The packages the contract requires come from the project's `tests/playwright/package-lock.json` (`make
+e2e-install`, `make autotest-prepare`). `run-e2e.sh` reads the contract with node
 (`tf-contract.cjs`: known version and capability, relative paths inside the framework, plain spec names, a pattern
 without control characters; anything else is exit 2), copies `<work>/playwright` and `<work>/test-framework` side by
 side, and takes the config (the project's `e2e.projectConfig`, else `e2e.config`), `e2e.cwd`, `e2e.runTarget`, the
 unit gates (`e2e.unitGates.external` / `.isolated`, `<name>.unit.spec.ts` filters with the gate's `--grep`) and the
 reporter (`e2e.reporter`, `TF_REPORT_LIVE=0`: the image has no python3) from it. A developer's run (`--run-id`) gets
 the unified run report from the host (`project_e2e.RunReport`: the framework's `runner/tf report init` / `add
---format playwright-inbox` / `close` around the container run, never changing its exit code). Without the contract
-file nothing of this exists and the old `tests/playwright/framework` path runs unchanged.
+--format playwright-inbox` / `close` around the container run, never changing its exit code).
 
 ## 9. Rules — do not break these
 
