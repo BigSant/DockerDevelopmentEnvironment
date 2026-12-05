@@ -823,6 +823,20 @@ stack check requires its container when the model has it. After `make e2e` (the 
 unmatched requests are read inside the container (`exec … curl`) into `.generated/test/results/mock-unmatched.json`;
 the run's exit stays the tests'.
 
+**The shared test framework** (`test-framework-v1`): `app/tests/test-framework` counts only with its runner contract
+`runner/contract.json` (`tf-runner/1`; project.py sets `PROJECT_E2E_FRAMEWORK_DIRECTORY`, a session only from its
+optional `E2E_FRAMEWORK_DIRECTORY`). `docker/playwright/test-framework.yml` then mounts it read-only at `/e2e/framework`
+and its own packages (`make e2e-install` of the contract's `dependencies.lock` into `.generated/e2e-framework`) at
+`/e2e/framework-modules`; `url=` runs add the same two mounts. `run-e2e.sh` reads the contract with node
+(`tf-contract.cjs`: known version and capability, relative paths inside the framework, plain spec names, a pattern
+without control characters; anything else is exit 2), copies `<work>/playwright` and `<work>/test-framework` side by
+side, and takes the config (the project's `e2e.projectConfig`, else `e2e.config`), `e2e.cwd`, `e2e.runTarget`, the
+unit gates (`e2e.unitGates.external` / `.isolated`, `<name>.unit.spec.ts` filters with the gate's `--grep`) and the
+reporter (`e2e.reporter`, `TF_REPORT_LIVE=0`: the image has no python3) from it. A developer's run (`--run-id`) gets
+the unified run report from the host (`project_e2e.RunReport`: the framework's `runner/tf report init` / `add
+--format playwright-inbox` / `close` around the container run, never changing its exit code). Without the contract
+file nothing of this exists and the old `tests/playwright/framework` path runs unchanged.
+
 ## 9. Rules — do not break these
 
 1. Never write to a project's `public/` (the shop repository) except the documented `app-prepare` paths

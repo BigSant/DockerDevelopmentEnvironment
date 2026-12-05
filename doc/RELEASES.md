@@ -13,6 +13,24 @@ change (say how). An empty section still releases a patch.
 
 ## Unreleased (minor)
 
+- **The shared test framework (`test-framework-v1`).** A project whose `app/tests/test-framework` (the test-framework
+  repository, beside `app/tests/playwright`) has its runner contract `runner/contract.json` (`tf-runner/1`) runs it
+  through setup's e2e runner; without that file nothing changes. It is mounted read-only at `/e2e/framework` (a
+  Server OPS session: the optional `E2E_FRAMEWORK_DIRECTORY`, read-only like the other session directories; `url=`
+  runs too), the work copy holds `<work>/playwright` and `<work>/test-framework` side by side (so `@tf/*` resolves),
+  and `run-e2e.sh` takes from the contract the config (the project's `tf.config.ts`, else the kit's), the working
+  directory, the unit gates of each mode, run-target and the unified reporter; a contract of another version or
+  capability is refused (exit 2). `SHOP_CONFIG_DIR` is `<work>/playwright` in every mode, STAGE/LIVE runs included.
+  The framework's own lock file (`dependencies.lock`) is installed like the specs' (`make e2e-install` into
+  `.generated/e2e-framework`, read-only at `/e2e/framework-modules`; `make autotest-prepare` into
+  `data/playwright/tf-deps`) and put on `NODE_PATH` after the project's. A developer's `make autotest-e2e` writes the
+  unified run report: `tf report init` on the host before the run, the reporter's inbox and the end after it, then
+  `close` (a report failure never changes the run's exit code); a session keeps its caller's reporters and adds the
+  unified one (its inbox in `/e2e/data/tf-report`). `AUTOTEST_STAGE_HOSTS`, `AUTOTEST_MAIL_CHECK_URL` and
+  `AUTOTEST_MAIL_CHECK_KEY` pass to the framework when set (`env=` of `make e2e` accepts `{` `}` now); `make
+  autotest-check` needs no `data/shops/<shop>.ts` with the shared framework, the developer-credential check also covers
+  `tests/test-framework`, and the PHPUnit copy of `tests/` leaves out `test-framework/` as it does `playwright/`.
+
 - **A media set without a data set (`media-set-v2`).** `make media-set ENV=stage set=stage` works for a project with
   no `database/data/<set>/` (or `DATABASE_AS_CODE=off`), e.g. one whose test database is always the newest server
   backup: the set then holds the paths alone, `MEDIA_SET_PATHS` (e.g. `"img/p/ img/c/ img/m/ img/su/ img/st/ img/cms/

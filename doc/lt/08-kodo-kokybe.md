@@ -177,6 +177,29 @@ Projekte lieka tik tai, kas jo:
 - `tests/mocks/<paslauga>/` – projekto imitatoriaus rinkiniai (žr. žemiau);
 - `config/autotest/egress-allow.txt` (Server OPS jį skaito), `database/after-import/test/*.sql` (tik projekto: modulių išjungimas, raktai, `shop_url`), `config/after-load/test/*.php`. Projekte patikrų scriptų (`tests/autotest/`) nebėra – jas daro `make autotest-check`.
 
+**Bendras testų framework'as (`app/tests/test-framework`).** Naujas bendras framework'as yra atskiras repo,
+išskleistas `app/tests/test-framework` (šalia `app/tests/playwright`). Setup'o paleidiklis jį naudoja **tik tada, kai
+yra jo sutarties failas** `app/tests/test-framework/runner/contract.json` (`tf-runner/1`, setup galimybė
+`test-framework-v1`); be jo viskas veikia kaip anksčiau su `tests/playwright/framework`. Su sutartimi:
+
+- framework'as prijungiamas tik skaitymui kaip `/e2e/framework` (Server OPS sesijoje – iš `E2E_FRAMEWORK_DIRECTORY`),
+  darbinėje kopijoje šalia guli `playwright/` (projekto testai) ir `test-framework/`, todėl `@tf/*` keliai veikia kaip
+  hoste;
+- konfigūracija – projekto `tests/playwright/tf.config.ts`, jei jis yra, kitaip framework'o `kit/playwright.config.ts`;
+  vienetiniai vartai (unit gates), `run-target` ir ataskaitų reporteris imami iš sutarties; nežinomos versijos sutartis
+  atmetama (išeities kodas 2);
+- `SHOP_CONFIG_DIR` visada `<work>/playwright` – ir STAGE/LIVE (`url=`) paleidimuose;
+- framework'o paketai (`runner/package-lock.json`) diegiami taip pat kaip projekto: `make e2e-install` į
+  `.generated/e2e-framework`, `make autotest-prepare` – į `data/playwright/tf-deps`;
+- `make autotest-e2e` sukuria bendrą paleidimo ataskaitą `.generated/test/data/playwright/report/` (`tf report`, hoste
+  reikia `python3`); ataskaitos klaida paleidimo rezultato nekeičia;
+- `make autotest-check` nebereikalauja `data/shops/<raktas>.ts`, o kūrėjo prisijungimų (`.env`) patikra apima ir
+  `tests/test-framework`; PHPUnit kopija `tests/test-framework/` praleidžia.
+
+`AUTOTEST_STAGE_HOSTS` (bendri STAGE hostai, kuriuos paleidimas gali laikyti ne produkcija), `AUTOTEST_MAIL_CHECK_URL`
+ir `AUTOTEST_MAIL_CHECK_KEY` perduodami framework'ui, jei nustatyti (kūrėjo kompiuteryje – iš aplinkos per
+`make autotest-prepare`, Server OPS – per `make e2e env=...`).
+
 **Bendras testinės DB SQL** (setup'o `docker/database-profile/prestashop/after-import/test/`, vykdomas tik `ENV=test` po profilio saugių numatytųjų – ir `make test-prepare`, ir Server OPS sesijoje): parduotuvė įjungta, geolokacija išjungta, pirmo tinkamo FO kliento pavardė – atsitiktinis žymeklis, jo privalomi `gdpr` sutikimai (jei yra `gdpr` modulio lentelės), pirmo aktyvaus SuperAdmin `gauthenticator` kodas išvalytas (jei yra `gatoken` stulpelis), skaitymo vartotojas `autotest_gate`. Projektas šių SQL nebekopijuoja.
 
 **`make autotest-check`** (be Docker, DB ir tinklo; `make test-prepare` jį paleidžia pirmą ir sustoja ties klaida):
