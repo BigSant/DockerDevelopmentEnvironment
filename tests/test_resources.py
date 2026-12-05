@@ -49,7 +49,17 @@ class ResourcePolicyTest(unittest.TestCase):
                 resolve_policy({'PHP_MEMORY': '1g'}, environment)
             self.assertNotIn('PHP_MEMORY', raised.exception.missing)
             self.assertIn('DATABASE_MEMORY', raised.exception.missing)
-        self.assertEqual(resolve_policy({}, 'test')['PHP_MEMORY'], '1g')
+        self.assertEqual(resolve_policy({}, 'local')['PHP_MEMORY'], '1g')
+
+    def test_test_keeps_children_for_parallel_e2e_workers(self):
+        # ENV=test's PHP_MEMORY default (1536m) keeps 8 FPM children beside a 512 MB OPcache, 11 without it.
+        values = resolve_policy({'PHP_OPCACHE': 'on'}, 'test')
+        self.assertEqual((values['PHP_MEMORY'], values['PHP_OPCACHE_MEMORY'], values['PHP_FPM_MAX_CHILDREN']),
+                         ('1536m', '512m', '8'))
+        self.assertEqual(resolve_policy({}, 'test')['PHP_FPM_MAX_CHILDREN'], '11')
+        # An explicit limit wins; the other services keep the local defaults.
+        self.assertEqual(resolve_policy({'PHP_MEMORY': '1g', 'PHP_OPCACHE': 'on'}, 'test')['PHP_FPM_MAX_CHILDREN'], '4')
+        self.assertEqual(resolve_policy({}, 'test')['DATABASE_MEMORY'], resolve_policy({}, 'local')['DATABASE_MEMORY'])
 
     def test_invalid_sizes_and_cpus_fail(self):
         for settings in ({'PHP_MEMORY': '1gb'}, {'DATABASE_CPUS': '0'}, {'PROXY_CPUS': 'two'},
@@ -105,6 +115,9 @@ if __name__ == '__main__':
 class XdebugModeTest(unittest.TestCase):
     def test_local_default_explicit_modes_and_remote_rejection(self):
         self.assertEqual(resolve_policy({}, 'local')['XDEBUG_MODE'], 'debug')
+        # ENV=test runs e2e and PHPUnit without a debugger; an explicit debug still applies there (no rebuild).
+        self.assertEqual(resolve_policy({}, 'test')['XDEBUG_MODE'], 'off')
+        self.assertEqual(resolve_policy({'XDEBUG_MODE': 'debug'}, 'test')['XDEBUG_MODE'], 'debug')
         self.assertEqual(resolve_policy({'XDEBUG_MODE': 'debug,profile'}, 'test')['XDEBUG_MODE'], 'debug,profile')
         self.assertEqual(resolve_policy({'XDEBUG_MODE': 'off'}, 'local')['XDEBUG_MODE'], 'off')
         for value in ('fast', 'off,debug', 'debug;profile'):

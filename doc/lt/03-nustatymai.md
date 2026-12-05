@@ -146,7 +146,7 @@ Galioja su `SERVICES=metrics`, žr. [Metrikos](05-servisai.md#metrikos-prometheu
 | Raktas | Numatyta | Ką daro |
 | --- | --- | --- |
 | `TZ` | `Europe/Vilnius` | Viena laiko zona visiems konteineriams, PHP `date.timezone`, DB ir cron. |
-| `XDEBUG_MODE` | `debug` (local/test) | `off` arba sąrašas per kablelį iš `develop`, `coverage`, `debug`, `gcstats`, `profile`, `trace`. Pritaikoma su `make restart`. Stage/prod šis raktas atmetamas. |
+| `XDEBUG_MODE` | `debug` (local), `off` (test) | `off` arba sąrašas per kablelį iš `develop`, `coverage`, `debug`, `gcstats`, `profile`, `trace`. Pritaikoma su `make restart`. Stage/prod šis raktas atmetamas. |
 | `PS_DEBUG_MODE` | Tuščias | Tik PS: `off`, `on`, `ip`. Žr. [PS debug](06-aplikacija.md#prestashop-debug). |
 | `PS_DEBUG_IPS` | Tuščias | Tikslūs IPv4/IPv6 adresai per kablelį, kai `PS_DEBUG_MODE=ip`. |
 

@@ -131,8 +131,8 @@ Laiko zonos `.ini` faile nerašyk: ją nustato `TZ` (numatyta `Europe/Vilnius`) 
 
 | Reikšmė | Kas vyksta |
 | --- | --- |
-| tuščia arba `debug` | Derinimas su trigger'iu (numatyta local/test). |
-| `off` | Xdebug išjungtas, PHP greitesnis. |
+| `debug` | Derinimas su trigger'iu (tuščia reikšmė local aplinkoje). |
+| `off` | Xdebug išjungtas, PHP greitesnis (tuščia reikšmė ENV=test aplinkoje). |
 | `debug,profile` | Derinimas ir profiliavimas. Profiliai rašomi į `data/profiling`. |
 
 ```dotenv
@@ -143,6 +143,8 @@ XDEBUG_MODE=debug,profile
 ```bash
 make restart
 ```
+
+ENV=test e2e ir PHPUnit testams Xdebug nereikia, todėl ten numatyta `off`. Kai nori derinti krentantį testą, įrašyk `XDEBUG_MODE=debug` į `env/test.env`, paleisk `make restart ENV=test` ir `make autotest-prepare` (pasikeitęs konteineris turi būti patikrintas iš naujo). Baigęs ištrink eilutę ir pakartok tas pačias komandas.
 
 Image'o perkurti nereikia. Derinimui PhpStorm įjunk klausymąsi (portas `9003`, IDE key `PHPSTORM`), uždėk breakpoint ir pridėk užklausai `XDEBUG_TRIGGER=1`, pvz. `https://demo.local/?XDEBUG_TRIGGER=1`. PhpStorm kelio `/var/www/html` atitikmuo turi būti tavo `public/`. Stage/prod `XDEBUG_MODE` atmetamas.
 

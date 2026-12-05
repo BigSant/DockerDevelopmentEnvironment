@@ -89,6 +89,12 @@ no env/<env>.env needed): they read the committed env files with `project_env_fi
    `max_wasted_percentage`; no per-version `php.ini` sets these (a test guards it). Its shared memory is part of the
    php-fpm container, so with OPcache on the derived `PHP_FPM_MAX_CHILDREN` is
    `(PHP_MEMORY − max(128 MB, PHP_OPCACHE_MEMORY)) // PHP_FPM_PROCESS_MEMORY` (2 to 256); with it off, 128 MB for the master.
+   ENV=test has its own defaults where its e2e runs need them (`TEST_RESOURCES`: `PHP_MEMORY` 1536m, 8 FPM children
+   beside a 512 MB OPcache for 3-4 Playwright workers and their AJAX) and `XDEBUG_MODE` off (local: debug).
+   On a developer machine (local/test) `project_health.check_engine_memory` warns when the limits of the containers
+   that start, with Playwright for an e2e run, add up to more than the Docker engine's memory (`docker info` MemTotal,
+   less 512 MB for the engine itself): Docker Desktop runs them all in one VM, and when their real use passes it, the
+   VM's kernel kills its largest process (mysqld, Chrome) with `OOMKilled=false` and nothing in the host's kernel log.
 4. Compose files: the project network and the four core services (`DATABASE_ENGINE` picks mysql or
    mariadb; a project `include` of them is refused), the generated `APP_ENVIRONMENT` overlay
    (`project_app_environment`: `NAME: ${NAME-}` for each listed name in php-fpm and, when enabled,

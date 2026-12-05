@@ -332,6 +332,9 @@ def run(project, command=None, grep=None, grep_invert=None, files=None, json_rep
     require_framework(test)
     mount_points(test)
     report = run_report(test, arguments)
+    # Playwright joins the running ENV=test containers in the same Docker engine: say so when they may not fit it.
+    from project_health import check_engine_memory
+    check_engine_memory(test, playwright=True)
     options = ['--entrypoint', arguments.pop(0), *(['--name', name] if name else []), *env_options, *mounts]
     # The shared Playwright service otherwise starts `tail -f /dev/null`.
     code = 1

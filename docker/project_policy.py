@@ -29,7 +29,8 @@ DEFAULTS = {
     'CRON_SCHEDULE': 'on',
     # One time zone for PHP, the database, web servers and cron.
     'TZ': 'Europe/Vilnius',
-    # Xdebug 3 mode (local/test images only); empty resolves to debug there.
+    # Xdebug 3 mode (local/test images only); empty resolves to debug on local and off on test (the e2e and PHPUnit
+    # runs need no debugger; a developer who debugs a case sets debug in env/test.env and restarts, no rebuild).
     'XDEBUG_MODE': '',
     'CONTAINER_LOG_MAX_SIZE': '10m', 'CONTAINER_LOG_MAX_FILES': '3',
     'MIN_FREE_DISK_MB': '1024', 'BACKUP_KEEP_LAST': '5',
@@ -61,6 +62,10 @@ RESOURCES = {
     # Playwright (make e2e): one browser and its test runner, bounded wherever it runs (ENV=test or url=).
     'PLAYWRIGHT': ('2g', '2'),
 }
+# ENV=test's own defaults: its e2e runs drive 3-4 Playwright workers and their AJAX at once. Measured on a PrestaShop 8
+# shop (2026-12-06, 82 e2e cases): OPcache held 183 MB of its 512 MB at 99.7 % hits and an FPM child kept 15-30 MB of
+# its own; 1g left 4 children beside OPcache's 512 MB, 1536m leaves 8 (11 without OPcache).
+TEST_RESOURCES = {'PHP': ('1536m', '2')}
 REMOTE_REQUIRED = ('PHP', 'DATABASE', 'WEBSERVER', 'PROXY')
 for _name, (_memory, _cpus) in RESOURCES.items():
     DEFAULTS[f'{_name}_MEMORY'] = ''
@@ -95,7 +100,8 @@ def resolve_resources(settings, values, environment):
     get = lambda key: str(settings.get(key) or '')
     missing = []
     required = is_server(environment) and not files_only(settings)
-    for name, (memory, cpus) in RESOURCES.items():
+    for name, defaults in RESOURCES.items():
+        memory, cpus = TEST_RESOURCES.get(name, defaults) if environment == 'test' else defaults
         explicit_memory = get(f'{name}_MEMORY')
         explicit_cpus = get(f'{name}_CPUS')
         if required and name in REMOTE_REQUIRED:
@@ -239,7 +245,7 @@ def resolve_policy(settings, environment):
     if not re.fullmatch(r'[A-Za-z][A-Za-z0-9_+-]*(/[A-Za-z0-9_+-]+)*', values['TZ']):
         raise ValueError('TZ must be a zone name such as Europe/Vilnius or UTC')
     if development:
-        values['XDEBUG_MODE'] = values['XDEBUG_MODE'] or 'debug'
+        values['XDEBUG_MODE'] = values['XDEBUG_MODE'] or ('off' if environment == 'test' else 'debug')
         modes = values['XDEBUG_MODE'].split(',')
         allowed = {'off', 'develop', 'coverage', 'debug', 'gcstats', 'profile', 'trace'}
         if not set(modes) <= allowed or ('off' in modes and len(modes) > 1):

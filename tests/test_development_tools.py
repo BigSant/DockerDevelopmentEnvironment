@@ -105,12 +105,16 @@ class QaTest(unittest.TestCase):
     def test_e2e_runs_on_the_test_project_with_its_first_word_as_entrypoint(self):
         project, _ = self.project()
         test, calls = self.project('test')
-        with patch('project_testing.test_project', lambda given: test if given is project else None):
+        with patch('project_testing.test_project', lambda given: test if given is project else None), \
+                patch('project_health.check_engine_memory') as engine:
             run_qa(project, 'e2e')
             run_qa(project, 'e2e', 'npm run e2e -- --grep cart')
         self.assertEqual(calls, [(['run', '--rm', '--entrypoint', 'npx', 'playwright', 'playwright', 'test'], 'playwright'),
                                  (['run', '--rm', '--entrypoint', 'npm', 'playwright', 'run', 'e2e', '--', '--grep', 'cart'],
                                   'playwright')])
+        # Playwright joins the running ENV=test containers: each run checks they fit the Docker engine's memory.
+        self.assertEqual([call.args for call in engine.call_args_list], [(test,), (test,)])
+        self.assertEqual([call.kwargs for call in engine.call_args_list], [{'playwright': True}] * 2)
 
     def test_an_empty_command_is_refused(self):
         project, calls = self.project()

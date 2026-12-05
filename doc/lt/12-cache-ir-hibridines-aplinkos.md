@@ -149,7 +149,7 @@ Kiekvienas servisas turi savo atminties ir CPU ribą: `<SERVISAS>_MEMORY` ir `<S
 
 | Servisas | Raktai | Numatyta (local) |
 | --- | --- | --- |
-| php-fpm | `PHP_MEMORY`, `PHP_CPUS` | `1g`, `2` |
+| php-fpm | `PHP_MEMORY`, `PHP_CPUS` | `1g`, `2` (ENV=test – `1536m`) |
 | database | `DATABASE_MEMORY`, `DATABASE_CPUS` | `2g`, `2` |
 | webserver | `WEBSERVER_MEMORY`, `WEBSERVER_CPUS` | `256m`, `1` |
 | nginx-proxy | `PROXY_MEMORY`, `PROXY_CPUS` | `128m`, `0.5` |
@@ -176,7 +176,22 @@ Iš limitų apskaičiuojami vidiniai nustatymai, jei jų nenurodai aiškiai:
 | Memcached atmintis | ~90 % `MEMCACHED_MEMORY` | `MEMCACHED_CACHE_MB` |
 | Redis `maxmemory` | ~90 % `REDIS_MEMORY` | `REDIS_MAXMEMORY_MB` |
 
-Pavyzdžiui, `PHP_MEMORY=1g` duoda 7 FPM procesus be OPcache (local, test) ir 4 su OPcache (1024 − 512 MB); `PHP_MEMORY=4g` su OPcache (stage, prod) – 28. FPM turi galioti `MIN_SPARE_SERVERS ≤ START_SERVERS ≤ MAX_SPARE_SERVERS ≤ MAX_CHILDREN`. Buffer pool gali perrašyti ir MySQL drop-in failu.
+Pavyzdžiui, `PHP_MEMORY=1g` duoda 7 FPM procesus be OPcache (local) ir 4 su OPcache (1024 − 512 MB); `PHP_MEMORY=4g` su OPcache (stage, prod) – 28. ENV=test numatytasis `1536m` duoda 8 procesus su OPcache ir 11 be jo: tiek reikia 3–4 lygiagretiems Playwright worker'iams ir jų AJAX užklausoms. Išmatuota PrestaShop 8 parduotuvėje (82 e2e atvejai): OPcache užėmė 183 MB iš 512 MB, pataikė 99,7 % užklausų, vienas FPM procesas turėjo 15–30 MB savos atminties. FPM turi galioti `MIN_SPARE_SERVERS ≤ START_SERVERS ≤ MAX_SPARE_SERVERS ≤ MAX_CHILDREN`. Buffer pool gali perrašyti ir MySQL drop-in failu.
+
+### Docker variklio atmintis
+
+Limitas riboja vieną konteinerį, o ne mašiną, kurioje jie visi veikia. Docker Desktop visus konteinerius leidžia vienoje VM. Kai jų tikra atmintis viršija VM atmintį, VM branduolys nužudo didžiausią procesą (dažniausiai `mysqld` arba Chrome). Log'e apie tai nieko nėra, `docker inspect` rodo `OOMKilled=false`, o e2e atvejai krenta atsitiktinai (`ECONNREFUSED …:3306`, `Page crashed`).
+
+Todėl `make up`, `make test-prepare` ir `make e2e` (ENV=test – kartu su Playwright) local/test aplinkoje sudeda paleidžiamų konteinerių limitus ir palygina su `docker info` atmintimi (minus 512 MB pačiam varikliui). Jei limitai netelpa, rodomas įspėjimas su dydžiais. Ką daryti:
+
+- Docker Desktop: Settings → Resources → Memory – ne mažiau, nei sako įspėjimas;
+- arba `env/test.env` (`env/local.env`) sumažink `DATABASE_MEMORY`, `PLAYWRIGHT_MEMORY`, `PHP_MEMORY`.
+
+Ar VM jau žudė procesus, matosi tik VM viduje:
+
+```bash
+docker run --rm --privileged alpine dmesg | grep -E 'oom-kill|Killed process'
+```
 
 Limitų pakeitimas pritaikomas be image'o perkūrimo:
 

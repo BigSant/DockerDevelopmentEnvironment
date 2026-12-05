@@ -90,6 +90,22 @@ change (say how). An empty section still releases a patch.
   for more scripts, or hits under 90 % after a million loads. **Projects**: nothing to change; a
   server with OPcache on gets fewer FPM children for the same `PHP_MEMORY` (raise `PHP_MEMORY` or set
   `PHP_FPM_MAX_CHILDREN` to keep the count). Setup's PHP 5.6 image has no OPcache (as before), so there it changes nothing.
+- **ENV=test runs without Xdebug and with room for parallel e2e workers.** An empty `XDEBUG_MODE` is `off` on ENV=test
+  now (local keeps `debug`): its e2e and PHPUnit runs need no debugger (coverage will come from PCOV, opt-in). To
+  debug a failing case set `XDEBUG_MODE=debug` in `env/test.env`, then `make restart ENV=test` and
+  `make autotest-prepare`; no image is rebuilt. ENV=test's `PHP_MEMORY` default is `1536m` (was `1g`): with OPcache's
+  512 MB the FPM pool keeps 8 children (was 4), 11 without OPcache, for 3-4 Playwright workers and their AJAX.
+  Measured on a PrestaShop 8 shop (82 e2e cases, `PHP_OPCACHE=on`): OPcache held 183 MB of its 512 MB with 99.7 % hits,
+  an FPM child kept 15-30 MB of its own. **Projects**: nothing to change; an explicit `PHP_MEMORY` or `XDEBUG_MODE` in
+  `env/test.env` still wins.
+- **A warning when the containers may not fit the Docker engine's memory.** Each limit holds one container, but Docker
+  Desktop runs them all in one VM: when their real use passed its memory (3.66 GiB against 6.3 GiB of ENV=test limits
+  with Playwright), the VM's kernel killed mysqld (1228M buffer pool) and Chrome during e2e runs, with
+  `OOMKilled=false` and nothing in the host's kernel log, and cases failed at random (`ECONNREFUSED …:3306`, `Page
+  crashed`). On local/test `make up`, `make test-prepare` and `make e2e` (with Playwright) now add up the limits of the
+  containers that start and compare them with `docker info` MemTotal less 512 MB; above it they print the sizes, how
+  much the engine needs and which limits to lower (`DATABASE_MEMORY`, `PLAYWRIGHT_MEMORY`, `PHP_MEMORY`). The documents
+  show how to read the VM's own kernel log (`docker run --rm --privileged alpine dmesg`).
 
 ## 9.1.0
 
