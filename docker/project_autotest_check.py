@@ -151,7 +151,10 @@ def check_settings(project, overlay, report):
         if re.search(r"^import (?!type\b)[^;]*from '@playwright/test'", spec.read_text(encoding='utf-8'), re.M):
             report.fail('settings', f'{spec.relative_to(directory)} imports a value from @playwright/test: use the framework fixtures')
     framework = directory / 'tests/playwright/framework'
-    if (framework / 'playwright.config.ts').is_file() and not (framework / f'data/shops/{shop}.ts').is_file():
+    # The shared test framework (tests/test-framework with its runner contract) reads the project's shop.ts only: no
+    # shop file of its own is needed then.
+    shared = (directory / 'tests/test-framework/runner/contract.json').is_file()
+    if not shared and (framework / 'playwright.config.ts').is_file() and not (framework / f'data/shops/{shop}.ts').is_file():
         report.fail('settings', f'the framework has no data/shops/{shop}.ts')
     for path in committed_env_files(directory):
         services = env_value(path, 'SERVICES')

@@ -129,6 +129,17 @@ class AutotestCheckTest(unittest.TestCase):
                 self.assertTrue(self.problems(), f'not caught: {label}')
                 path.write_text(text)
 
+    def test_the_old_framework_needs_its_shop_file_the_shared_one_does_not(self):
+        framework = self.root / 'tests/playwright/framework'
+        framework.mkdir(parents=True)
+        (framework / 'playwright.config.ts').write_text('export default {};\n')
+        self.assertEqual(self.problems(), ['settings: the framework has no data/shops/fixture.ts'])
+        (self.root / 'tests/test-framework/runner').mkdir(parents=True)
+        (self.root / 'tests/test-framework/runner/contract.json').write_text('{"contract": "tf-runner/1"}\n')
+        self.assertEqual(self.problems(), [], 'the shared framework reads tests/playwright/shop.ts only')
+        self.mutate('tests/playwright/shop.ts', 'export const fixture', 'export const other')
+        self.assertTrue(self.problems(), 'shop.ts must still export the shop key')
+
     def test_statement_on_an_unmodelled_table_is_left_to_the_data_set(self):
         (self.root / 'database/after-import/test/026-home-products.sql').write_text(
             "INSERT INTO `${DB_PREFIX}pr_popular_product` (`id_product`) SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM `${DB_PREFIX}pr_popular_product`);\n")
