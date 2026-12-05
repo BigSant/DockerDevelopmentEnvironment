@@ -184,10 +184,10 @@ UPDATE \`${PREFIX}configuration\` SET value='1' WHERE name='PS_SHOP_ENABLE';
 ${WL}COMMIT;"
 
 # ── 7. Container env file: atomic replace, mode 0600 (write_env_atomic) ─────────────────────────────
-# The framework's target settings, only when the caller's environment sets them (no defaults here):
-# AUTOTEST_STAGE_HOSTS (shared stage hosts a run may treat as non-production), AUTOTEST_MAIL_CHECK_URL / _KEY.
+# The framework's mail-method check for STAGE/LIVE targets, only when the caller's environment sets it (no defaults
+# here): AUTOTEST_MAIL_CHECK_URL / _KEY. (The stage hosts are the project's E2E_STAGE_HOSTS, from the autotest overlay.)
 PASS_ENV=()
-for key in AUTOTEST_STAGE_HOSTS AUTOTEST_MAIL_CHECK_URL AUTOTEST_MAIL_CHECK_KEY; do
+for key in AUTOTEST_MAIL_CHECK_URL AUTOTEST_MAIL_CHECK_KEY; do
   value="${!key:-}"
   [ -n "$value" ] || continue
   [[ "$value" != *$'\n'* && "$value" != *$'\r'* ]] || die "$key contains a line break"

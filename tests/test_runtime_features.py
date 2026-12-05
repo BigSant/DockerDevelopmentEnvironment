@@ -217,10 +217,12 @@ define('_DB_PREFIX_', 'custom_');
         app=self.root/'shop/app'
         (app/'env/local.env').write_text('DOMAIN=shop.localhost\nDATABASE_NAME=shop\nDATABASE_USER=local\nDATABASE_ROOT_PASSWORD=r\nDATABASE_PASSWORD=p\nLOCALHOST_PORT=32001\nLOCALHOST_PORT_SSL=32002\n')
         (app/'public').mkdir();(app/'public/index.php').write_text('<?php echo "x";')
-        (app/'env/common.env').write_text((app/'env/common.env').read_text() + 'SERVICES=playwright\n')
+        (app/'env/common.env').write_text((app/'env/common.env').read_text() + 'SERVICES=playwright\nE2E_STAGE_HOSTS="*.hosting.example"\n')
         (app/'env/test.env').write_text('TEST_TLS=self-signed\nTEST_HOST_ROUTE=off\n')
         with patch('project_bootstrap.prepare_host'),contextlib.redirect_stdout(io.StringIO()):
             initialize_test(Project(app))
+        self.assertEqual(Project(app,'test').model()['services']['playwright']['environment']['E2E_STAGE_HOSTS'], '*.hosting.example',
+                         'the framework\'s kit reads the project\'s stage hosts in ENV=test too')
         mounts=lambda: {volume['target']: volume for volume in Project(app,'test').model()['services']['playwright']['volumes']}
         found=mounts()
         self.assertEqual((Path(found['/e2e/framework']['source']), found['/e2e/framework'].get('read_only')),

@@ -198,9 +198,10 @@ Kaip paleidžiama:
 - kūrėjo prisijungimų patikra (`.env`, `fixtures/.auth`) apima `tests/playwright` ir `tests/test-framework`; PHPUnit
   kopija `tests/test-framework/` praleidžia.
 
-`AUTOTEST_STAGE_HOSTS` (bendri STAGE hostai, kuriuos paleidimas gali laikyti ne produkcija), `AUTOTEST_MAIL_CHECK_URL`
-ir `AUTOTEST_MAIL_CHECK_KEY` perduodami framework'ui, jei nustatyti (kūrėjo kompiuteryje – iš aplinkos per
-`make autotest-prepare`, Server OPS – per `make e2e env=...`).
+Projekto `E2E_STAGE_HOSTS` (`env/common.env`: bendri STAGE hostai, kuriuos paleidimas gali laikyti ne produkcija)
+pasiekia Playwright konteinerį kiekviename režime – `make autotest-e2e`, Server OPS sesijoje ir `url=`.
+`AUTOTEST_MAIL_CHECK_URL` ir `AUTOTEST_MAIL_CHECK_KEY` perduodami framework'ui, jei nustatyti (kūrėjo kompiuteryje – iš
+aplinkos per `make autotest-prepare`, Server OPS – per `make e2e env=...`).
 
 **Bendras testinės DB SQL** (setup'o `docker/database-profile/prestashop/after-import/test/`, vykdomas tik `ENV=test` po profilio saugių numatytųjų – ir `make test-prepare`, ir Server OPS sesijoje): parduotuvė įjungta, geolokacija išjungta, pirmo tinkamo FO kliento pavardė – atsitiktinis žymeklis, jo privalomi `gdpr` sutikimai (jei yra `gdpr` modulio lentelės), pirmo aktyvaus SuperAdmin `gauthenticator` kodas išvalytas (jei yra `gatoken` stulpelis), skaitymo vartotojas `autotest_gate`. Projektas šių SQL nebekopijuoja.
 

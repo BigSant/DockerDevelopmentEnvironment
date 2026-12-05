@@ -28,8 +28,9 @@ change (say how). An empty section still releases a patch.
   in `data/playwright/report` instead of `results/{results.json,junit.xml,html}`: `tf report init` on the host before the
   run, the reporter's inbox and the end after it, then `close` (python3 on the host; a report failure never changes the
   run's exit code); a session keeps its caller's reporters and adds the unified one (its inbox in
-  `/e2e/data/tf-report`). `AUTOTEST_STAGE_HOSTS`, `AUTOTEST_MAIL_CHECK_URL` and `AUTOTEST_MAIL_CHECK_KEY` pass to the
-  framework when set (`env=` of `make e2e` accepts `{` `}` now). The developer-credential check covers
+  `/e2e/data/tf-report`). The project's `E2E_STAGE_HOSTS` now reaches the Playwright container in every mode (the
+  framework's kit reads it too), not only in `url=` runs; `AUTOTEST_MAIL_CHECK_URL` and `AUTOTEST_MAIL_CHECK_KEY` pass to
+  the framework when set (`env=` of `make e2e` accepts `{` `}` now). The developer-credential check covers
   `tests/playwright` and `tests/test-framework` (any `.env`, `fixtures/.auth`), and the PHPUnit copy of `tests/` leaves
   out `test-framework/` as it does `playwright/`. **Server OPS**: a test session must pass `E2E_FRAMEWORK_DIRECTORY`
   (the trusted commit's `app/tests/test-framework`), validated and mounted read-only like the other session

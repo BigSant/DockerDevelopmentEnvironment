@@ -181,13 +181,13 @@ prepare
 eq "the committed .env.example is not a credential" "$rc" "0"
 # the framework's target settings pass to the container env file only when the caller's environment sets them
 OUTD="$P/.generated/test/data/playwright"
-prepare AUTOTEST_STAGE_HOSTS=stage.example.test,.stage.example.test 'AUTOTEST_MAIL_CHECK_URL=https://mail-check.example.test/{project}'
-eq "prepare with the framework's target settings" "$rc" "0"
-check "AUTOTEST_STAGE_HOSTS reaches autotest.env when set" grep -qx 'AUTOTEST_STAGE_HOSTS=stage.example.test,.stage.example.test' "$OUTD/autotest.env"
+prepare 'AUTOTEST_MAIL_CHECK_URL=https://mail-check.example.test/{project}' AUTOTEST_STAGE_HOSTS=stage.example.test
+eq "prepare with the framework's mail-check setting" "$rc" "0"
+check "the stage hosts are E2E_STAGE_HOSTS only: no AUTOTEST_STAGE_HOSTS in autotest.env" test -z "$(grep STAGE_HOSTS "$OUTD/autotest.env")"
 check "AUTOTEST_MAIL_CHECK_URL reaches autotest.env when set" grep -qxF 'AUTOTEST_MAIL_CHECK_URL=https://mail-check.example.test/{project}' "$OUTD/autotest.env"
 check "an unset AUTOTEST_MAIL_CHECK_KEY is not written (no default)" test -z "$(grep AUTOTEST_MAIL_CHECK_KEY "$OUTD/autotest.env")"
 prepare
-check "nothing set => no target settings in autotest.env" test -z "$(grep -E 'AUTOTEST_(STAGE_HOSTS|MAIL_CHECK)' "$OUTD/autotest.env")"
+check "nothing set => no mail-check settings in autotest.env" test -z "$(grep -E 'AUTOTEST_MAIL_CHECK' "$OUTD/autotest.env")"
 refused "an active shop_url row on another domain (item 5)" "is not alpha.test.local - not the test copy" FAKE_SHOP_URL_BAD=1
 refused "php-fpm can connect out" "can open a connection to the internet" FAKE_EGRESS=OPEN
 refused "web container without a private address" "no private address" FAKE_WEB_IP=8.8.8.8
@@ -271,7 +271,7 @@ printf 'LIVE_SECRET=1\n' > "$E/tests/.env"; printf 'LIVE_SECRET=1\n' > "$F/.env"
 cp "$FIX/tf-contract.json" "$F/runner/contract.json"
 touch "$F/kit/playwright.config.ts" "$F/kit/playwright.unit.config.ts" "$F/tools/report/playwright-reporter.ts"
 cp "$FIX/package-lock.json" "$E/tests/"; sha256sum "$E/tests/package-lock.json" | cut -d' ' -f1 > "$D/node_modules/.autotest-lock.sha256"
-printf 'FO_USER=qa@example.test\nFO_PASSWORD=Fo-1\nAUTOTEST_STAGE_HOSTS=stage.example.test,.stage.example.test\n' > "$D/autotest.env"
+printf 'FO_USER=qa@example.test\nFO_PASSWORD=Fo-1\nAUTOTEST_MAIL_CHECK_URL=https://mail-check.example.test/{project}\n' > "$D/autotest.env"
 # the attestation as make autotest-prepare writes it, and a grant per run in the READ-ONLY tests dir
 printf 'network alpha-test-network %s\nnetwork alpha-test-edge %s\ndatabase %s %s 172.30.0.3\nphp-fpm %s %s 172.30.0.4\nwebserver %s %s 172.30.0.5\n' \
   "$(printf '1%.0s' $(seq 64))" "$(printf '2%.0s' $(seq 64))" "$(printf 'a%.0s' $(seq 64))" "$(printf '5%.0s' $(seq 64))" \
@@ -316,7 +316,12 @@ check "then the full run: no tf.config.ts => the kit's config, list + the unifie
 check "developer machine: the framework's own worker default (no --workers)" test -z "$(grep -- '--workers' "$T/elog")"
 check "isolated, SHOP_CONFIG_DIR=<work>/playwright, no project spec dir, inherited read-only switch dropped, project packages" \
   grep -q "^playwright test --config=$CFG.*|AUTOTEST_TARGET=test|SHOP_CONFIG_DIR=$WP|AUTOTEST_READ_ONLY=|PROJECT_TEST_DIR=|FO_PASSWORD=Fo-1|.*|NODE_PATH=$D/node_modules|.*|PWD=$TFW|TF_REPORT=$D/report:0:e2e|" "$T/elog"
-check "AUTOTEST_STAGE_HOSTS from autotest.env reaches the suite" grep -q "^playwright test --config=$CFG.*|STAGE_HOSTS=stage.example.test,.stage.example.test$" "$T/elog"
+e2e 'E2E_STAGE_HOSTS=*.hosting.example shop.other.example'
+check "developer run: the project's E2E_STAGE_HOSTS (from the autotest overlay) reaches the suite unchanged" \
+  grep -q "^playwright test --config=$CFG.*|E2E_STAGE_HOSTS=\*.hosting.example shop.other.example$" "$T/elog"
+printf 'AUTOTEST_STAGE_HOSTS=stage.example.test\n' >> "$D/autotest.env"; e2e
+check "AUTOTEST_STAGE_HOSTS is not a known autotest.env key any more (E2E_STAGE_HOSTS only)" test "$rc" != 0 -a -n "$(grep "unexpected key 'AUTOTEST_STAGE_HOSTS'" <<<"$out")"
+sed -i '/^AUTOTEST_STAGE_HOSTS=/d' "$D/autotest.env"
 check "work copy: <work>/playwright (the project's tests) next to <work>/test-framework" \
   test -f "$WP/shop.ts" -a -f "$TFW/runner/contract.json" -a -f "$CFG" -a ! -e "$D/work/shop.ts" -a ! -e "$D/work/framework"
 check "no .git, node_modules, reports, .autotest-run in the work copy" \
@@ -462,6 +467,9 @@ check "the autotest overlay does not set AUTOTEST_SHOP_SOURCE (it would replace 
 session AUTOTEST_SESSION=on "AUTOTEST_BO_PATH=../x"
 check "session: an admin folder that is not a plain name => refused" test "$rc" = 2
 check "the autotest overlay passes the deployment's PS_ADMIN_DIR" grep -qF '      AUTOTEST_BO_PATH: ${PS_ADMIN_DIR:-}' "$OVERLAY"
+check "the autotest overlay passes the project's E2E_STAGE_HOSTS (developer and session runs)" grep -qF '      E2E_STAGE_HOSTS: ${E2E_STAGE_HOSTS:-}' "$OVERLAY"
+session AUTOTEST_SESSION=on 'E2E_STAGE_HOSTS=*.hosting.example'
+check "session: E2E_STAGE_HOSTS reaches the suite" grep -q "^playwright test --config=$CFG .*|E2E_STAGE_HOSTS=\*.hosting.example$" "$T/elog"
 check "the autotest overlay passes the shop key (E2E_SHOP, default PROJECT_NAME)" grep -qF '      E2E_SHOP: ${E2E_SHOP:-${PROJECT_NAME}}' "$OVERLAY"
 session AUTOTEST_SESSION=on SHOP= E2E_SHOP=alpha
 check "session: the shop key comes from E2E_SHOP when SHOP is unset" test "$rc" = 0
@@ -530,6 +538,7 @@ external BASE_URL=https://shop.hosting.example/alpha/
 check "external on another host: target live" grep -q "|AUTOTEST_TARGET=live|" "$T/elog"
 external BASE_URL=https://shop.hosting.example/alpha/ 'E2E_STAGE_HOSTS=*.other.example *.hosting.example'
 check "external on a host E2E_STAGE_HOSTS names: target stage" grep -q "|AUTOTEST_TARGET=stage|" "$T/elog"
+check "external: E2E_STAGE_HOSTS reaches run-target (the framework's kit reads it too)" grep -q "^node $RUNTARGET .*|E2E_STAGE_HOSTS=\*.other.example \*.hosting.example$" "$T/elog"
 external BASE_URL=http://stage.alpha.lt
 check "external: a non-https BASE_URL => refused" test "$rc" = 2
 external BASE_URL=
