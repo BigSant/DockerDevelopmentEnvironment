@@ -1,0 +1,59 @@
+{
+  "name": "venipak: label PDF of the requested packs",
+  "priority": 5,
+  "request": {
+    "method": "POST",
+    "host": {
+      "equalTo": "venipak.uat.megodata.com"
+    },
+    "urlPath": "/ws/print_label",
+    "multipartPatterns": [
+      {
+        "matchingType": "ANY",
+        "headers": {
+          "Content-Disposition": {
+            "contains": "name=\"user\""
+          }
+        },
+        "bodyPatterns": [
+          {
+            "equalTo": "autotest-venipak"
+          }
+        ]
+      },
+      {
+        "matchingType": "ANY",
+        "headers": {
+          "Content-Disposition": {
+            "contains": "name=\"pass\""
+          }
+        },
+        "bodyPatterns": [
+          {
+            "equalTo": "autotest-venipak-secret"
+          }
+        ]
+      },
+      {
+        "matchingType": "ANY",
+        "headers": {
+          "Content-Disposition": {
+            "contains": "name=\"pack_no[0]\""
+          }
+        },
+        "bodyPatterns": [
+          {
+            "matches": "V[0-9]+E[0-9]{7}"
+          }
+        ]
+      }
+    ]
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/pdf"
+    },
+    "bodyFileName": "venipak/label.pdf"
+  }
+}

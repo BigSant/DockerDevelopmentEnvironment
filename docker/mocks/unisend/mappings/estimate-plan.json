@@ -1,0 +1,57 @@
+{
+  "name": "unisend: plans available for the parcel (BO order page)",
+  "priority": 5,
+  "request": {
+    "method": "GET",
+    "host": {
+      "equalTo": "api-manosiuntostst.post.lt"
+    },
+    "urlPath": "/api/v2/shipping/estimate/plan",
+    "headers": {
+      "Authorization": {
+        "equalTo": "Bearer autotest-unisend-access-token"
+      }
+    },
+    "queryParameters": {
+      "receiverCountryCode": {
+        "matches": "[A-Z]{2}"
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "jsonBody": [
+      {
+        "code": "TERMINAL",
+        "shipping": [
+          {
+            "parcelType": "H2T",
+            "requirements": {
+              "cnDocument": false
+            }
+          },
+          {
+            "parcelType": "T2T",
+            "requirements": {
+              "cnDocument": false
+            }
+          }
+        ]
+      },
+      {
+        "code": "HANDS",
+        "shipping": [
+          {
+            "parcelType": "H2H",
+            "requirements": {
+              "cnDocument": false
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

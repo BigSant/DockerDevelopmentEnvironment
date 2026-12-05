@@ -22,3 +22,5 @@ services:
       AUTOTEST_EGRESS_PROXY: ${AUTOTEST_EGRESS_PROXY:-}
       AUTOTEST_EGRESS_ALLOW: ${AUTOTEST_EGRESS_ALLOW:-}
       AUTOTEST_BO_PATH: ${PS_ADMIN_DIR:-}
+      # The project's other stage hosts (env/common.env; make e2e url= passes the same): the framework's kit reads them.
+      E2E_STAGE_HOSTS: ${E2E_STAGE_HOSTS:-}

@@ -128,7 +128,7 @@ class SessionReleaseTest(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()):
             self.app = scaffold('release-session', temporary.name)
         content = self.root / 'content'
-        for name in ('tests', 'config', 'public'):
+        for name in ('tests', 'config', 'public', 'framework'):
             (content / name).mkdir(parents=True)
         # The caller's shop code: its own code, no release path but one it planted in place of the release's.
         shop = content / 'public'
@@ -139,6 +139,7 @@ class SessionReleaseTest(unittest.TestCase):
         (shop / 'config/defines.inc.php').write_text('<?php // planted by the caller\n')
         (shop / '.gitignore').write_text(''.join(f'/{path}/\n' for path in self.PATHS.split()))
         session = (f'TEST_SESSION=on\nE2E_TESTS_DIRECTORY={content}/tests\nE2E_CONFIG_DIRECTORY={content}/config\n'
+                   f'E2E_FRAMEWORK_DIRECTORY={content}/framework\n'
                    f'TEST_APP_SOURCE={shop}\nTEST_SESSION_ID=ts-0123456789ab\n')
         with (self.app / 'env/common.env').open('a') as env:
             env.write(f'PROFILE=prestashop\nPS_VERSION=8.2.1\nPHP_VERSION=8.1\nPS_RELEASE=on\nPS_RELEASE_PATHS={self.PATHS}\n')

@@ -1,0 +1,20 @@
+{
+  "name": "omniva: client tracking feed fails (500)",
+  "priority": 1,
+  "scenarioName": "omniva",
+  "requiredScenarioState": "tracking-gateway-error",
+  "request": {
+    "method": "GET",
+    "host": {
+      "equalTo": "edixml.post.ee"
+    },
+    "urlPathPattern": "/epteavitus/events/from/.*"
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "Content-Type": "text/html"
+    },
+    "body": "<html><body>500 Internal Server Error</body></html>"
+  }
+}

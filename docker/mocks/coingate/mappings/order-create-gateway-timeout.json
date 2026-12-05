@@ -1,0 +1,27 @@
+{
+  "name": "coingate: order create answered after the SDK's 60 s cURL timeout",
+  "priority": 1,
+  "scenarioName": "coingate",
+  "requiredScenarioState": "gateway-timeout",
+  "request": {
+    "method": "POST",
+    "urlPath": "/v2/orders",
+    "headers": {
+      "Authorization": {
+        "equalTo": "Bearer autotest-coingate-token"
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "jsonBody": {
+      "id": 1,
+      "status": "new",
+      "payment_url": "https://pay-sandbox.coingate.com/invoice/too-late"
+    },
+    "fixedDelayMilliseconds": 65000
+  }
+}

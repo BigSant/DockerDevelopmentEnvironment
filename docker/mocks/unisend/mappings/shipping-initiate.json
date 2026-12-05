@@ -1,0 +1,39 @@
+{
+  "name": "unisend: shipment initiated, request id = the order id",
+  "priority": 5,
+  "request": {
+    "method": "POST",
+    "host": {
+      "equalTo": "api-manosiuntostst.post.lt"
+    },
+    "urlPath": "/api/v2/shipping/initiate",
+    "headers": {
+      "Authorization": {
+        "equalTo": "Bearer autotest-unisend-access-token"
+      },
+      "Content-Type": {
+        "contains": "application/json"
+      }
+    },
+    "queryParameters": {
+      "processAsync": {
+        "equalTo": "false"
+      }
+    },
+    "bodyPatterns": [
+      {
+        "matchesJsonPath": "$.idRefs[0]"
+      }
+    ]
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "body": "{\"requestId\":\"{{jsonPath request.body '$.idRefs[0]'}}\"}",
+    "transformers": [
+      "response-template"
+    ]
+  }
+}

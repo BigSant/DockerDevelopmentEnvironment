@@ -1,0 +1,76 @@
+{
+  "name": "inbank: application (POS session) created, redirect to the hosted ePOS page",
+  "priority": 5,
+  "request": {
+    "method": "POST",
+    "urlPath": "/partner/v2/shops/autotest-inbank-shop/pos_sessions",
+    "headers": {
+      "Authorization": {
+        "equalTo": "Bearer autotest-inbank-api-key"
+      }
+    },
+    "bodyPatterns": [
+      {
+        "matchesJsonPath": {
+          "expression": "$.product_code",
+          "matches": "autotest-inbank-.+"
+        }
+      },
+      {
+        "matchesJsonPath": "$.total_amount"
+      },
+      {
+        "matchesJsonPath": {
+          "expression": "$.currency",
+          "equalTo": "EUR"
+        }
+      },
+      {
+        "matchesJsonPath": "$.locale"
+      },
+      {
+        "matchesJsonPath": "$.customer_data.first_name"
+      },
+      {
+        "matchesJsonPath": "$.customer_data.last_name"
+      },
+      {
+        "matchesJsonPath": "$.customer_contact_data.email"
+      },
+      {
+        "matchesJsonPath": "$.purchase.purchase_reference"
+      },
+      {
+        "matchesJsonPath": "$.purchase.merchant.merchant_domain_name"
+      },
+      {
+        "matchesJsonPath": "$.purchase.merchant.merchant_order_reference"
+      },
+      {
+        "matchesJsonPath": "$.partner_urls.return_url"
+      },
+      {
+        "matchesJsonPath": "$.partner_urls.cancel_url"
+      },
+      {
+        "matchesJsonPath": "$.partner_urls.callback_url"
+      },
+      {
+        "matchesJsonPath": {
+          "expression": "$.origin.value",
+          "equalTo": "plugin"
+        }
+      }
+    ]
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "transformers": [
+      "response-template"
+    ],
+    "body": "{{#assign 'uuid'}}{{randomValue type='UUID'}}{{/assign}}{\"uuid\":\"{{uuid}}\",\"status\":\"pending\",\"redirect_url\":\"https://demo-epos.inbank.lt/autotest/epos?session_uuid={{uuid}}&purchase_reference={{urlEncode (jsonPath request.body '$.purchase.purchase_reference')}}&amount={{jsonPath request.body '$.total_amount'}}&return={{urlEncode (jsonPath request.body '$.partner_urls.return_url')}}&cancel={{urlEncode (jsonPath request.body '$.partner_urls.cancel_url')}}\"}"
+  }
+}

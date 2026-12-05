@@ -1,0 +1,46 @@
+{
+  "name": "omnisend: cart replaced (every save of an identified visitor's cart with products)",
+  "priority": 5,
+  "request": {
+    "method": "PUT",
+    "host": {
+      "equalTo": "api.omnisend.com"
+    },
+    "urlPathPattern": "/v3/carts/[^/]+",
+    "headers": {
+      "X-API-KEY": {
+        "equalTo": "autotest-omnisend"
+      },
+      "Content-Type": {
+        "contains": "application/json"
+      }
+    },
+    "bodyPatterns": [
+      {
+        "matchesJsonPath": "$.cartID"
+      },
+      {
+        "matchesJsonPath": "$.currency"
+      },
+      {
+        "matchesJsonPath": "$.cartSum"
+      },
+      {
+        "matchesJsonPath": "$.cartRecoveryUrl"
+      },
+      {
+        "matchesJsonPath": "$.products[0].productID"
+      }
+    ]
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "body": "{\"cartID\":\"{{request.pathSegments.[2]}}\"}",
+    "transformers": [
+      "response-template"
+    ]
+  }
+}

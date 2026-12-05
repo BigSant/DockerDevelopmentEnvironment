@@ -1,0 +1,26 @@
+{
+  "name": "esto: hosted purchase page, approve / reject / cancel links back to the shop's return_url with json and mac",
+  "priority": 5,
+  "request": {
+    "method": "GET",
+    "urlPath": "/autotest/purchase",
+    "queryParameters": {
+      "id": {
+        "matches": "autotest_.+"
+      },
+      "return_url": {
+        "matches": "https://.+"
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "text/html; charset=utf-8"
+    },
+    "bodyFileName": "esto/purchase.html",
+    "transformers": [
+      "response-template"
+    ]
+  }
+}

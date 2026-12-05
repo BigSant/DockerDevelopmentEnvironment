@@ -1,0 +1,19 @@
+{
+  "name": "esto: purchase unknown to the API (404)",
+  "priority": 1,
+  "scenarioName": "esto",
+  "requiredScenarioState": "purchase-not-found",
+  "request": {
+    "method": "GET",
+    "urlPathPattern": "/v2/purchase/(?!payment-methods$|redirect$)[A-Za-z0-9_-]+"
+  },
+  "response": {
+    "status": 404,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "jsonBody": {
+      "message": "autotest: purchase not found"
+    }
+  }
+}

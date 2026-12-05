@@ -1,0 +1,8 @@
+demo-api.inbank.lt
+demo-api.inbank.lv
+demo-api.inbank.ee
+demo-epos.inbank.lt
+demo-epos.inbank.lv
+demo-epos.inbank.ee
+api.phrase.com
+developer.inbank.dev

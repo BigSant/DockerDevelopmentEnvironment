@@ -1,0 +1,53 @@
+{
+  "name": "esto: purchase created (test mode), purchase_url to the hosted purchase page",
+  "priority": 5,
+  "request": {
+    "method": "POST",
+    "urlPath": "/v2/purchase/redirect",
+    "basicAuthCredentials": {
+      "username": "autotest-esto",
+      "password": "autotest-esto-secret"
+    },
+    "headers": {
+      "Content-Type": {
+        "contains": "application/json"
+      }
+    },
+    "bodyPatterns": [
+      {
+        "matchesJsonPath": "$[?(@.connection_mode == 'test')]"
+      },
+      {
+        "matchesJsonPath": "$[?(@.reference =~ /^esto-[0-9]+-[0-9]+$/)]"
+      },
+      {
+        "matchesJsonPath": "$[?(@.schedule_type in ['REGULAR', 'ESTO_X', 'PAY_LATER', 'ESTO_PAY', 'ESTO_CARD'])]"
+      },
+      {
+        "matchesJsonPath": "$[?(@.amount > 0)]"
+      },
+      {
+        "matchesJsonPath": "$[?(@.return_url =~ /^https:.*esto.*return.*$/)]"
+      },
+      {
+        "matchesJsonPath": "$[?(@.notification_url =~ /^https:.*esto.*notification.*$/)]"
+      },
+      {
+        "matchesJsonPath": "$.items[0].name"
+      },
+      {
+        "matchesJsonPath": "$.customer.email"
+      }
+    ]
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "bodyFileName": "esto/redirect.json",
+    "transformers": [
+      "response-template"
+    ]
+  }
+}

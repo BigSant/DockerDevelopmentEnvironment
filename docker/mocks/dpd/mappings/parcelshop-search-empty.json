@@ -1,0 +1,24 @@
+{
+  "name": "dpd: parcel shop list ok but empty (the import empties the country)",
+  "priority": 1,
+  "scenarioName": "dpd",
+  "requiredScenarioState": "parcelshop-empty",
+  "request": {
+    "method": "POST",
+    "host": {
+      "matches": "(lt|lv|ee)\\.integration\\.dpd\\.eo\\.pl"
+    },
+    "urlPath": "/ws-mapper-rest/parcelShopSearch_"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "jsonBody": {
+      "status": "ok",
+      "errlog": "",
+      "parcelshops": []
+    }
+  }
+}

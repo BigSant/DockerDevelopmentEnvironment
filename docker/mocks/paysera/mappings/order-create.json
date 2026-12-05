@@ -1,0 +1,70 @@
+{
+  "name": "paysera: payment order created (test project)",
+  "priority": 5,
+  "request": {
+    "method": "POST",
+    "host": {
+      "equalTo": "api.paysera.com"
+    },
+    "urlPath": "/merchant-order/integration/v1/orders",
+    "headers": {
+      "Authorization": {
+        "equalTo": "Bearer eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImF1dG90ZXN0LXBheXNlcmEifQ.eyJpc3MiOiJodHRwczovL2FwaS5wYXlzZXJhLmNvbS9hdXRoL3JlYWxtcy9QYXlzZXJhIiwic3ViIjoiYXV0b3Rlc3QtcGF5c2VyYSIsImlhdCI6MTc2NzIyNTYwMCwiZXhwIjo0MTAyNDQ0ODAwLCJ0eXAiOiJCZWFyZXIiLCJwcm9qZWN0X2lkIjoiMDAwMDAwMDAtYWFhYS00MDAwLTgwMDAtMDAwMDAwMDAwMDAxIiwiY2xpZW50X2lkIjoiYXV0b3Rlc3QtcGF5c2VyYSJ9.KVkYY2M4K-7NQ1vnjqrxju5H5V9jTR2cQT3NFzaNm3rAAAwjQmncwXTSFSc2fNcl2XES2jTu6W2LAon6JzrPawqamtTT2qY-sox2oBhhMrfngcP1z_sNe235VbemEcdPwLhyiNZpHpZjtYXf9_HwvD0xIyXiipJAywl8E0O5rOXZR5v5cmkg3nWst2KPoWNwuidNTnwMKyKDlAClypmYp29mvBD8ome2E6CDdk_X1X9M-5TEJ8sXdNNTowmL7mZuRyPVmE2Bewt8GFsCDQXVyUNmnLCk7XH9agXqqO1Ufkl7bPQ0EQeml1yZkZz-NFtoiEU4a-263eS0_oyKi8FmUQ"
+      },
+      "Content-Type": {
+        "contains": "application/json"
+      }
+    },
+    "bodyPatterns": [
+      {
+        "matchesJsonPath": "$.purchase.reference"
+      },
+      {
+        "matchesJsonPath": "$[?(@.purchase.amount > 0)]"
+      },
+      {
+        "matchesJsonPath": "$.purchase.currency"
+      },
+      {
+        "matchesJsonPath": "$[?(@.source == 'prestashop')]"
+      },
+      {
+        "matchesJsonPath": {
+          "expression": "$.redirect_urls.success_url",
+          "matches": "^https://.*[?&]id_cart=[0-9]+.*"
+        }
+      },
+      {
+        "matchesJsonPath": {
+          "expression": "$.redirect_urls.failure_url",
+          "matches": "^https://.*"
+        }
+      },
+      {
+        "matchesJsonPath": {
+          "expression": "$.redirect_urls.cancel_url",
+          "matches": "^https://.*"
+        }
+      },
+      {
+        "matchesJsonPath": {
+          "expression": "$.redirect_urls.callback_url",
+          "matches": "^https://.*"
+        }
+      },
+      {
+        "matchesJsonPath": "$.metadata.referer"
+      }
+    ]
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "transformers": [
+      "response-template"
+    ],
+    "body": "{{#assign 'oid'}}0a170000-0000-4000-8000-{{regexExtract (jsonPath request.body '$.redirect_urls.success_url') 'id_cart=([0-9]+)' 'cart'}}{{rjust cart.0 size=12 pad='0'}}{{/assign}}{\"project_id\":\"00000000-aaaa-4000-8000-000000000001\",\"order_id\":\"{{oid}}\",\"created_at\":{{now format='unix'}},\"source\":\"prestashop\",\"purchase\":{\"reference\":\"{{jsonPath request.body '$.purchase.reference'}}\",\"amount\":{{jsonPath request.body '$.purchase.amount'}},\"currency\":\"{{jsonPath request.body '$.purchase.currency'}}\"},\"is_test\":true}"
+  }
+}

@@ -1,0 +1,26 @@
+{
+  "name": "unisend: shipment initiation refused",
+  "priority": 1,
+  "scenarioName": "unisend",
+  "requiredScenarioState": "shipping-refused",
+  "request": {
+    "method": "POST",
+    "host": {
+      "equalTo": "api-manosiuntostst.post.lt"
+    },
+    "urlPath": "/api/v2/shipping/initiate"
+  },
+  "response": {
+    "status": 400,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "jsonBody": [
+      {
+        "field": "idRefs",
+        "error": "invalid",
+        "error_description": "Parcel is not ready for shipping"
+      }
+    ]
+  }
+}

@@ -1,0 +1,27 @@
+{
+  "name": "acc: GetProduct answers after the stock check's 5 s timeout",
+  "priority": 1,
+  "scenarioName": "acc",
+  "requiredScenarioState": "gateway-timeout",
+  "request": {
+    "method": "POST",
+    "urlPath": "/GetProduct"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "fixedDelayMilliseconds": 8000,
+    "jsonBody": {
+      "Product": {
+        "Id": "autotest-too-late",
+        "Stocks": [
+          {
+            "Amount": 0
+          }
+        ]
+      }
+    }
+  }
+}

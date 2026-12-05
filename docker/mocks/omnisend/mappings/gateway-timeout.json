@@ -1,0 +1,23 @@
+{
+  "name": "omnisend: every call answers after the module's 30 s cURL timeout (CURLOPT_TIMEOUT, classes/OmnisendTools.php:50)",
+  "priority": 1,
+  "scenarioName": "omnisend",
+  "requiredScenarioState": "gateway-timeout",
+  "request": {
+    "method": "ANY",
+    "host": {
+      "equalTo": "api.omnisend.com"
+    },
+    "urlPathPattern": "/v3/.*"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "fixedDelayMilliseconds": 35000,
+    "jsonBody": {
+      "error": "too late"
+    }
+  }
+}

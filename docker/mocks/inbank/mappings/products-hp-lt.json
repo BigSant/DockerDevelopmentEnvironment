@@ -1,0 +1,48 @@
+{
+  "name": "inbank: product info of autotest-inbank-hp-lt (hire_purchase, 100-10000 EUR)",
+  "priority": 5,
+  "request": {
+    "method": "GET",
+    "urlPath": "/partner/v2/shops/autotest-inbank-shop/products",
+    "headers": {
+      "Authorization": {
+        "equalTo": "Bearer autotest-inbank-api-key"
+      }
+    },
+    "queryParameters": {
+      "product_code": {
+        "equalTo": "autotest-inbank-hp-lt"
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "jsonBody": {
+      "code": "autotest-inbank-hp-lt",
+      "name": "Inbank hire purchase (autotest)",
+      "subtype": "hire_purchase",
+      "currency": "EUR",
+      "parameters": {
+        "min_amount": 100,
+        "max_amount": 10000,
+        "period_options": [
+          6,
+          12,
+          24,
+          36,
+          48,
+          60,
+          72
+        ],
+        "default_period": 36,
+        "default_payment_day": 10,
+        "contract_activation_requires_partner_approval": false,
+        "down_payment_enabled": true,
+        "interest_segment_0": 0.129
+      }
+    }
+  }
+}

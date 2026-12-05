@@ -1,0 +1,30 @@
+{
+  "name": "recaptcha: siteverify answers 500",
+  "priority": 2,
+  "scenarioName": "recaptcha",
+  "requiredScenarioState": "gateway-error",
+  "request": {
+    "method": "POST",
+    "urlPath": "/recaptcha/api/siteverify",
+    "headers": {
+      "Content-Type": {
+        "contains": "application/x-www-form-urlencoded"
+      }
+    },
+    "formParameters": {
+      "secret": {
+        "equalTo": "autotest-recaptcha-secret"
+      },
+      "response": {
+        "matches": "autotest-.+"
+      }
+    }
+  },
+  "response": {
+    "status": 500,
+    "headers": {
+      "Content-Type": "text/html; charset=utf-8"
+    },
+    "body": "<html><body><h1>500 Internal Server Error</h1><p>autotest: reCAPTCHA gateway error</p></body></html>"
+  }
+}

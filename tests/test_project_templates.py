@@ -145,8 +145,14 @@ class ProjectTemplatesTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "from its example"):
             Project(directory)
 
+    def framework(self, root):
+        """The shared test framework setup's e2e runner requires (its runner contract)."""
+        (root / "app/tests/test-framework/runner").mkdir(parents=True)
+        (root / "app/tests/test-framework/runner/contract.json").write_text('{"contract": "tf-runner/1"}\n')
+
     def test_e2e_overrides_idle_entrypoint_and_preserves_argument_boundaries(self):
-        _, directory = self.prepare()
+        root, directory = self.prepare()
+        self.framework(root)
         with patch.object(Project, "run") as execute, patch("project_testing.test_project", lambda project: project), \
                 patch.object(sys, "argv", [
             "project.py", "--docker-directory", str(directory), "e2e", "--command",
@@ -158,9 +164,10 @@ class ProjectTemplatesTest(unittest.TestCase):
             profiles="playwright")
 
     def test_project_tool_settings_select_baseline_and_playwright_config(self):
-        _, directory = self.prepare(extra=(
+        root, directory = self.prepare(extra=(
             "PHPSTAN_BASELINE_FILE=/tmp/phpstan/config/baseline.neon\n"
             "PLAYWRIGHT_COMMAND=npx playwright test --config=/e2e/config/playwright.config.cjs\n"))
+        self.framework(root)
         cases = [
             ("doctrine-build", [], ["build", "php-doctrine-migrations"], "doctrine"),
             ("phpstan-baseline", [], ["run", "--rm", "--no-deps", "--entrypoint", "phpstan", "php-phpstan",

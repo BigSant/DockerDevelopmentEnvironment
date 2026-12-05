@@ -1,0 +1,24 @@
+{
+  "name": "inbank: every partner API call refused, the API key is not valid",
+  "priority": 1,
+  "scenarioName": "inbank",
+  "requiredScenarioState": "auth-error",
+  "request": {
+    "method": "ANY",
+    "urlPathPattern": "/partner/v2/.*"
+  },
+  "response": {
+    "status": 401,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "jsonBody": {
+      "error": [
+        "Unauthorized (autotest)"
+      ],
+      "errors": [
+        "Unauthorized (autotest)"
+      ]
+    }
+  }
+}

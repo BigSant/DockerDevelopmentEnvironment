@@ -1,0 +1,89 @@
+{
+  "name": "google-maps: address suggestions restricted to Lithuania (whatever the customer typed)",
+  "priority": 5,
+  "request": {
+    "method": "GET",
+    "urlPath": "/maps/api/place/autocomplete/json",
+    "queryParameters": {
+      "key": {
+        "equalTo": "autotest-google-maps"
+      },
+      "input": {
+        "matches": ".+"
+      },
+      "types": {
+        "equalTo": "address"
+      },
+      "components": {
+        "equalTo": "country:lt"
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json; charset=UTF-8",
+      "Access-Control-Allow-Origin": "*"
+    },
+    "jsonBody": {
+      "predictions": [
+        {
+          "description": "Konstitucijos prospektas 7, Vilnius, Lietuva",
+          "place_id": "autotest-lt-street",
+          "reference": "autotest-lt-street",
+          "structured_formatting": {
+            "main_text": "Konstitucijos prospektas 7",
+            "secondary_text": "Vilnius, Lietuva"
+          },
+          "terms": [
+            {
+              "offset": 0,
+              "value": "Konstitucijos prospektas 7"
+            },
+            {
+              "offset": 0,
+              "value": "Vilnius"
+            },
+            {
+              "offset": 0,
+              "value": "Lietuva"
+            }
+          ],
+          "types": [
+            "street_address",
+            "geocode"
+          ]
+        },
+        {
+          "description": "Didžioji Riešė, Vilniaus rajono savivaldybė, Lietuva",
+          "place_id": "autotest-lt-village",
+          "reference": "autotest-lt-village",
+          "structured_formatting": {
+            "main_text": "Didžioji Riešė",
+            "secondary_text": "Vilniaus rajono savivaldybė, Lietuva"
+          },
+          "terms": [
+            {
+              "offset": 0,
+              "value": "Didžioji Riešė"
+            },
+            {
+              "offset": 0,
+              "value": "Vilniaus rajono savivaldybė"
+            },
+            {
+              "offset": 0,
+              "value": "Lietuva"
+            }
+          ],
+          "types": [
+            "locality",
+            "political",
+            "geocode"
+          ]
+        }
+      ],
+      "status": "OK"
+    }
+  }
+}

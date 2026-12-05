@@ -50,9 +50,13 @@ where="$(integrations_enabled_in env/common.env env/test.env)" \
   || die "refusing: $where - e2e needs every integration switched off (remove it and re-run make test-prepare)"
 [ -z "${INTEGRATIONS_ENABLED:-}" ] || die "refusing: INTEGRATIONS_ENABLED is set in the environment"
 
-# Round 5 P7: setup mounts tests/playwright READ-ONLY into the Playwright container, so a developer's
-# framework/.env (STAGE/LIVE credentials) or cached sessions there would be readable in the run.
-why="$(dev_credentials_in tests/playwright/framework)" || die "refusing: $why"
+# setup runs e2e only through the shared test framework (tests/test-framework with its runner contract).
+[ -f tests/test-framework/runner/contract.json ] \
+  || die "this project has no tests/test-framework (git submodule update --init tests/test-framework); setup runs e2e only through the shared test framework" 2
+# Round 5 P7: setup mounts tests/playwright and tests/test-framework READ-ONLY into the Playwright container, so a
+# developer's .env (STAGE/LIVE credentials) or cached sessions there would be readable in the run.
+why="$(dev_credentials_in tests/playwright)" || die "refusing: $why"
+why="$(dev_credentials_in tests/test-framework)" || die "refusing: $why"
 
 # ── 2. Locality: ONE verified local Docker endpoint, THIS compose project's containers ─────────────
 ENDPOINT="$(docker_endpoint)" || die "refusing: no verified local Docker endpoint (see above)"
@@ -85,6 +89,14 @@ if awk '$1 == "mock"' <<<"$STACK" | grep -q .; then
   MOCK_IP="$(awk '$1 == "mock" { print $4 }' <<<"$STACK")"
   [[ "$MOCK_IP" =~ ^(10\.|172\.(1[6-9]|2[0-9]|3[01])\.|192\.168\.)[0-9.]+$ ]] || die "the mock container has no private address on $NET ('$MOCK_IP') - is it running?"
   MOCK_ENV=(AUTOTEST_MOCK_ADDRESSES "$MOCK_IP")
+fi
+# Mailpit's HTTP API (unless the project has no mailpit): its address on NET as the stack check attested it, so a test can
+# read the e-mails the shop sent (the framework pins AUTOTEST_MAIL_API to it; mail never leaves Mailpit).
+MAIL_ENV=()
+if awk '$1 == "mailpit"' <<<"$STACK" | grep -q .; then
+  MAIL_IP="$(awk '$1 == "mailpit" { print $4 }' <<<"$STACK")"
+  [[ "$MAIL_IP" =~ ^(10\.|172\.(1[6-9]|2[0-9]|3[01])\.|192\.168\.)[0-9.]+$ ]] || die "the mailpit container has no private address on $NET ('$MAIL_IP') - is it running?"
+  MAIL_ENV=(AUTOTEST_MAIL_API "mailpit:8025" AUTOTEST_MAIL_API_ADDRESSES "$MAIL_IP")
 fi
 # The schema the TEST shop really uses (round 4 item 5): php-fpm's own database settings, not only
 # env/test.env - a second *_test schema in the same DB container must not be the one changed below.
@@ -156,7 +168,6 @@ if [ "$(cat "$OUT/node_modules/.autotest-lock.sha256" 2>/dev/null || true)" != "
     || die "npm ci of tests/playwright/package-lock.json failed"
   echo "$WANT" > "$OUT/node_modules/.autotest-lock.sha256"
 fi
-
 # ── 6. Writes: ENV=test database only, one transaction ───────────────────────────────────────────
 #  - the two accounts get their @example.test addresses and the fresh hashes, the FO customer the fresh marker as lastname;
 #  - the dev data set keeps the shop in maintenance (PS_SHOP_ENABLE empty => 503); e2e needs it open;
@@ -173,11 +184,20 @@ UPDATE \`${PREFIX}configuration\` SET value='1' WHERE name='PS_SHOP_ENABLE';
 ${WL}COMMIT;"
 
 # ── 7. Container env file: atomic replace, mode 0600 (write_env_atomic) ─────────────────────────────
+# The framework's mail-method check for STAGE/LIVE targets, only when the caller's environment sets it (no defaults
+# here): AUTOTEST_MAIL_CHECK_URL / _KEY. (The stage hosts are the project's E2E_STAGE_HOSTS, from the autotest overlay.)
+PASS_ENV=()
+for key in AUTOTEST_MAIL_CHECK_URL AUTOTEST_MAIL_CHECK_KEY; do
+  value="${!key:-}"
+  [ -n "$value" ] || continue
+  [[ "$value" != *$'\n'* && "$value" != *$'\r'* ]] || die "$key contains a line break"
+  PASS_ENV+=("$key" "$value")
+done
 write_env_atomic "$OUT/autotest.env" \
   BO_PATH "$ADMIN_DIR" BO_USER "$BO_EMAIL" BO_PASSWORD "$BO_PASS" FO_USER "$FO_EMAIL" FO_PASSWORD "$FO_PASS" \
   AUTOTEST_DB_HOST database AUTOTEST_DB_NAME "$DB_NAME" AUTOTEST_DB_USER "$DB_USER" AUTOTEST_DB_PASSWORD "$DB_PASS" \
-  AUTOTEST_DB_PREFIX "$PREFIX" AUTOTEST_WEB_ADDRESSES "$WEB_IP" AUTOTEST_TIE_MARKER "$MARKER" "${MOCK_ENV[@]}" \
-  || die "could not write $OUT/autotest.env"
+  AUTOTEST_DB_PREFIX "$PREFIX" AUTOTEST_WEB_ADDRESSES "$WEB_IP" AUTOTEST_TIE_MARKER "$MARKER" "${MOCK_ENV[@]}" "${MAIL_ENV[@]}" \
+  "${PASS_ENV[@]}" || die "could not write $OUT/autotest.env"
 # The container state these checks proved; make autotest-e2e compares it right before every run.
 (umask 077; printf '%s\n' "$STACK" > "$OUT/stack.attest.tmp" && mv -f "$OUT/stack.attest.tmp" "$OUT/stack.attest") || die "could not write $OUT/stack.attest"
 

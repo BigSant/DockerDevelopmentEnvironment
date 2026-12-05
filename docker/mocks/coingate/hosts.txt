@@ -1,0 +1,2 @@
+api-sandbox.coingate.com
+pay-sandbox.coingate.com

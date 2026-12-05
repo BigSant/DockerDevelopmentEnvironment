@@ -1,0 +1,36 @@
+{
+  "name": "recaptcha: siteverify answers after the module's 3 s timeout (6 s)",
+  "priority": 2,
+  "scenarioName": "recaptcha",
+  "requiredScenarioState": "gateway-timeout",
+  "request": {
+    "method": "POST",
+    "urlPath": "/recaptcha/api/siteverify",
+    "headers": {
+      "Content-Type": {
+        "contains": "application/x-www-form-urlencoded"
+      }
+    },
+    "formParameters": {
+      "secret": {
+        "equalTo": "autotest-recaptcha-secret"
+      },
+      "response": {
+        "matches": "autotest-.+"
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json; charset=utf-8"
+    },
+    "fixedDelayMilliseconds": 6000,
+    "jsonBody": {
+      "success": true,
+      "score": 0.9,
+      "action": "autotest-too-late",
+      "hostname": "autotest-recaptcha.invalid"
+    }
+  }
+}

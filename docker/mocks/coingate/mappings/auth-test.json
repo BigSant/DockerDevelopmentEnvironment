@@ -1,0 +1,20 @@
+{
+  "name": "coingate: API token accepted (BO configuration save)",
+  "priority": 5,
+  "request": {
+    "method": "GET",
+    "urlPath": "/v2/auth/test",
+    "headers": {
+      "Authorization": {
+        "equalTo": "Bearer autotest-coingate-token"
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "body": "true"
+  }
+}

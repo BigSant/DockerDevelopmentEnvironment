@@ -1,0 +1,26 @@
+{
+  "name": "lpexpress: parcel on the way, then delivered (any barcode)",
+  "priority": 5,
+  "request": {
+    "method": "GET",
+    "host": {
+      "equalTo": "api-manosiuntos.post.lt"
+    },
+    "urlPathPattern": "/api/v2/tracking/[^/]+/events",
+    "headers": {
+      "Authorization": {
+        "equalTo": "Bearer autotest-lpexpress-access-token"
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "body": "[{\"publicStateType\":\"LABEL_CREATED\",\"publicStateText\":\"Siunta sukurta\",\"isRoutingToTerminalAvailable\":false,\"id\":\"autotest-label_created\",\"mailBarcode\":\"{{request.pathSegments.[3]}}\",\"eventDate\":\"{{now offset='-1 hours' timezone='Europe/Vilnius' format=\"yyyy-MM-dd'T'HH:mm:ssXXX\"}}\",\"location\":\"Vilnius\",\"countryCode\":\"LT\",\"publicEventType\":\"LABEL_CREATED\",\"publicEventText\":\"Sukurtas siuntos lipdukas\"},{\"publicStateType\":\"ON_THE_WAY\",\"publicStateText\":\"Siunta kelyje\",\"isRoutingToTerminalAvailable\":false,\"id\":\"autotest-received_lc\",\"mailBarcode\":\"{{request.pathSegments.[3]}}\",\"eventDate\":\"{{now timezone='Europe/Vilnius' format=\"yyyy-MM-dd'T'HH:mm:ssXXX\"}}\",\"location\":\"Vilnius\",\"countryCode\":\"LT\",\"publicEventType\":\"RECEIVED_LC\",\"publicEventText\":\"Siunta skirstymo centre\"},{\"publicStateType\":\"PARCEL_DELIVERED\",\"publicStateText\":\"Siunta pristatyta\",\"isRoutingToTerminalAvailable\":false,\"id\":\"autotest-delivery_delivered\",\"mailBarcode\":\"{{request.pathSegments.[3]}}\",\"eventDate\":\"{{now offset='1 seconds' timezone='Europe/Vilnius' format=\"yyyy-MM-dd'T'HH:mm:ssXXX\"}}\",\"location\":\"Vilnius\",\"countryCode\":\"LT\",\"publicEventType\":\"DELIVERY_DELIVERED\",\"publicEventText\":\"Siunta pristatyta gavėjui\"}]",
+    "transformers": [
+      "response-template"
+    ]
+  }
+}

@@ -1,0 +1,25 @@
+{
+  "name": "coingate: order read refused, bad auth token (401 BadAuthToken)",
+  "priority": 1,
+  "scenarioName": "coingate",
+  "requiredScenarioState": "auth-error",
+  "request": {
+    "method": "GET",
+    "urlPathPattern": "/v2/orders/[0-9]{11,18}",
+    "headers": {
+      "Authorization": {
+        "equalTo": "Bearer autotest-coingate-token"
+      }
+    }
+  },
+  "response": {
+    "status": 401,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "jsonBody": {
+      "message": "Auth token is not valid",
+      "reason": "BadAuthToken"
+    }
+  }
+}

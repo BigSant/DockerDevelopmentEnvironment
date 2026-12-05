@@ -1,0 +1,25 @@
+{
+  "name": "omniva: tracking events of a barcode (customer order page)",
+  "priority": 5,
+  "request": {
+    "method": "GET",
+    "host": {
+      "equalTo": "omx.omniva.eu"
+    },
+    "urlPathPattern": "/api/v01/omx/shipments/[A-Z0-9]+",
+    "basicAuthCredentials": {
+      "username": "autotest-omniva",
+      "password": "autotest-omniva-secret"
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "body": "{\"barcode\":\"{{request.pathSegments.[4]}}\",\"events\":[{\"eventId\":\"990001\",\"eventCode\":\"REGISTERED\",\"eventName\":\"Shipment registered\",\"eventDate\":\"{{now offset='-1 days' timezone='Europe/Vilnius' format=\"yyyy-MM-dd'T'HH:mm:ss.SSSXXX\"}}\"},{\"eventId\":\"990002\",\"eventCode\":\"IN_TRANSIT\",\"eventName\":\"Shipment in transit\",\"eventDate\":\"{{now timezone='Europe/Vilnius' format=\"yyyy-MM-dd'T'HH:mm:ss.SSSXXX\"}}\"}]}",
+    "transformers": [
+      "response-template"
+    ]
+  }
+}

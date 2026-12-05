@@ -1,0 +1,37 @@
+{
+  "name": "social-login: Facebook profile of the fixed user autotest-facebook-login@example.com",
+  "priority": 5,
+  "request": {
+    "method": "GET",
+    "urlPath": "/v21.0/me",
+    "headers": {
+      "Authorization": {
+        "matches": "^Bearer autotest-facebook-token\\.autotest-facebook-fixed$"
+      }
+    },
+    "queryParameters": {
+      "fields": {
+        "contains": "email"
+      },
+      "appsecret_proof": {
+        "matches": "^[0-9a-f]{64}$"
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json; charset=UTF-8"
+    },
+    "jsonBody": {
+      "id": "autotest-facebook-fixed",
+      "name": "Autotest Facebook",
+      "first_name": "Autotest",
+      "last_name": "Facebook",
+      "link": "https://www.facebook.com/autotest",
+      "locale": "lt_LT",
+      "verified": true,
+      "email": "autotest-facebook-login@example.com"
+    }
+  }
+}

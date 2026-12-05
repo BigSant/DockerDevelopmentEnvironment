@@ -9,10 +9,13 @@ if [[ "${1:-}" == */e2e-probe.cjs ]]; then
   if [ "$2" = dns ]; then if [[ " ${FAKE_DNS_MISMATCH:-} " == *" $3 "* ]]; then echo "MISMATCH:10.9.9.9"; exit 1; fi; echo MATCH; exit 0; fi
   exit 2
 fi
+# `node <...>/tf-contract.cjs ...` (the shared test framework's contract) runs with the REAL node: test-scripts.sh
+# links it as realbin/node next to the fakes' bin/.
+if [[ "${1:-}" == */tf-contract.cjs ]]; then exec "$(dirname "$0")/../realbin/node" "$@"; fi
 # `node <...>/session-env.cjs ...` (a Server OPS session) prints FAKE_SESSION_ENV, or fails with FAKE_SESSION_FAIL.
 if [[ "${1:-}" == */session-env.cjs ]]; then
   if [ -n "${FAKE_SESSION_FAIL:-}" ]; then echo "session-env: $FAKE_SESSION_FAIL" >&2; exit 1; fi
   printf '%b' "${FAKE_SESSION_ENV:-AUTOTEST_DB_HOST=database\nAUTOTEST_DB_NAME=alpha_test\nAUTOTEST_DB_USER=autotest_gate\nAUTOTEST_DB_PASSWORD=\nBO_USER=employee1@example.test\nBO_PASSWORD=dev12345\nFO_USER=customer2@example.test\nFO_PASSWORD=dev12345\nAUTOTEST_TIE_MARKER=Autotestabcdefghijklmnop\nAUTOTEST_WEB_ADDRESSES=172.30.0.7\n}"
   exit 0
 fi
-printf 'node %s|AUTOTEST_TARGET=%s|SHOP_CONFIG_DIR=%s|AUTOTEST_READ_ONLY=%s|PROJECT_TEST_DIR=%s|JSON=%s|PWD=%s\n' "$*" "${AUTOTEST_TARGET:-}" "${SHOP_CONFIG_DIR:-}" "${AUTOTEST_READ_ONLY:-}" "${PROJECT_TEST_DIR:-}" "${PLAYWRIGHT_JSON_OUTPUT_NAME:-}" "$PWD" >> "$FAKE_LOG"
+printf 'node %s|AUTOTEST_TARGET=%s|SHOP_CONFIG_DIR=%s|AUTOTEST_READ_ONLY=%s|PROJECT_TEST_DIR=%s|JSON=%s|PWD=%s|NODE_PATH=%s|TF_REPORT_DIR=%s|E2E_STAGE_HOSTS=%s\n' "$*" "${AUTOTEST_TARGET:-}" "${SHOP_CONFIG_DIR:-}" "${AUTOTEST_READ_ONLY:-}" "${PROJECT_TEST_DIR:-}" "${PLAYWRIGHT_JSON_OUTPUT_NAME:-}" "$PWD" "${NODE_PATH:-}" "${TF_REPORT_DIR:-}" "${E2E_STAGE_HOSTS:-}" >> "$FAKE_LOG"

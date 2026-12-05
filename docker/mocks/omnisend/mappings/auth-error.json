@@ -1,0 +1,23 @@
+{
+  "name": "omnisend: the API key is wrong or revoked: every call 401",
+  "priority": 1,
+  "scenarioName": "omnisend",
+  "requiredScenarioState": "auth-error",
+  "request": {
+    "method": "ANY",
+    "host": {
+      "equalTo": "api.omnisend.com"
+    },
+    "urlPathPattern": "/v3/.*"
+  },
+  "response": {
+    "status": 401,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "jsonBody": {
+      "error": "Unauthorized: wrong API key",
+      "statusCode": 401
+    }
+  }
+}

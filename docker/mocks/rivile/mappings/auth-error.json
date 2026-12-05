@@ -1,0 +1,19 @@
+{
+  "name": "rivile: the API key is refused",
+  "priority": 1,
+  "scenarioName": "rivile",
+  "requiredScenarioState": "auth-error",
+  "request": {
+    "urlPathPattern": "/client/(ping|v2)"
+  },
+  "response": {
+    "status": 401,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "jsonBody": {
+      "connectedSuccessfully": false,
+      "message": "autotest: invalid ApiKey"
+    }
+  }
+}

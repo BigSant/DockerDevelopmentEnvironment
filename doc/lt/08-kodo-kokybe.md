@@ -150,38 +150,64 @@ make test-prepare
 make e2e
 ```
 
-### Bendras framework'as (setup'o e2e paleidiklis)
+### Bendras testų framework'as (setup'o e2e paleidiklis)
 
-Projektams su bendru Playwright framework'u (`tests/playwright/framework`, git submodulis) paleidiklį duoda setup, projektas jo nekopijuoja. Jį gauna projektas, kuris **neturi savo `config/playwright/`** (arba jis tuščias): tada setup prijungia `docker/runtime/e2e/` kaip `/e2e/config`, o `PLAYWRIGHT_COMMAND` numatyta `sh /e2e/config/run-e2e.sh --server-ops-session`. Projektas su savo `config/playwright/` failais (kaip aukščiau) naudoja juos – visas katalogas pakeičia setup'o.
+Setup'o e2e paleidiklis leidžia projekto testus **tik per bendrą testų framework'ą** – atskirą repo, git submodulį
+`tests/test-framework` (šalia `tests/playwright`). Paleidiklį duoda setup, projektas jo nekopijuoja: jį gauna projektas,
+kuris **neturi savo `config/playwright/`** (arba jis tuščias) – tada setup prijungia `docker/runtime/e2e/` kaip
+`/e2e/config`, o `PLAYWRIGHT_COMMAND` numatyta `sh /e2e/config/run-e2e.sh --server-ops-session`. Projektas su savo
+`config/playwright/` failais (kaip aukščiau) naudoja juos – visas katalogas pakeičia setup'o.
+
+Be framework'o sutarties failo `tests/test-framework/runner/contract.json` (`tf-runner/1`, setup galimybė
+`test-framework-v1`) paleidimas atmetamas dar prieš Docker: „this project has no tests/test-framework (git submodule
+update --init tests/test-framework); setup runs e2e only through the shared test framework“. Senasis
+`tests/playwright/framework` nebeleidžiamas.
 
 Projekte lieka tik tai, kas jo:
 
-- `env/common.env`: `SERVICES` su `playwright`; `E2E_SHOP=<framework'o raktas>`, jei jis ne `PROJECT_NAME`;
+- `env/common.env`: `SERVICES` su `playwright`; `E2E_SHOP=<parduotuvės raktas>`, jei jis ne `PROJECT_NAME`;
+- `tests/test-framework/` – framework'o submodulis;
 - `tests/playwright/` – aplinkos repo laiko tik savo parduotuvės testus, todėl katalogo parduotuvės vardu nėra:
 
   ```text
   tests/playwright/
-    framework/             framework'o submodulis
     shop.ts                parduotuvės nustatymai testų aplinkai (BO kelias, isolatedSentinels, isolatedModules),
                            eksportuoja default (arba E2E_SHOP vardu) ShopConfig
-    specs/**/*.spec.ts     projekto savi testai; framework'o fixtures importuoja iš ../framework (pvz. ../framework/fixtures)
-    package.json, package-lock.json   dotenv, mysql2
+    tf.config.ts           projekto Playwright konfigūracija (ant framework'o kit/playwright.config.ts); be jos – kit'o
+    tsconfig.json          kelias "@tf/*": ["../test-framework/*"]
+    specs/**/*.spec.ts     projekto savi testai; framework'ą importuoja per @tf/* (pvz. @tf/kit/fixtures)
+    package.json, package-lock.json   dotenv, mysql2 (ko reikalauja framework'o sutartis)
   ```
 
-  `E2E_SHOP` lieka tik framework'o `data/shops` raktas. Jei `shop.ts` nėra, skaitomas senesnis
-  `tests/playwright/<E2E_SHOP>/<E2E_SHOP>.ts` (kol projektas neperkeltas). Projekto testai – tik iš `specs/`:
-  `ENV=test` paleidiklis juos leidžia kartu su framework'o testais (framework'o `PROJECT_TEST_DIR`, Playwright
-  projektas `project`), tik skaitymui, su tais pačiais `grep` / `grep_invert` / `files` filtrais; framework'o
-  `tests/shops/<raktas>/` kopijos tada praleidžiamos. Be projekto spec'ų – kaip anksčiau. STAGE/LIVE paleidimai
-  (`url=`) projekto spec'ų neleidžia;
+  Projekto testai – tik iš `specs/`: `ENV=test` paleidiklis juos leidžia kaip framework'o Playwright projektą
+  `project` (`PROJECT_TEST_DIR`), tik skaitymui, su tais pačiais `grep` / `grep_invert` / `files` filtrais;
 - `tests/mocks/<paslauga>/` – projekto imitatoriaus rinkiniai (žr. žemiau);
 - `config/autotest/egress-allow.txt` (Server OPS jį skaito), `database/after-import/test/*.sql` (tik projekto: modulių išjungimas, raktai, `shop_url`), `config/after-load/test/*.php`. Projekte patikrų scriptų (`tests/autotest/`) nebėra – jas daro `make autotest-check`.
+
+Kaip paleidžiama:
+
+- framework'as prijungiamas tik skaitymui kaip `/e2e/framework` (Server OPS sesijoje – privalomas
+  `E2E_FRAMEWORK_DIRECTORY`), darbinėje kopijoje šalia guli `playwright/` (projekto testai) ir `test-framework/`,
+  todėl `@tf/*` keliai veikia kaip hoste; `.env` failai ir `fixtures/.auth` į kopiją nepatenka;
+- konfigūracija – projekto `tests/playwright/tf.config.ts`, jei jis yra, kitaip framework'o `kit/playwright.config.ts`;
+  vienetiniai vartai (unit gates), `run-target` ir ataskaitų reporteris imami iš sutarties; nežinomos versijos sutartis
+  atmetama (išeities kodas 2);
+- `SHOP_CONFIG_DIR` visada `<work>/playwright` – ir STAGE/LIVE (`url=`) paleidimuose;
+- `make autotest-e2e` sukuria bendrą paleidimo ataskaitą `.generated/test/data/playwright/report/` (`tf report`, hoste
+  reikia `python3`); ataskaitos klaida paleidimo rezultato nekeičia;
+- kūrėjo prisijungimų patikra (`.env`, `fixtures/.auth`) apima `tests/playwright` ir `tests/test-framework`; PHPUnit
+  kopija `tests/test-framework/` praleidžia.
+
+Projekto `E2E_STAGE_HOSTS` (`env/common.env`: bendri STAGE hostai, kuriuos paleidimas gali laikyti ne produkcija)
+pasiekia Playwright konteinerį kiekviename režime – `make autotest-e2e`, Server OPS sesijoje ir `url=`.
+`AUTOTEST_MAIL_CHECK_URL` ir `AUTOTEST_MAIL_CHECK_KEY` perduodami framework'ui, jei nustatyti (kūrėjo kompiuteryje – iš
+aplinkos per `make autotest-prepare`, Server OPS – per `make e2e env=...`).
 
 **Bendras testinės DB SQL** (setup'o `docker/database-profile/prestashop/after-import/test/`, vykdomas tik `ENV=test` po profilio saugių numatytųjų – ir `make test-prepare`, ir Server OPS sesijoje): parduotuvė įjungta, geolokacija išjungta, pirmo tinkamo FO kliento pavardė – atsitiktinis žymeklis, jo privalomi `gdpr` sutikimai (jei yra `gdpr` modulio lentelės), pirmo aktyvaus SuperAdmin `gauthenticator` kodas išvalytas (jei yra `gatoken` stulpelis), skaitymo vartotojas `autotest_gate`. Projektas šių SQL nebekopijuoja.
 
 **`make autotest-check`** (be Docker, DB ir tinklo; `make test-prepare` jį paleidžia pirmą ir sustoja ties klaida):
 
-1. nustatymai: `shop.ts` eksportuoja `E2E_SHOP`, nėra senų paleidiklio kopijų (`bin/autotest-*`) ir `PLAYWRIGHT_COMMAND`, `boPath` = `PS_ADMIN_DIR/`, šalia `shop.ts` nėra katalogo parduotuvės vardu, spec'ai neimportuoja reikšmių iš `@playwright/test`, framework'as turi `data/shops/<raktas>.ts`, `SERVICES` su `playwright`, joks commit'intas env failas nevardija `AUTOTEST_WORKERS` / `AUTOTEST_EGRESS_*`;
+1. nustatymai: `shop.ts` eksportuoja `E2E_SHOP`, nėra senų paleidiklio kopijų (`bin/autotest-*`) ir `PLAYWRIGHT_COMMAND`, `boPath` = `PS_ADMIN_DIR/`, šalia `shop.ts` nėra katalogo parduotuvės vardu, spec'ai neimportuoja reikšmių iš `@playwright/test`, yra `tests/test-framework/runner/contract.json` (kai `SERVICES` su `playwright`), `SERVICES` su `playwright`, joks commit'intas env failas nevardija `AUTOTEST_WORKERS` / `AUTOTEST_EGRESS_*`;
 2. `config/autotest/egress-allow.txt` formatas (tos pačios taisyklės kaip framework'o `egressConfig`);
 3. modulių peržiūra: kiekvienas modulis, kurį rinkinys (`database/data/dev`) palieka veikiantį, arba išjungtas after-import SQL, arba aprašytas `isolatedModules` (be rinkinio – pastaba);
 4. after-import rezultatas: `ENV=test` after-import SQL (profilis, projekto `common/`, `test/`, visi `integrations/`) SQLite'e vykdomas ant lentelių, iš anksto užpildytų nesaugiomis reikšmėmis pagal pačius `shop.ts` žymeklius (ir rinkinio `shop_url`); po to kiekvienas žymeklis turi laikytis, išjungti moduliai – būti išjungti visose parduotuvėse (ir tik jie), kiekviena parduotuvė – atsakyti testiniu domenu. Projekto SQL, kurio SQLite negali įvykdyti, yra klaida.

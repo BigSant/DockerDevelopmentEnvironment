@@ -1,0 +1,20 @@
+{
+  "name": "social-login: Google profile without an e-mail: the shop asks for it in its registration form",
+  "priority": 1,
+  "scenarioName": "social-login",
+  "requiredScenarioState": "no-email",
+  "request": {
+    "method": "GET",
+    "urlPath": "/oauth2/v3/userinfo"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json; charset=UTF-8"
+    },
+    "body": "{\"sub\": \"autotest-google-no-email-{{regexExtract request.headers.Authorization '[A-Za-z0-9-]+$'}}\", \"name\": \"Autotest Google\", \"given_name\": \"Autotest\", \"family_name\": \"Google\", \"picture\": \"https://www.googleapis.com/autotest-social-login/avatar.svg\", \"locale\": \"lt\"}",
+    "transformers": [
+      "response-template"
+    ]
+  }
+}

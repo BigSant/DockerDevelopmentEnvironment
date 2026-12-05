@@ -146,9 +146,9 @@ stack_check() {
   printf '%s' "$out" | sort
 }
 
-# dev_credentials_in DIR (round 5 P7): setup mounts tests/playwright READ-ONLY into the Playwright
-# container, so a developer's framework .env (STAGE/LIVE credentials) or cached login sessions there
-# would be readable in the run. Any of them present => the reason on stdout, return 1.
+# dev_credentials_in DIR (round 5 P7): setup mounts tests/playwright and tests/test-framework READ-ONLY into the
+# Playwright container, so a developer's .env (STAGE/LIVE credentials) or cached login sessions (fixtures/.auth) there
+# would be readable in the run. Any of them present => the reason on stdout, return 1. (A missing DIR: nothing.)
 dev_credentials_in() {
   local f
   for f in "$1/.env" "$1/fixtures/.auth" "$1"/.env.*; do

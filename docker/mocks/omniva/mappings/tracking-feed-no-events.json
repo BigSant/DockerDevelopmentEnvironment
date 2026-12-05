@@ -1,0 +1,20 @@
+{
+  "name": "omniva: client tracking feed without events",
+  "priority": 1,
+  "scenarioName": "omniva",
+  "requiredScenarioState": "tracking-no-events",
+  "request": {
+    "method": "GET",
+    "host": {
+      "equalTo": "edixml.post.ee"
+    },
+    "urlPathPattern": "/epteavitus/events/from/.*"
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/xml"
+    },
+    "body": "<?xml version=\"1.0\" encoding=\"UTF-8\"?><events xmlns:xsd=\"http://epevents.post.ee/xsd\"></events>"
+  }
+}

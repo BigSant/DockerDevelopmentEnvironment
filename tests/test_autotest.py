@@ -16,7 +16,8 @@ from project import E2E_RUNNER_COMMAND, Project
 
 
 class AutotestScriptsTest(unittest.TestCase):
-    @unittest.skipUnless(shutil.which('bash') and shutil.which('python3'), 'needs bash and python3')
+    @unittest.skipUnless(shutil.which('bash') and shutil.which('python3') and shutil.which('node'),
+                         'needs bash, python3 and node (run-e2e.sh reads the framework contract with node)')
     def test_the_runner_scripts_pass_their_offline_tests(self):
         result = subprocess.run(['bash', str(ROOT / 'tests/autotest/test-scripts.sh')], capture_output=True, text=True,
                                 timeout=600)

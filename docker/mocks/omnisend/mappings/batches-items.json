@@ -1,0 +1,29 @@
+{
+  "name": "omnisend: batch items: nothing processed yet (the module then records no item)",
+  "priority": 5,
+  "request": {
+    "method": "GET",
+    "host": {
+      "equalTo": "api.omnisend.com"
+    },
+    "urlPathPattern": "/v3/batches/[^/]+/items",
+    "headers": {
+      "X-API-KEY": {
+        "equalTo": "autotest-omnisend"
+      },
+      "Content-Type": {
+        "contains": "application/json"
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "body": "{\"batchID\":\"{{request.pathSegments.[2]}}\",\"responses\":[],\"errors\":[]}",
+    "transformers": [
+      "response-template"
+    ]
+  }
+}

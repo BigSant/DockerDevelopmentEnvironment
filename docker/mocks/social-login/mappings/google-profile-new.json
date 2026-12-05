@@ -1,0 +1,23 @@
+{
+  "name": "social-login: Google profile of a new user (identifier and e-mail unique to the sign-in)",
+  "priority": 5,
+  "request": {
+    "method": "GET",
+    "urlPath": "/oauth2/v3/userinfo",
+    "headers": {
+      "Authorization": {
+        "matches": "^Bearer autotest-google-token\\.autotest-google-new\\.HA-[A-Za-z0-9]+$"
+      }
+    }
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json; charset=UTF-8"
+    },
+    "body": "{\"sub\": \"autotest-google-{{regexExtract request.headers.Authorization 'HA-[A-Za-z0-9]+'}}\", \"name\": \"Autotest Google\", \"given_name\": \"Autotest\", \"family_name\": \"Google\", \"picture\": \"https://www.googleapis.com/autotest-social-login/avatar.svg\", \"locale\": \"lt\", \"email\": \"autotest-google-{{lower (regexExtract request.headers.Authorization 'HA-[A-Za-z0-9]+')}}@example.com\", \"email_verified\": true}",
+    "transformers": [
+      "response-template"
+    ]
+  }
+}

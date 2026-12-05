@@ -1,0 +1,44 @@
+{
+  "name": "omniva: shipment registered, barcode CE000000002EE (the tracking feed delivers it)",
+  "priority": 5,
+  "request": {
+    "method": "POST",
+    "host": {
+      "equalTo": "omx.omniva.eu"
+    },
+    "urlPath": "/api/v01/omx/shipments/business-to-client",
+    "basicAuthCredentials": {
+      "username": "autotest-omniva",
+      "password": "autotest-omniva-secret"
+    },
+    "headers": {
+      "Content-Type": {
+        "contains": "application/json"
+      }
+    },
+    "bodyPatterns": [
+      {
+        "matchesJsonPath": "$[?(@.customerCode == 'autotest-omniva')]"
+      },
+      {
+        "matchesJsonPath": "$.shipments[0].mainService"
+      },
+      {
+        "matchesJsonPath": "$.shipments[0].receiverAddressee"
+      },
+      {
+        "matchesJsonPath": "$.shipments[0].senderAddressee"
+      }
+    ]
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "body": "{\"resultCode\":\"OK\",\"savedShipments\":[{\"clientItemId\":\"{{jsonPath request.body '$.shipments[0].partnerShipmentId'}}\",\"barcode\":\"CE000000002EE\"}],\"failedShipments\":[]}",
+    "transformers": [
+      "response-template"
+    ]
+  }
+}

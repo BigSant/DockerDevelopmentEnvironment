@@ -153,7 +153,8 @@ def find_suites(web_directory, prestashop):
 
 
 def copy_project_suite(project, destination):
-    """Bring the environment repository's PHPUnit suite (tests/, without e2e specs) into the test copy."""
+    """Bring the environment repository's PHPUnit suite (tests/, without the e2e specs and the shared test framework)
+    into the test copy."""
     source = project.directory / 'tests'
     target = destination / PROJECT_SUITE
     if not any((source / name).is_file() for name in SUITE_NAMES):
@@ -161,8 +162,8 @@ def copy_project_suite(project, destination):
             shutil.rmtree(target)
         return
     target.mkdir(parents=True, exist_ok=True)
-    subprocess.run(['rsync', '-a', '--safe-links', '--delete', '--exclude=/playwright', f'{source}/', f'{target}/'],
-                   check=True)
+    subprocess.run(['rsync', '-a', '--safe-links', '--delete', '--exclude=/playwright', '--exclude=/test-framework',
+                    f'{source}/', f'{target}/'], check=True)
 
 
 def phpunit_binary(project, config, web_directory):
