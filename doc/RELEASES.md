@@ -13,6 +13,8 @@ change (say how). An empty section still releases a patch.
 
 ## Unreleased
 
+## 10.0.1
+
 - **`make media-set` reads `MEDIA_SET_PATHS` and `MEDIA_SET_MB` again.** Both were missing from setup's settings
   registry (`docker/project-settings.yaml`), so a project's own paths (e.g. `img/p/ img/c/`) and its cap were never
   read: a media set without a data set held only `DEPLOY_PROTECTED_PATHS`, without the product images, and the cap stayed
