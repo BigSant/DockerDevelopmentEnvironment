@@ -71,22 +71,26 @@ class TestingTest(unittest.TestCase):
                 self.assertEqual(phpunit_binary(project, config, self.web), "/var/www/html/" + relative)
 
     def test_setup_phpunit_matches_the_php_version(self):
-        class Response(io.BytesIO):
-            def __enter__(self):
-                return self
-
-            def __exit__(self, *args):
-                return False
-
+        """setup's PHPUnit is the pinned release of the PHP version's line, copied out of its image (no download)."""
+        import hashlib
+        import project_testing
         for php, expected in (("8.4", "10.5"), ("8.0", "9.6"), ("7.2", "8.5"), ("7.1", "7.5"), ("5.6", "5.7")):
-            with self.subTest(php=php), patch("project_testing.urllib.request.urlopen",
-                                              return_value=Response(b"#!/usr/bin/env php\n<?php")) as download:
-                path = setup_phpunit(SimpleNamespace(settings={"PHP_VERSION": php}), self.web)
-                self.assertEqual(path, f"/var/www/html/.setup-tools/phpunit-{expected}.phar")
-                self.assertIn(f"phpunit-{expected}.phar", download.call_args.args[0])
-        with patch("project_testing.urllib.request.urlopen", return_value=Response(b"<html>not found")), \
-                self.assertRaisesRegex(ValueError, "Unexpected PHPUnit download"):
-            setup_phpunit(SimpleNamespace(settings={"PHP_VERSION": "7.4"}), self.root / "other")
+            version, sha256 = project_testing.PHPUNIT_PINS[expected]
+            payload = f"#!/usr/bin/env php\n{version}".encode()
+
+            def docker(command, payload=payload, **_):
+                if command[1] == "cp":
+                    Path(command[3]).write_bytes(payload)
+                return subprocess.CompletedProcess(command, 0, stdout="container\n", stderr="")
+            pins = {**project_testing.PHPUNIT_PINS, expected: (version, hashlib.sha256(payload).hexdigest())}
+            project = SimpleNamespace(settings={"PHP_VERSION": php}, child_env=lambda: {})
+            with self.subTest(php=php), patch.dict(project_testing.PHPUNIT_PINS, pins), \
+                    patch("project_testing.phpunit_image", return_value=f"setup-phpunit:{version}") as image, \
+                    patch("project_testing.subprocess.run", side_effect=docker):
+                path = setup_phpunit(project, self.web)
+                self.assertEqual(path, f"/var/www/html/.setup-tools/phpunit-{version}.phar")
+                self.assertEqual(image.call_args.args[0], version)
+                self.assertTrue(version.startswith(expected + "."))
 
     def test_tests_refuse_anything_but_an_isolated_test_database(self):
         directory = self.root / "docker"
