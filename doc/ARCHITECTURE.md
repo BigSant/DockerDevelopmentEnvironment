@@ -872,7 +872,8 @@ definitions and CA (a change recreates the containers), PHP's trust (`PHP_INI_SC
 resolve to exactly that private address.
 Without setup's e2e runner overlay, `docker/mock/isolation.yml` makes the project network internal the same way.
 `mock` runs as `HOST_UID`, read-only root, no capability (`net.ipv4.ip_unprivileged_port_start=0` binds 443),
-`MOCK_MEMORY`/`MOCK_CPUS`, pids 256; a session's overlay confines it like every service, and `autotest-prepare`'s
+`MOCK_MEMORY`/`MOCK_CPUS` (ENV=test 512m / 0.5; the JVM's heap is 60 % of the limit, `JAVA_OPTS=-XX:MaxRAMPercentage=60`, so a
+full request journal of 10000 entries fits), pids 256; a session's overlay confines it like every service, and `autotest-prepare`'s
 stack check requires its container when the model has it. After `make e2e` (the session's run too) the admin API's
 unmatched requests are read inside the container (`exec … curl`) into `.generated/test/results/mock-unmatched.json`;
 the run's exit stays the tests'.

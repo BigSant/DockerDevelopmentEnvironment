@@ -69,7 +69,13 @@ RESOURCES = {
 # shop (2026-12-06, 82 e2e cases): OPcache held at most 244 MB of its 512 MB (interned strings 42 of 64 MB) at 99.8 %
 # hits and an FPM child kept 19-33 MB of its own; 1g left 4 children beside OPcache's 512 MB, 1536m leaves 8 (11
 # without OPcache).
-TEST_RESOURCES = {'PHP': ('1536m', '2')}
+# The simulator (WireMock, a JVM) keeps every request of a run in its journal (10000 entries with their bodies): at 384m
+# its heap (a quarter of the limit by the JVM's default) ran out in a long run (2026-12-06: admin calls slowed to
+# seconds, then OutOfMemoryError; on a test server the container was killed at 94 % of 384m and lost the run's stubs).
+# 512m, of which the JVM may take 60 % for its heap (docker/mock/docker-compose.yml), holds a full journal.
+# phpMyAdmin of ENV=test is opened by hand now and then (14 MB measured): its 128m pays for the simulator's 128m, so
+# ENV=test with three workers still fits a 7.7 GiB Docker Desktop VM (project_health's engine warning).
+TEST_RESOURCES = {'PHP': ('1536m', '2'), 'MOCK': ('512m', '0.5'), 'PMA': ('128m', '0.5')}
 
 # Playwright workers of an e2e run: AUTOTEST_WORKERS (the run's: make autotest-e2e workers=N, make e2e
 # run_env="AUTOTEST_WORKERS=N"), else the project's AUTOTEST_WORKERS_DEFAULT, else this default of the environment.

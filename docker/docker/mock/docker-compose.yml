@@ -21,6 +21,10 @@ services:
               "--keystore-type", "PKCS12", "--keystore-password", "setup-mock", "--key-manager-password", "setup-mock",
               "--root-dir", "/opt/setup/mock", "--disable-banner", "--max-request-journal-entries", "10000"]
     user: ${HOST_UID}:${HOST_GID}
+    # The JVM's heap follows the container's limit (MOCK_MEMORY): 60 % of it, the rest for its threads, metaspace and
+    # Jetty's buffers. Its default, a quarter, ran out of heap with a full request journal.
+    environment:
+      JAVA_OPTS: -XX:MaxRAMPercentage=60
     sysctls:
       net.ipv4.ip_unprivileged_port_start: "0"
     read_only: true
