@@ -1,6 +1,6 @@
 {
   "contract": "tf-runner/1",
-  "setupCapability": "test-framework-v2",
+  "setupCapability": "test-framework-v3",
   "e2e": {
     "cwd": ".",
     "config": "kit/playwright.config.ts",

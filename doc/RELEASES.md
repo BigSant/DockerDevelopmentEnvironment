@@ -13,6 +13,14 @@ change (say how). An empty section still releases a patch.
 
 ## Unreleased (major)
 
+- **The shared suites run as the framework resolves them (`test-framework-v3`, replacing `test-framework-v2`).** Before
+  the container of a developer's run (`make autotest-e2e`), setup runs the framework's `runner/tf resolve` on the host
+  with the facts `make autotest-prepare` measured, writes `.generated/test/data/playwright/resolved.json` (0600) and
+  hands it to the kit as `TF_RESOLVED` (`<work>/resolved.json`); the kit runs exactly the shared suites resolved `run`
+  and reports every other shared case with its status. A failing `tf resolve` stops the run before Docker. A session
+  and a stage/live run get no resolution; a `TF_RESOLVED` from the caller is never used. setup offers
+  `test-framework-v3` only, so a framework whose contract asks for `test-framework-v2` is refused (exit 2).
+  **Projects**: update `tests/test-framework` to a framework that needs `test-framework-v3`.
 - **e2e only through the shared test framework (`test-framework-v1`); the old `tests/playwright/framework` is no longer
   run.** setup's e2e runner (a project without its own `config/playwright/`) runs the test-framework repository at
   `app/tests/test-framework` and nothing else: without its runner contract `runner/contract.json` (`tf-runner/1`)

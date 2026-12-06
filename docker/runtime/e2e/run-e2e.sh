@@ -41,7 +41,7 @@ MANIFEST="${E2E_MANIFEST_DIR:-/e2e/manifest}"
 . "$CONFIG/e2e-lib.sh"
 die() { echo "run-e2e: $1" >&2; exit "${2:-3}"; }
 # What this setup offers the framework (docker/project.mk SETUP_CAPABILITIES says the same).
-TF_CAPABILITIES="test-framework-v2"
+TF_CAPABILITIES="test-framework-v3"
 TF_CONTRACT="$FRAMEWORK/runner/contract.json"
 
 # Traces, saved sessions, screenshots and reports can hold cookies and tokens: private files only
@@ -164,7 +164,9 @@ leaked="$(find "$WORK" \( -name .env -o -name '.env.*' -o -path '*/fixtures/.aut
 # manifest as make e2e staged it (none: the project takes nothing shared; the kit reads <SHOP_CONFIG_DIR>/../project.json).
 # <work>/facts.json: a developer's run only, the facts make autotest-prepare measured (tf facts) and left in $DATA, named
 # in TF_FACTS below (a session and a stage/live run have none: the kit then stops at a selector or page with variants).
-# Regular files only, never a link.
+# <work>/resolved.json (test-framework-v3): a developer's run only, the shared suites `tf resolve` selected for the project
+# on the host before this container (make e2e, project_e2e.resolve_shared_suites), named in TF_RESOLVED below; without
+# it the kit runs no shared suite (a session and a stage/live run have none). Regular files only, never a link.
 copy_input() {
   [ ! -L "$1" ] || die "$1 is a link - refusing" 2
   [ -e "$1" ] || return 0
@@ -173,6 +175,7 @@ copy_input() {
 }
 copy_input "$MANIFEST/project.json" "$WORK/project.json"
 [ "$SESSION" = 1 ] || [ "$EXTERNAL" = 1 ] || copy_input "$DATA/facts.json" "$WORK/facts.json"
+[ "$SESSION" = 1 ] || [ "$EXTERNAL" = 1 ] || copy_input "$DATA/resolved.json" "$WORK/resolved.json"
 # Browser profiles and other temporary files go to the data directory, not the 256 MB /tmp.
 export TMPDIR="$DATA/tmp"
 
@@ -243,9 +246,11 @@ unset AUTOTEST_READ_ONLY PW_READ_ONLY_TARGET AUTOTEST_TARGET_GRANT PROJECT_TEST_
   SELENIUM_REMOTE_URL SELENIUM_REMOTE_CAPABILITIES SELENIUM_REMOTE_HEADERS PLAYWRIGHT_PROXY_BYPASS_FOR_TESTING \
   PLAYWRIGHT_DISABLE_FORCED_CHROMIUM_PROXIED_LOOPBACK PW_TEST_CONNECT_WS_ENDPOINT PW_TEST_CONNECT_HEADERS \
   PW_TEST_CONNECT_EXPOSE_NETWORK PW_TEST_REUSE_CONTEXT PW_CHROMIUM_ATTACH_TO_OTHER AUTOTEST_UNIT_RUNNER \
-  AUTOTEST_ISOLATION AUTOTEST_HOST_ATTESTATION AUTOTEST_RUN_ID PROJECT_TEST_DIR TF_FACTS
+  AUTOTEST_ISOLATION AUTOTEST_HOST_ATTESTATION AUTOTEST_RUN_ID PROJECT_TEST_DIR TF_FACTS TF_RESOLVED
 # The facts the selector and page registries choose version variants from (step 2's copy; never the caller's value).
 [ ! -f "$WORK/facts.json" ] || export TF_FACTS="$WORK/facts.json"
+# The shared suites the kit runs, as tf resolve decided them (step 2's copy; never the caller's value).
+[ ! -f "$WORK/resolved.json" ] || export TF_RESOLVED="$WORK/resolved.json"
 # The project's own specs (tests/playwright/specs/**/*.spec.ts; they import the framework through @tf/*): ENV=test only,
 # from the same read-only work copy. The framework runs them as its `project` Playwright project (PROJECT_TEST_DIR,
 # explicit here); setup's grep/files selection applies to them as to every spec.

@@ -17,7 +17,8 @@ setup's own e2e runner (a project without config/playwright/ of its own) runs th
 (app/tests/test-framework, read-only as /e2e/framework) and nothing else: a run of it is refused before Docker when the
 framework's runner contract (runner/contract.json) is missing. Every run of it stages the project's manifest
 (tests/project.json) read-only at /e2e/manifest, which run-e2e.sh copies next to the tests in its work copy
-(test-framework-v2). A developer's run (make autotest-e2e) gets the unified run report (`tf report`) in
+(test-framework-v2); a developer's ENV=test run also resolves the shared suites on the host first (`tf resolve`,
+data/playwright/resolved.json, TF_RESOLVED in the container: test-framework-v3). A developer's run (make autotest-e2e) gets the unified run report (`tf report`) in
 data/playwright/report; with report=add it is added to the report already there (a re-run of the failed cases), whose
 earlier results the framework keeps (its runner contract's report.rerun).
 """
@@ -54,6 +55,7 @@ REPORT_FILE = '/e2e/data/report.json'
 FRAMEWORK_MOUNT = '/e2e/framework'
 MANIFEST_MOUNT = '/e2e/manifest'
 MANIFEST_FILE = 'project.json'
+RESOLVED_FILE = 'resolved.json'
 REPORT_MODES = ('add',)
 NO_FRAMEWORK = ('this project has no tests/test-framework (git submodule update --init tests/test-framework); setup runs '
                 'e2e only through the shared test framework')
@@ -107,6 +109,43 @@ def stage_manifest(project, framework):
     finally:
         Path(name).unlink(missing_ok=True)
     return directory
+
+
+def developer_run(arguments):
+    """A developer's run of setup's runner: sh /e2e/config/run-e2e.sh --run-id ID ... (make autotest-e2e)."""
+    return '--run-id' in arguments and any(item.endswith('/run-e2e.sh') for item in arguments)
+
+
+def resolve_shared_suites(project, framework, arguments):
+    """test-framework-v3: the shared suites the framework runs for this project, as its `tf resolve` decides them from
+    the facts make autotest-prepare measured (data/playwright/facts.json) and the project's manifest and specs - on the
+    host, before the container (the container has no python3). Written to data/playwright/resolved.json (0600, replaced
+    atomically), which run-e2e.sh copies to <work>/resolved.json and names in TF_RESOLVED; the kit runs exactly the
+    shared specs resolved `run` and reports every other case with its status. A developer's run only (make
+    autotest-e2e, the same runs that get the facts): a session and a url= run have none. A failing tf resolve stops
+    the run before Docker."""
+    if framework is None or not developer_run(arguments):
+        return None
+    data = Path(project.process_env['PROJECT_DATA_DIRECTORY']) / 'playwright'
+    data.mkdir(parents=True, exist_ok=True)
+    target = data / RESOLVED_FILE
+    descriptor, name = tempfile.mkstemp(prefix=f'.{RESOLVED_FILE}.', dir=data)
+    os.close(descriptor)
+    try:
+        command = [sys.executable, str(framework / 'runner' / 'tf'), 'resolve', '--project', str(project.directory),
+                   '--facts', str(data / 'facts.json'), '--out', name]
+        result = subprocess.run(command, capture_output=True, text=True, timeout=600)
+        if result.returncode:
+            detail = (result.stdout + result.stderr).strip().splitlines()
+            raise ValueError(f'tf resolve failed (exit {result.returncode}): {detail[-1] if detail else "no output"}')
+        os.chmod(name, 0o600)
+        os.replace(name, target)
+    finally:
+        Path(name).unlink(missing_ok=True)
+    lines = result.stdout.strip().splitlines()
+    if lines:
+        print(lines[0].replace(name, str(target)), flush=True)
+    return target
 
 
 def config_directory(project):
@@ -389,9 +428,11 @@ def run(project, command=None, grep=None, grep_invert=None, files=None, json_rep
     arguments = command_arguments(project, command)  # The setting of the environment make was run in.
     # The run's memory limit and workers render into its model (and a session's confinement) like the settings.
     test = test_project(project, overrides) if overrides else test_project(project)
-    stage_manifest(test, require_framework(test))
+    framework = require_framework(test)
+    stage_manifest(test, framework)
     mount_points(test)
     report = run_report(test, arguments, add=bool(report))
+    resolve_shared_suites(test, framework, arguments)
     # Playwright joins the running ENV=test containers in the same Docker engine: say so when they may not fit it.
     from project_health import check_engine_memory
     check_engine_memory(test, playwright=True)
@@ -466,7 +507,7 @@ def run_report(test, arguments, add=False):
     earlier results of a re-run (report.rerun): adding to it would overwrite them."""
     directory = Path(test.process_env['PROJECT_DATA_DIRECTORY']) / 'playwright/report'
     found = None
-    if '--run-id' in arguments and any(item.endswith('/run-e2e.sh') for item in arguments):
+    if developer_run(arguments):
         framework = framework_directory(test)
         index = arguments.index('--run-id')
         run_id = arguments[index + 1] if index + 1 < len(arguments) else ''

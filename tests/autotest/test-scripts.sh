@@ -354,7 +354,7 @@ check "isolated, SHOP_CONFIG_DIR=<work>/playwright, no project spec dir, inherit
   grep -q "^playwright test --config=$CFG.*|AUTOTEST_TARGET=test|SHOP_CONFIG_DIR=$WP|AUTOTEST_READ_ONLY=|PROJECT_TEST_DIR=|FO_PASSWORD=Fo-1|.*|NODE_PATH=$D/node_modules|.*|PWD=$TFW|TF_REPORT=$D/report:0:e2e|" "$T/elog"
 e2e 'E2E_STAGE_HOSTS=*.hosting.example shop.other.example'
 check "developer run: the project's E2E_STAGE_HOSTS (from the autotest overlay) reaches the suite unchanged" \
-  grep -q "^playwright test --config=$CFG.*|E2E_STAGE_HOSTS=\*.hosting.example shop.other.example$" "$T/elog"
+  grep -q "^playwright test --config=$CFG.*|E2E_STAGE_HOSTS=\*.hosting.example shop.other.example|TF_RESOLVED=$" "$T/elog"
 printf 'AUTOTEST_STAGE_HOSTS=stage.example.test\n' >> "$D/autotest.env"; e2e
 check "AUTOTEST_STAGE_HOSTS is not a known autotest.env key any more (E2E_STAGE_HOSTS only)" test "$rc" != 0 -a -n "$(grep "unexpected key 'AUTOTEST_STAGE_HOSTS'" <<<"$out")"
 sed -i '/^AUTOTEST_STAGE_HOSTS=/d' "$D/autotest.env"
@@ -391,6 +391,20 @@ rmdir "$E/manifest/project.json"; mv "$T/manifest.json" "$E/manifest/project.jso
 mv "$D/facts.json" "$T/facts.json"; ln -s "$T/facts.json" "$D/facts.json"; e2e
 check "facts that are a link => refused" test "$rc" = 2 -a -n "$(grep 'facts.json is a link - refusing' <<<"$out")"
 rm "$D/facts.json"; mv "$T/facts.json" "$D/facts.json"
+# test-framework-v3: the shared suites tf resolve selected on the host (make e2e, in the data dir) as TF_RESOLVED - never
+# the caller's value; none in the data dir: none in the work copy, no TF_RESOLVED (the kit then runs no shared suite)
+e2e
+check "no resolution in the data dir: no <work>/resolved.json, no TF_RESOLVED" \
+  test ! -e "$D/work/resolved.json" -a -n "$(grep "^playwright test --config=$CFG" "$T/elog" | grep -E '[|]TF_RESOLVED=$')"
+printf '{"schema": 1, "cases": []}\n' > "$D/resolved.json"
+e2e TF_RESOLVED=/elsewhere/resolved.json
+eq "a run with a resolution" "$rc" "0"
+check "<work>/resolved.json is make e2e's resolution, private" test "$(cmp -s "$D/resolved.json" "$D/work/resolved.json" && stat -c %a "$D/work/resolved.json")" = 600
+check "the suite: TF_RESOLVED = the work copy's resolution (not the caller's)" \
+  test -n "$(grep "^playwright test --config=$CFG" "$T/elog" | grep -F "|TF_RESOLVED=$D/work/resolved.json")"
+mv "$D/resolved.json" "$T/resolved.json"; ln -s "$T/resolved.json" "$D/resolved.json"; e2e
+check "a resolution that is a link => refused" test "$rc" = 2 -a -n "$(grep 'resolved.json is a link - refusing' <<<"$out")"
+rm "$D/resolved.json"; mv "$T/resolved.json" "$D/resolved.json"
 e2e E2E_MANIFEST_DIR="$E/not-mounted"
 check "no manifest mount => refused before anything is deleted (the kit would check fewer sentinels)" \
   test "$rc" = 2 -a -e "$D/work/SENTINEL" -a ! -s "$T/elog" -a -n "$(grep 'not-mounted is not mounted' <<<"$out")"
@@ -490,6 +504,7 @@ session() {
   for a in "$@"; do if [[ "$a" =~ ^[A-Z_0-9]+= ]]; then vars+=("$a"); else args+=("$a"); fi; done
   : > "$T/elog"; : > "$T/elog.probe"; rm -rf "$D"; mkdir -p "$D"   # Server OPS empties /e2e/data
   [ -z "${PLANT_FACTS:-}" ] || printf '{}\n' > "$D/facts.json"   # a facts file in the data dir must not be used
+  [ -z "${PLANT_FACTS:-}" ] || printf '{"schema": 1, "cases": []}\n' > "$D/resolved.json"   # nor a resolution
   out="$(env -i PATH="$E/bin:/usr/bin:/bin" HOME=/tmp "${ENVIRON[@]}" \
     BASE_URL=https://alpha.test.local PLAYWRIGHT_JSON_OUTPUT_FILE="$D/report.json" PLAYWRIGHT_HTML_OUTPUT_DIR="$D/report" PLAYWRIGHT_HTML_OPEN=never \
     "${vars[@]}" sh "$RT/run-e2e.sh" --server-ops-session "${args[@]}" 2>&1)"
@@ -510,10 +525,12 @@ check "session: the contract's isolated gates run" test "$(grep -c "unit.config.
 check "session: the egress probe still runs (defence in depth)" grep -qx 'probe egress 1.1.1.1:443 8.8.8.8:53 --name example.com' "$T/elog.probe"
 check "session: the unit checks do not write the session's report.json" grep -q "^playwright test --config=$UCFG --reporter=line confinementProxy.*|JSONFILE=|" "$T/elog"
 check "session: only the report stays in /e2e/data (work copy, tmp and session.env removed)" test ! -e "$D/work" -a ! -e "$D/tmp" -a ! -e "$D/session.env"
-PLANT_FACTS=1 session AUTOTEST_SESSION=on TF_FACTS=/elsewhere/facts.json
+PLANT_FACTS=1 session AUTOTEST_SESSION=on TF_FACTS=/elsewhere/facts.json TF_RESOLVED=/elsewhere/resolved.json
 check "session: no caller reporter => list + the unified reporter" grep -qF " --reporter=list,$REP|" "$T/elog"
 check "session: the staged manifest where the kit reads it; no facts (none measured there; not the data dir's, not the caller's)" \
   test -n "$(grep "^playwright test --config=$CFG" "$T/elog" | grep -F "|TF_FACTS=|MANIFEST=$MANI|")"
+check "session: no resolution either (not the data dir's, not the caller's)" \
+  test -n "$(grep "^playwright test --config=$CFG" "$T/elog" | grep -E '[|]TF_RESOLVED=$')"
 # round 10: Server OPS decides the workers per run (AUTOTEST_WORKERS 1..8); the project default is
 # AUTOTEST_WORKERS_DEFAULT; nothing => 1
 session AUTOTEST_SESSION=on AUTOTEST_WORKERS=6 --reporter=list,html,json
@@ -547,7 +564,7 @@ check "session: an admin folder that is not a plain name => refused" test "$rc" 
 check "the autotest overlay passes the deployment's PS_ADMIN_DIR" grep -qF '      AUTOTEST_BO_PATH: ${PS_ADMIN_DIR:-}' "$OVERLAY"
 check "the autotest overlay passes the project's E2E_STAGE_HOSTS (developer and session runs)" grep -qF '      E2E_STAGE_HOSTS: ${E2E_STAGE_HOSTS:-}' "$OVERLAY"
 session AUTOTEST_SESSION=on 'E2E_STAGE_HOSTS=*.hosting.example'
-check "session: E2E_STAGE_HOSTS reaches the suite" grep -q "^playwright test --config=$CFG .*|E2E_STAGE_HOSTS=\*.hosting.example$" "$T/elog"
+check "session: E2E_STAGE_HOSTS reaches the suite" grep -q "^playwright test --config=$CFG .*|E2E_STAGE_HOSTS=\*.hosting.example|TF_RESOLVED=$" "$T/elog"
 check "the autotest overlay passes the shop key (E2E_SHOP, default PROJECT_NAME)" grep -qF '      E2E_SHOP: ${E2E_SHOP:-${PROJECT_NAME}}' "$OVERLAY"
 session AUTOTEST_SESSION=on SHOP= E2E_SHOP=alpha
 check "session: the shop key comes from E2E_SHOP when SHOP is unset" test "$rc" = 0
@@ -592,6 +609,7 @@ external() {
   for a in "$@"; do if [[ "$a" =~ ^[A-Z_0-9]+= ]]; then vars+=("$a"); else args+=("$a"); fi; done
   : > "$T/elog"; : > "$T/elog.probe"; rm -rf "$D"; mkdir -p "$D"
   [ -z "${PLANT_FACTS:-}" ] || printf '{}\n' > "$D/facts.json"
+  [ -z "${PLANT_FACTS:-}" ] || printf '{"schema": 1, "cases": []}\n' > "$D/resolved.json"
   out="$(env -i PATH="$E/bin:/usr/bin:/bin" HOME=/tmp "${ENVIRON[@]}" \
     E2E_EXTERNAL=1 BASE_URL=https://stage.alpha.lt PLAYWRIGHT_JSON_OUTPUT_FILE="$D/report.json" PLAYWRIGHT_HTML_OUTPUT_DIR="$D/report" PLAYWRIGHT_HTML_OPEN=never \
     "${vars[@]}" sh "$RT/run-e2e.sh" --server-ops-session "${args[@]}" 2>&1)"
@@ -610,9 +628,11 @@ check "external: the contract's external gate (hygiene + target/grant/base-URL r
 check "external: only the external gate" test "$(grep -c "unit.config.ts" "$T/elog")" = 1
 check "external: no credentials reach the run" test -z "$(grep -v '|FO_PASSWORD=|' "$T/elog" | grep '^playwright')"
 check "external: work copy and tmp removed afterwards" test ! -e "$D/work" -a ! -e "$D/tmp"
-PLANT_FACTS=1 external TF_FACTS=/elsewhere/facts.json
+PLANT_FACTS=1 external TF_FACTS=/elsewhere/facts.json TF_RESOLVED=/elsewhere/resolved.json
 check "external: the staged manifest where the kit reads it; no facts (ENV=test facts say nothing about the target)" \
   test -n "$(grep "^node $RUNTARGET @stage" "$T/elog" | grep -F "|TF_FACTS=|MANIFEST=$MANI|")"
+check "external: no resolution (the shared suites are ENV=test suites)" \
+  test -n "$(grep "^node $RUNTARGET @stage" "$T/elog" | grep -E '[|]TF_RESOLVED=$')"
 external BASE_URL=https://alpha.lt
 check "external on the LIVE host: target live, @live AND @deploy, read-only" \
   grep -q "^node $RUNTARGET @live --also @deploy --exclude @stage-write --read-only -- .*|AUTOTEST_TARGET=live|" "$T/elog"
@@ -620,7 +640,7 @@ external BASE_URL=https://shop.hosting.example/alpha/
 check "external on another host: target live" grep -q "|AUTOTEST_TARGET=live|" "$T/elog"
 external BASE_URL=https://shop.hosting.example/alpha/ 'E2E_STAGE_HOSTS=*.other.example *.hosting.example'
 check "external on a host E2E_STAGE_HOSTS names: target stage" grep -q "|AUTOTEST_TARGET=stage|" "$T/elog"
-check "external: E2E_STAGE_HOSTS reaches run-target (the framework's kit reads it too)" grep -q "^node $RUNTARGET .*|E2E_STAGE_HOSTS=\*.other.example \*.hosting.example$" "$T/elog"
+check "external: E2E_STAGE_HOSTS reaches run-target (the framework's kit reads it too)" grep -q "^node $RUNTARGET .*|E2E_STAGE_HOSTS=\*.other.example \*.hosting.example|TF_RESOLVED=$" "$T/elog"
 external BASE_URL=http://stage.alpha.lt
 check "external: a non-https BASE_URL => refused" test "$rc" = 2
 external BASE_URL=
