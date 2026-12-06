@@ -53,6 +53,9 @@ services:
       DEPLOY_PROTECTED_PATHS: ${DEPLOY_PROTECTED_PATHS-}
       # Code tree paths the server writes and git ignores (e.g. modules/*/translations/): make files-backup.
       BACKUP_FILE_PATHS: ${BACKUP_FILE_PATHS-}
+      # make media-set: code tree paths copied from the server for the ENV=test copy (e.g. img/p/), and its cap in MB.
+      MEDIA_SET_PATHS: ${MEDIA_SET_PATHS-}
+      MEDIA_SET_MB: ${MEDIA_SET_MB-}
       # The release build's Docker network (make deploy): host (default), bridge or none.
       RELEASE_BUILD_NETWORK: ${RELEASE_BUILD_NETWORK-}
       # none (default) or container: make deploy's work on the release copy and the target code in a sandbox container.
