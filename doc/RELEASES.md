@@ -95,9 +95,9 @@ change (say how). An empty section still releases a patch.
   debug a failing case set `XDEBUG_MODE=debug` in `env/test.env`, then `make restart ENV=test` and
   `make autotest-prepare`; no image is rebuilt. ENV=test's `PHP_MEMORY` default is `1536m` (was `1g`): with OPcache's
   512 MB the FPM pool keeps 8 children (was 4), 11 without OPcache, for 3-4 Playwright workers and their AJAX.
-  Measured on a PrestaShop 8 shop (82 e2e cases, `PHP_OPCACHE=on`): OPcache held 183 MB of its 512 MB with 99.7 % hits,
-  an FPM child kept 15-30 MB of its own. **Projects**: nothing to change; an explicit `PHP_MEMORY` or `XDEBUG_MODE` in
-  `env/test.env` still wins.
+  Measured on a PrestaShop 8 shop (82 e2e cases, `PHP_OPCACHE=on`): OPcache held at most 244 MB of its 512 MB (interned
+  strings 42 of 64 MB) with 99.8 % hits, an FPM child kept 19-33 MB of its own. **Projects**: nothing to change; an
+  explicit `PHP_MEMORY` or `XDEBUG_MODE` in `env/test.env` still wins.
 - **A warning when the containers may not fit the Docker engine's memory.** Each limit holds one container, but Docker
   Desktop runs them all in one VM: when their real use passed its memory (3.66 GiB against 6.3 GiB of ENV=test limits
   with Playwright), the VM's kernel killed mysqld (1228M buffer pool) and Chrome during e2e runs, with

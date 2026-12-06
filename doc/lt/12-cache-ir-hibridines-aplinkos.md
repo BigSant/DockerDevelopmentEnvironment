@@ -176,7 +176,7 @@ Iš limitų apskaičiuojami vidiniai nustatymai, jei jų nenurodai aiškiai:
 | Memcached atmintis | ~90 % `MEMCACHED_MEMORY` | `MEMCACHED_CACHE_MB` |
 | Redis `maxmemory` | ~90 % `REDIS_MEMORY` | `REDIS_MAXMEMORY_MB` |
 
-Pavyzdžiui, `PHP_MEMORY=1g` duoda 7 FPM procesus be OPcache (local) ir 4 su OPcache (1024 − 512 MB); `PHP_MEMORY=4g` su OPcache (stage, prod) – 28. ENV=test numatytasis `1536m` duoda 8 procesus su OPcache ir 11 be jo: tiek reikia 3–4 lygiagretiems Playwright worker'iams ir jų AJAX užklausoms. Išmatuota PrestaShop 8 parduotuvėje (82 e2e atvejai): OPcache užėmė 183 MB iš 512 MB, pataikė 99,7 % užklausų, vienas FPM procesas turėjo 15–30 MB savos atminties. FPM turi galioti `MIN_SPARE_SERVERS ≤ START_SERVERS ≤ MAX_SPARE_SERVERS ≤ MAX_CHILDREN`. Buffer pool gali perrašyti ir MySQL drop-in failu.
+Pavyzdžiui, `PHP_MEMORY=1g` duoda 7 FPM procesus be OPcache (local) ir 4 su OPcache (1024 − 512 MB); `PHP_MEMORY=4g` su OPcache (stage, prod) – 28. ENV=test numatytasis `1536m` duoda 8 procesus su OPcache ir 11 be jo: tiek reikia 3–4 lygiagretiems Playwright worker'iams ir jų AJAX užklausoms. Išmatuota PrestaShop 8 parduotuvėje (82 e2e atvejai): OPcache užėmė daugiausia 244 MB iš 512 MB (interned eilutės – 42 iš 64 MB), pataikė 99,8 % užklausų, vienas FPM procesas turėjo 19–33 MB savos atminties. FPM turi galioti `MIN_SPARE_SERVERS ≤ START_SERVERS ≤ MAX_SPARE_SERVERS ≤ MAX_CHILDREN`. Buffer pool gali perrašyti ir MySQL drop-in failu.
 
 ### Docker variklio atmintis
 

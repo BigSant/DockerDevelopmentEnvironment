@@ -63,8 +63,9 @@ RESOURCES = {
     'PLAYWRIGHT': ('2g', '2'),
 }
 # ENV=test's own defaults: its e2e runs drive 3-4 Playwright workers and their AJAX at once. Measured on a PrestaShop 8
-# shop (2026-12-06, 82 e2e cases): OPcache held 183 MB of its 512 MB at 99.7 % hits and an FPM child kept 15-30 MB of
-# its own; 1g left 4 children beside OPcache's 512 MB, 1536m leaves 8 (11 without OPcache).
+# shop (2026-12-06, 82 e2e cases): OPcache held at most 244 MB of its 512 MB (interned strings 42 of 64 MB) at 99.8 %
+# hits and an FPM child kept 19-33 MB of its own; 1g left 4 children beside OPcache's 512 MB, 1536m leaves 8 (11
+# without OPcache).
 TEST_RESOURCES = {'PHP': ('1536m', '2')}
 REMOTE_REQUIRED = ('PHP', 'DATABASE', 'WEBSERVER', 'PROXY')
 for _name, (_memory, _cpus) in RESOURCES.items():
