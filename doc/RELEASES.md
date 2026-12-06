@@ -107,7 +107,7 @@ change (say how). An empty section still releases a patch.
   container-name rule; every service that runs keeps it.
 - **OPcache is sized once for every PHP version (`PHP_OPCACHE_MEMORY`, default 512m).** Each PHP image's `php.ini` had its
   own size (5.6–7.4 and 8.2: 256 MB, 20000 files; 8.0, 8.1, 8.3–8.5: 128 MB, 30000 files; all 16 MB of interned
-  strings), and a large PrestaShop 8 shop (47k PHP files) filled 128 MB and its 16 MB string buffer: 85.7 % hits, the
+  strings), and a large PrestaShop 9 shop (47k PHP files) filled 128 MB and its 16 MB string buffer: 85.7 % hits, the
   rest compiled on every request. The size now comes only from `runtime/php-policy/90-cache.ini`:
   `opcache.memory_consumption` = `PHP_OPCACHE_MEMORY` (whole MB, `64m` to `4g`; empty: `512m`, at most half of
   `PHP_MEMORY`), `opcache.interned_strings_buffer` = an eighth of it (64 MB), `opcache.max_accelerated_files` =
@@ -126,7 +126,7 @@ change (say how). An empty section still releases a patch.
   debug a failing case set `XDEBUG_MODE=debug` in `env/test.env`, then `make restart ENV=test` and
   `make autotest-prepare`; no image is rebuilt. ENV=test's `PHP_MEMORY` default is `1536m` (was `1g`): with OPcache's
   512 MB the FPM pool keeps 8 children (was 4), 11 without OPcache, for 3-4 Playwright workers and their AJAX.
-  Measured on a PrestaShop 8 shop (82 e2e cases, `PHP_OPCACHE=on`): OPcache held at most 244 MB of its 512 MB (interned
+  Measured on a PrestaShop 9 shop (82 e2e cases, `PHP_OPCACHE=on`): OPcache held at most 244 MB of its 512 MB (interned
   strings 42 of 64 MB) with 99.8 % hits, an FPM child kept 19-33 MB of its own. **Projects**: nothing to change; an
   explicit `PHP_MEMORY` or `XDEBUG_MODE` in `env/test.env` still wins.
 - **A warning when the containers may not fit the Docker engine's memory.** Each limit holds one container, but Docker

@@ -65,7 +65,7 @@ RESOURCES = {
     # Its defaults follow the run's workers (playwright_resources); this pair is only the shape of the table.
     'PLAYWRIGHT': ('', ''),
 }
-# ENV=test's own defaults: its e2e runs drive 3-4 Playwright workers and their AJAX at once. Measured on a PrestaShop 8
+# ENV=test's own defaults: its e2e runs drive 3-4 Playwright workers and their AJAX at once. Measured on a PrestaShop 9
 # shop (2026-12-06, 82 e2e cases): OPcache held at most 244 MB of its 512 MB (interned strings 42 of 64 MB) at 99.8 %
 # hits and an FPM child kept 19-33 MB of its own; 1g left 4 children beside OPcache's 512 MB, 1536m leaves 8 (11
 # without OPcache).
@@ -106,7 +106,7 @@ for _name, (_memory, _cpus) in RESOURCES.items():
     DEFAULTS[f'{_name}_CPUS'] = ''
 
 
-# A large PrestaShop 8 shop (47k PHP files) compiles ~600 MB of scripts and ~230 MB of interned strings when every
+# A large PrestaShop 9 shop (47k PHP files) compiles ~600 MB of scripts and ~230 MB of interned strings when every
 # file is cached; its requests use about half of that.
 OPCACHE_MEMORY_DEFAULT_MB = 512
 OPCACHE_MEMORY_RANGE_MB = (64, 4096)
