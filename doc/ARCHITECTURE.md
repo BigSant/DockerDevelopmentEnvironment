@@ -878,6 +878,18 @@ stack check requires its container when the model has it. After `make e2e` (the 
 unmatched requests are read inside the container (`exec … curl`) into `.generated/test/results/mock-unmatched.json`;
 the run's exit stays the tests'.
 
+**Check kinds** (`make test kind=<kind>`, `docker/project_test_kinds.py`): one entry point for every kind of the
+shared test framework's spec (section 6). setup supplies the containers and the wiring, the framework decides what is
+checked (`runner/tf check <kind>`, `checks/<kind>/`, its report adapters). The selection arguments (`area= module=
+asana= changed= suite= case=`) mean the same for every kind that takes them (`APPLIES`); a kind refuses one it cannot
+honour, so a selection never widens silently. Around each kind `KindReport` runs `tf report init` (or, with
+`report=add`, the kind's next pass), adds the kind's native result through its adapter (`junit`, `phpstan`, `psalm`,
+`playwright-inbox`, `cases`), ends the kind and closes the report; a report failure never changes the kind's exit
+status. e2e is `make autotest-e2e` with the selection as Playwright arguments. Kinds on ENV=test (phpunit, smarty,
+integrity, migrations, exposed-files' HEAD half) use the prepared stack and never start or rebuild it; the static
+kinds need no stack. setup's PHPUnit phar is pinned (release + SHA-256, `PHPUNIT_PINS`) and built into a
+`setup-phpunit:<release>` image (`docker/phpunit/Dockerfile`, `ADD --checksum`), never downloaded at run time.
+
 **The shared test framework** (`test-framework-v3`): setup's e2e runner runs `app/tests/test-framework` and nothing
 else (project.py sets `PROJECT_E2E_FRAMEWORK_DIRECTORY`; a session's required `E2E_FRAMEWORK_DIRECTORY`).
 `docker/playwright/test-framework.yml` mounts it read-only at `/e2e/framework` whenever setup's runner is selected;

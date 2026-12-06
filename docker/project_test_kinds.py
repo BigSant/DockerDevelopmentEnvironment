@@ -175,6 +175,21 @@ def selected(given, *names):
     return out
 
 
+def with_tool(project, service):
+    """The project with a QA tool's container (php-phpstan, php-psalm, php-lint) enabled for this run when SERVICES
+    leaves it out: make test kind= supplies the kind's container (a tool profile, run --rm, never started by up)."""
+    # The tool seeds its configuration (scope, baseline, psalm.xml) into config/<tool>/: the developer's directory, not
+    # one Docker creates for root on the first mount.
+    folder = {'php-lint': 'php-lint', 'php-phpstan': 'phpstan', 'php-psalm': 'psalm'}[service]
+    (Path(project.process_env['PROJECT_CONFIG_DIRECTORY']) / folder).mkdir(parents=True, exist_ok=True)
+    if service in project.settings.get('SERVICES', '').split():
+        return project
+    from project import Project
+    services = ' '.join([*project.settings.get('SERVICES', '').split(), service])
+    print(f'==> {service} enabled for this run (SERVICES in env/common.env does not list it)', flush=True)
+    return Project(project.directory, project.environment, project.root, run_overrides={'SERVICES': services})
+
+
 def test_environment(project):
     from project_testing import test_project
     return test_project(project)
@@ -263,6 +278,7 @@ def kind_deps_audit(project, given, work, tf):
 
 def kind_php_compat(project, given, work, tf):
     from project_upgrade import php_lint
+    project = with_tool(project, 'php-lint')
     paths = changed_paths(project, given, '.php')
     if paths == []:
         return 0, [('cases', write_cases(work, 'php-compat', [na_case('php-compat', 'syntax', 'n/a: no PHP file selected')]), None)]
@@ -297,6 +313,7 @@ def changed_paths(project, given, suffix):
 
 
 def kind_phpstan(project, given, work, tf):
+    project = with_tool(project, 'php-phpstan')
     paths = changed_paths(project, given, '.php')
     data = Path(project.process_env['PROJECT_DATA_DIRECTORY']) / 'phpstan'
     data.mkdir(parents=True, exist_ok=True)
@@ -321,6 +338,7 @@ def kind_phpstan(project, given, work, tf):
 
 def kind_psalm(project, given, work, tf):
     from project_commands import run_qa
+    project = with_tool(project, 'php-psalm')
     report = Path(project.process_env['PROJECT_DOCKER_DIRECTORY']) / '.generated/psalm/taint-report.json'
     report.unlink(missing_ok=True)
     code = 0

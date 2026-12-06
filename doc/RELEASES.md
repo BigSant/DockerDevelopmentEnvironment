@@ -11,7 +11,23 @@ Every merge to `master` is released by itself once its CI passed (`.github/workf
 `## Unreleased (minor)` something new with nothing to change in projects, `## Unreleased (major)` projects must
 change (say how). An empty section still releases a patch.
 
-## Unreleased
+## Unreleased (minor)
+
+- **`make test kind=<kind>`: one entry point for every check kind of the shared test framework** (its spec, section 6;
+  its `docs/08-check-kinds.md`): e2e, unit-ts, phpunit, phpstan, psalm-taint, deps-audit, exposed-files, leaks,
+  smarty, php-compat, migrations, integrity (`docker/project_test_kinds.py`). The selection arguments `area=`,
+  `module=`, `asana=`, `changed=`, `suite=`, `case=` mean the same for every kind that takes them; a kind refuses one
+  it cannot honour. Every kind's result is added to the unified run report (`data/playwright/report` of ENV=test, the
+  one make autotest-e2e writes; `report=add` adds to it, `report_dir=` writes elsewhere). The QA tool a kind needs
+  (php-phpstan, php-psalm, php-lint) is enabled for that run when `SERVICES` leaves it out. The leak check's private
+  cross-client list comes from the file `TF_LEAKS_DENY` names at run time; it is never committed.
+- **PHPUnit without a run-time download.** setup's own PHPUnit (when neither a module nor the shop brings one) is pinned
+  to a release and its SHA-256 per PHP line (`project_testing.PHPUNIT_PINS`) and fetched when its image is built
+  (`docker/phpunit/Dockerfile`, `ADD --checksum`); a run copies it into the ENV=test copy and checks the hash again.
+  The old download (phar.phpunit.de refused Python's user agent with 403) is gone. `make phpunit` writes one JUnit
+  file per suite for `make test kind=phpunit`.
+- Nothing to change in projects. To use the kinds a project updates `tests/test-framework` (phase 8 or later) and keeps
+  its allow lists in `config/security/` (`exposed-allow.txt`, `leaks-allow.txt`, `audit-allow.txt`).
 
 ## 10.0.2
 
