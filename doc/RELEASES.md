@@ -11,7 +11,9 @@ Every merge to `master` is released by itself once its CI passed (`.github/workf
 `## Unreleased (minor)` something new with nothing to change in projects, `## Unreleased (major)` projects must
 change (say how). An empty section still releases a patch.
 
-## Unreleased (major)
+## Unreleased
+
+## 10.0.0
 
 - **The shared suites run as the framework resolves them (`test-framework-v3`, replacing `test-framework-v2`).** Before
   the container of a developer's run (`make autotest-e2e`), setup runs the framework's `runner/tf resolve` on the host
