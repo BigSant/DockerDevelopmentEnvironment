@@ -299,6 +299,20 @@ define('_DB_PREFIX_', 'custom_');
         self.assertEqual((str(plain['mem_limit']), str(given['mem_limit'])), ('1073741824', '3221225472'))
         self.assertEqual(str(given['memswap_limit']), str(given['mem_limit']), 'the overlay follows: no swap')
 
+    def test_the_playwright_container_is_sized_for_the_runs_workers(self):
+        # Without an explicit PLAYWRIGHT_MEMORY / PLAYWRIGHT_CPUS the limits follow the run's workers (make autotest-e2e
+        # workers=N passes AUTOTEST_WORKERS as a run override), else ENV=test's default of 3.
+        from project_policy import playwright_resources
+        app, _ = self.session_project()
+        env = app/'env/test.env'
+        env.write_text(env.read_text().replace('PLAYWRIGHT_MEMORY=1024m\n', '').replace('PLAYWRIGHT_CPUS=1.5\n', ''))
+        mb = lambda size: str(int(size.rstrip('m')) * 1024 ** 2)
+        default = Project(app, 'test').model()['services']['playwright']
+        self.assertEqual((str(default['mem_limit']), float(default['cpus'])), (mb(playwright_resources(3)[0]), 4.0))
+        one = Project(app, 'test', run_overrides={'AUTOTEST_WORKERS': '1'}).model()['services']['playwright']
+        self.assertEqual((str(one['mem_limit']), float(one['cpus'])), (mb(playwright_resources(1)[0]), 2.0))
+        self.assertEqual(str(one['memswap_limit']), str(one['mem_limit']), 'no swap')
+
     def test_playwright_reads_the_sessions_shop_code_read_only(self):
         app, content = self.session_project('playwright')
         test = Project(app, 'test')

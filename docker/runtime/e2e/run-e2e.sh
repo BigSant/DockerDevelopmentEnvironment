@@ -103,16 +103,20 @@ read_tf_contract "$CONFIG/tf-contract.cjs" "$TF_CONTRACT" $TF_CAPABILITIES \
 # tests/project.json. Without the mount the kit would check fewer isolation sentinels than the declared seeds promise.
 [ -d "$MANIFEST" ] || die "$MANIFEST is not mounted - setup stages the project's manifest there (make e2e)" 2
 
-# Workers (Server OPS session and stage/live run only): Server OPS decides per run (AUTOTEST_WORKERS, 1..8,
-# 2026-11-30 contract); without it the project's AUTOTEST_WORKERS_DEFAULT (env/common.env via setup's autotest overlay),
-# else 1 - the first session container (1 GB) was OOM-killed with the framework's 4 (2026-11-27). An external run
-# (setup's fixed `docker run` environment) gets what reaches it, normally nothing => 1. Passed as --workers, not
-# CI=1: CI also turns on retries: 2 (every failure runs three times, with a trace) and forbidOnly. The
-# developer-machine path keeps the framework default.
+# Workers, in every mode: the run's AUTOTEST_WORKERS (Server OPS per session run, 1..8, 2026-11-30 contract; a
+# developer's make autotest-e2e workers=N), else the project's AUTOTEST_WORKERS_DEFAULT (setup resolves it per
+# environment: ENV=test 3, measured 2026-12-06; otherwise 1 - the first session container (1 GB) was OOM-killed with
+# the framework's 4, 2026-11-27). setup sizes the container from the same number (PLAYWRIGHT_MEMORY / PLAYWRIGHT_CPUS),
+# so the specs' own --workers / -j is refused: a run with more workers than its container is sized for kills Chrome.
+# An external run (setup's fixed `docker run` environment) gets what reaches it, normally nothing => 1. Passed as
+# --workers, not CI=1: CI also turns on retries: 2 (every failure runs three times, with a trace) and forbidOnly.
 WORKERS="${AUTOTEST_WORKERS:-${AUTOTEST_WORKERS_DEFAULT:-1}}"
-if [ "$SESSION" = 1 ] || [ "$EXTERNAL" = 1 ]; then
-  case "$WORKERS" in [1-8]) ;; *) die "AUTOTEST_WORKERS / AUTOTEST_WORKERS_DEFAULT must be 1..8, got '$WORKERS'" 2 ;; esac
-fi
+case "$WORKERS" in [1-8]) ;; *) die "AUTOTEST_WORKERS / AUTOTEST_WORKERS_DEFAULT must be 1..8, got '$WORKERS'" 2 ;; esac
+for a in "$@"; do
+  case "$a" in
+    --workers|--workers=*|-j|-j[0-9]*) die "refusing $a: the workers are AUTOTEST_WORKERS (make autotest-e2e workers=N), which the container is sized for" 2 ;;
+  esac
+done
 # Outbound allowlist (2026-11-30 contract): a list without Server OPS' egress proxy is refused here already;
 # the framework's gate validates both in full (helpers/isolatedEnv.ts egressConfig) and its confinement proxy
 # chains exactly the listed endpoints through that proxy.
@@ -229,8 +233,9 @@ fi
 # The project's own shop config (boPath, isolatedSentinels, isolatedModules): the framework reads
 # <SHOP_CONFIG_DIR>/shop.ts in every mode, external included.
 export SHOP_CONFIG_DIR="$PW"
-# The framework's run lock is pid-based and every `docker compose run` is a fresh pid namespace, so it
-# stays container-local; step 0 is what keeps two runs of this project apart.
+# The framework's run lock names its holder by boot, pid namespace, pid and start time and keeps a heartbeat, so a
+# lock left by a container that is gone (a VM restart, a killed run) is stale for the next one; step 0 is what keeps
+# two runs of this project apart.
 export RUN_LOCK_DIR="$DATA/tmp/.run-locks"
 # No NODE_TLS_REJECT_UNAUTHORIZED: the framework ignores the local certificate only in contexts that
 # go through its allowlist proxy (fixtures/mailGuard.ts).
@@ -355,11 +360,11 @@ if [ "$READ_ONLY" = 1 ]; then
   # The read-only check: run-target selects the tests that DECLARE @deploy (AND-ed with
   # "$@"), runs exactly those, read-only, and hands the gate a grant it verifies - the only way an
   # isolated run that is not proven SAFE may start.
-  node "$RUN_TARGET" @deploy --read-only -- --config="$PW_CONFIG" \
+  node "$RUN_TARGET" @deploy --read-only -- --config="$PW_CONFIG" --workers="$WORKERS" \
     --reporter="list,$REPORTER" --output="$RESULTS/test-output" "$@"
 else
   # A full run: the framework's gate stops it before the first test unless isolation is confirmed.
-  playwright test --config="$PW_CONFIG" --reporter="list,$REPORTER" \
+  playwright test --config="$PW_CONFIG" --workers="$WORKERS" --reporter="list,$REPORTER" \
     --output="$RESULTS/test-output" --grep-invert="$ENV_RULE" "$@"
 fi
 rc=$?

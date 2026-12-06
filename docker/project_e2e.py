@@ -209,14 +209,14 @@ def install(project, container=None):
     print(f'==> npm ci of {TESTS} into .generated/e2e (install files {digest[:12]})', flush=True)
     # A one-off container of the image (no Compose project, so no network or orphan is left), bounded and unprivileged;
     # the bridge network reaches the npm registry.
-    memory = limit(project, 'PLAYWRIGHT_MEMORY', '2g')
+    memory = limit(project, 'PLAYWRIGHT_MEMORY')
     if container and not CONTAINER_NAME.fullmatch(container):
         raise ValueError('container: a container name (lower-case letters, digits, . _ -)')
     # With container= (a session's or a run's id) the container is named and labelled after its owner, so whoever stops
     # the owner finds it.
     owner = ['--name', container, '--label', f'setup.owner={container}'] if container else []
     command = ['docker', 'run', '--rm', '--network', 'bridge', '--user', f'{os.getuid()}:{os.getgid()}',
-               *confinement(memory, limit(project, 'PLAYWRIGHT_CPUS', '2')), *owner,
+               *confinement(memory, limit(project, 'PLAYWRIGHT_CPUS')), *owner,
                '--label', 'setup.managed=1', '--label', 'setup.service=playwright-install',
                '--volume', f'{target}:/e2e/install', '--workdir', '/e2e/install',
                '--env', 'HOME=/tmp', '--env', 'npm_config_cache=/e2e/install/.npm-cache',
@@ -236,8 +236,9 @@ def install(project, container=None):
     return True
 
 
-def limit(project, key, default):
-    return project.settings.get(key) or project.process_env.get(key) or default
+def limit(project, key):
+    """PLAYWRIGHT_MEMORY / PLAYWRIGHT_CPUS as the policy resolved them (explicit, else from the run's workers)."""
+    return project.settings[key]
 
 
 def confinement(memory, cpus):
@@ -317,6 +318,23 @@ def run_memory(memory):
     return memory
 
 
+def sized(project, overrides):
+    """The project as the policy resolves it with the run's own values (memory=, its workers), or itself without any."""
+    if not overrides:
+        return project
+    from project import Project
+    return Project(project.directory, project.environment, project.root, run_overrides=overrides)
+
+
+def run_workers(text):
+    """{'AUTOTEST_WORKERS': N} when run_env names the run's workers, else {} (the project's default applies)."""
+    for item in (text or '').split():
+        key, _, value = item.partition('=')
+        if key == 'AUTOTEST_WORKERS' and value:
+            return {'AUTOTEST_WORKERS': value}
+    return {}
+
+
 def run_env_options(text):
     """--env options of env="AUTOTEST_NAME=VALUE ...": the run's own settings for the specs (workers, an egress proxy),
     AUTOTEST_ names only, plain values; nothing else of the container's environment can be set."""
@@ -357,17 +375,20 @@ def run(project, command=None, grep=None, grep_invert=None, files=None, json_rep
     env_options, reporter = report_options(json_report)
     memory = run_memory(memory)
     env_options += run_env_options(run_env)
+    # The run's own values the container is sized by: its memory= and its workers (run_env AUTOTEST_WORKERS); the
+    # policy derives PLAYWRIGHT_MEMORY / PLAYWRIGHT_CPUS from the workers unless they are set.
+    overrides = {**({'PLAYWRIGHT_MEMORY': memory} if memory else {}), **run_workers(run_env)}
     mounts = state_options(storage_states(states) if isinstance(states, str) else (states or {}))
     if name and not CONTAINER_NAME.fullmatch(name):
         raise ValueError('name: a container name (lower-case letters, digits, . _ -)')
     if url:
-        return run_external(project, url, command, extra + reporter, env_options + mounts, data, name, memory)
+        return run_external(sized(project, overrides), url, command, extra + reporter, env_options + mounts, data, name)
     if data:
         raise ValueError('data= goes with url=: ENV=test keeps its results in its own data directory')
     from project_testing import test_project
     arguments = command_arguments(project, command)  # The setting of the environment make was run in.
-    # The run's memory limit renders into its model (and a session's confinement) like PLAYWRIGHT_MEMORY.
-    test = test_project(project, {'PLAYWRIGHT_MEMORY': memory}) if memory else test_project(project)
+    # The run's memory limit and workers render into its model (and a session's confinement) like the settings.
+    test = test_project(project, overrides) if overrides else test_project(project)
     stage_manifest(test, require_framework(test))
     mount_points(test)
     report = run_report(test, arguments, add=bool(report))
@@ -480,7 +501,7 @@ def playwright_image(project):
     return image
 
 
-def run_external(project, url, command, extra, options, data, name, memory=None):
+def run_external(project, url, command, extra, options, data, name):
     """Playwright against a real address (a STAGE or LIVE site): the same image, mounts and command as make e2e, with
     BASE_URL set to url, on Docker's default bridge network (nothing of a project's network), as this account."""
     if project.environment == 'test':
@@ -497,7 +518,7 @@ def run_external(project, url, command, extra, options, data, name, memory=None)
     modules = mount_points(project)
     manifest = stage_manifest(project, framework)
     docker = ['docker', 'run', '--rm', '--network', 'bridge', '--user', f'{os.getuid()}:{os.getgid()}',
-              *confinement(memory or limit(project, 'PLAYWRIGHT_MEMORY', '2g'), limit(project, 'PLAYWRIGHT_CPUS', '2')),
+              *confinement(limit(project, 'PLAYWRIGHT_MEMORY'), limit(project, 'PLAYWRIGHT_CPUS')),
               '--label', 'setup.managed=1', '--label', 'setup.service=playwright-external',
               '--label', f'setup.project={project.settings["PROJECT_NAME"]}',
               *(['--name', name, '--label', f'setup.owner={name}'] if name else []),

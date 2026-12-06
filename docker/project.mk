@@ -64,7 +64,7 @@ help:
 	@echo 'e2e url=https://… [data=DIR] [...]: the same Playwright against a real address (STAGE/LIVE), on its own network'
 	@echo 'e2e-install: npm ci of tests/playwright from its package-lock.json (cached by the lock file; the runs stay read-only)'
 	@echo 'autotest-prepare: after make test-prepare, prove the ENV=test stack has no way out and give the framework fresh BO/FO accounts (setup e2e runner)'
-	@echo 'autotest-e2e [args="tests/sanity --read-only"]: the framework suite in ENV=test, the stack checked before and after the run'
+	@echo 'autotest-e2e [args="tests/sanity --read-only"] [workers=N]: the framework suite in ENV=test, the stack checked before and after the run; workers=1..8 (default AUTOTEST_WORKERS_DEFAULT, ENV=test 3) sizes the Playwright container (PLAYWRIGHT_MEMORY/PLAYWRIGHT_CPUS) too'
 	@echo 'autotest-e2e report=add [args=...]: add this run (e.g. the failed cases again) to the existing run report instead of starting a new one'
 	@echo 'autotest-check: offline check of what the project owns for e2e (shop.ts, after-import SQL by its result, egress allowlist, module review); test-prepare runs it first'
 	@echo 'autotest-egress-probe: read-only live proof that the running ENV=test stack has no way out'
@@ -174,7 +174,7 @@ autotest-prepare:
 	@$(AUTOTEST_RUN) $(call quote,$(SETUP_DIRECTORY)/docker/autotest/autotest-prepare)
 
 autotest-e2e:
-	@AUTOTEST_REPORT=$(call quote,$(call given,report)) $(AUTOTEST_RUN) $(call quote,$(SETUP_DIRECTORY)/docker/autotest/autotest-e2e) $(call given,args)
+	@AUTOTEST_REPORT=$(call quote,$(call given,report)) AUTOTEST_RUN_WORKERS=$(call quote,$(call given,workers)) $(AUTOTEST_RUN) $(call quote,$(SETUP_DIRECTORY)/docker/autotest/autotest-e2e) $(call given,args)
 
 autotest-egress-probe:
 	@$(AUTOTEST_RUN) $(call quote,$(SETUP_DIRECTORY)/docker/autotest/live-egress-probe.sh)

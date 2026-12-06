@@ -4,6 +4,8 @@
 #   make autotest-e2e [args='run-e2e.sh arguments']   e.g. make autotest-e2e args=tests/sanity | args=--read-only
 #   make autotest-e2e report=add [args=...]          adds the run to the existing unified run report (a re-run of
 #                                                    the failed cases) instead of starting a new one
+#   make autotest-e2e workers=N [args=...]           N Playwright workers (1..8; default AUTOTEST_WORKERS_DEFAULT): the
+#                                                    run's AUTOTEST_WORKERS, which sizes its container as well
 # 1. no developer credentials in the mounted tests directory and the shared test framework; one verified local
 #    Docker endpoint;
 # 2. the expected compose config hashes (make config ENV=test + docker compose config --hash) and
@@ -24,6 +26,9 @@ die() { echo "autotest-e2e: $*" >&2; exit "${2:-3}"; }
 # report=add (make passes AUTOTEST_REPORT): the only value; make e2e checks the report and the framework before Docker.
 REPORT="${AUTOTEST_REPORT:-}"
 case "$REPORT" in ''|add) ;; *) die "report: '$REPORT' is not add (make autotest-e2e report=add)" 2 ;; esac
+# workers=N (make passes AUTOTEST_RUN_WORKERS): the run's AUTOTEST_WORKERS for run-e2e.sh and for setup's sizing.
+WORKERS="${AUTOTEST_RUN_WORKERS:-}"
+case "$WORKERS" in ''|[1-8]) ;; *) die "workers: '$WORKERS' is not 1..8 (make autotest-e2e workers=N)" 2 ;; esac
 # The environment repository (make passes it; by hand: run from its root).
 ROOT="${AUTOTEST_PROJECT_ROOT:-$PWD}"
 [ -f "$ROOT/env/common.env" ] || die "$ROOT is not an environment repository (no env/common.env) - run make autotest-e2e" 2
@@ -65,7 +70,7 @@ SHA="$(printf '%s\n' "$ATTEST" | sha256sum | cut -d' ' -f1)"
 cmd="sh /e2e/config/run-e2e.sh --run-id $RUN_ID --owner $(id -u):$(id -g)"
 for a in "$@"; do cmd+=" $(printf '%q' "$a")"; done
 set +e
-make e2e cmd="$cmd" ${REPORT:+report="$REPORT"}
+make e2e cmd="$cmd" ${REPORT:+report="$REPORT"} ${WORKERS:+run_env="AUTOTEST_WORKERS=$WORKERS"}
 rc=$?
 set -e
 # (the grant is removed by the EXIT trap - on this path, the RUN INVALID path and any failure)

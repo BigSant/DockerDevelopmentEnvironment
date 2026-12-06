@@ -84,6 +84,14 @@ change (say how). An empty section still releases a patch.
   in the case's history, so the report holds the full run and its re-runs. It stops before Docker without a report to
   add to, outside a developer's run of setup's runner, with `url=`, and with a framework whose runner contract has no
   `report.rerun` (it would overwrite the earlier results). Without `report=add` nothing changes.
+- **e2e workers are setup's, and the Playwright container is sized for them.** Every e2e run gets `--workers` from the
+  run's `AUTOTEST_WORKERS` (`make autotest-e2e workers=N`, `make e2e run_env="AUTOTEST_WORKERS=N"`), else the project's
+  `AUTOTEST_WORKERS_DEFAULT`, else the environment's default: ENV=test 3 (measured 2026-12-06 on 82 e2e cases in a
+  7.7 GiB Docker Desktop VM), otherwise 1. A developer's run no longer takes the framework's own default (4), and the
+  specs' own `--workers` / `-j` in `args=` is refused: use `workers=N`. `PLAYWRIGHT_MEMORY` / `PLAYWRIGHT_CPUS` default
+  to 1152 MB + 448 MB per worker and one CPU per worker plus one (3 workers: 2496m, 4 CPUs; 1 worker: 1600m, 2 CPUs,
+  instead of 2g / 2 for any number; measured: at most 1326 MiB with one worker, 2131 MiB with three); explicit values still win, and the engine memory warning adds up the sized
+  limit. **Projects**: a run that passed `args='--workers=N'` passes `workers=N` now.
 - **ENV=test runs its own after-import scripts after `integrations/`.** `database/after-import/test/` follows the
   integrations' clean-up, so a test script can point an integration that `integrations/` switched off at the simulator.
 - **Mailpit's API for tests (`AUTOTEST_MAIL_API`).** `make autotest-prepare` and a session's `session-env.cjs` give the
@@ -99,7 +107,7 @@ change (say how). An empty section still releases a patch.
   container-name rule; every service that runs keeps it.
 - **OPcache is sized once for every PHP version (`PHP_OPCACHE_MEMORY`, default 512m).** Each PHP image's `php.ini` had its
   own size (5.6–7.4 and 8.2: 256 MB, 20000 files; 8.0, 8.1, 8.3–8.5: 128 MB, 30000 files; all 16 MB of interned
-  strings), and a large PrestaShop 8 shop (47k PHP files) filled 128 MB and its 16 MB string buffer: 85.7 % hits, the
+  strings), and a large PrestaShop 9 shop (47k PHP files) filled 128 MB and its 16 MB string buffer: 85.7 % hits, the
   rest compiled on every request. The size now comes only from `runtime/php-policy/90-cache.ini`:
   `opcache.memory_consumption` = `PHP_OPCACHE_MEMORY` (whole MB, `64m` to `4g`; empty: `512m`, at most half of
   `PHP_MEMORY`), `opcache.interned_strings_buffer` = an eighth of it (64 MB), `opcache.max_accelerated_files` =
@@ -118,7 +126,7 @@ change (say how). An empty section still releases a patch.
   debug a failing case set `XDEBUG_MODE=debug` in `env/test.env`, then `make restart ENV=test` and
   `make autotest-prepare`; no image is rebuilt. ENV=test's `PHP_MEMORY` default is `1536m` (was `1g`): with OPcache's
   512 MB the FPM pool keeps 8 children (was 4), 11 without OPcache, for 3-4 Playwright workers and their AJAX.
-  Measured on a PrestaShop 8 shop (82 e2e cases, `PHP_OPCACHE=on`): OPcache held at most 244 MB of its 512 MB (interned
+  Measured on a PrestaShop 9 shop (82 e2e cases, `PHP_OPCACHE=on`): OPcache held at most 244 MB of its 512 MB (interned
   strings 42 of 64 MB) with 99.8 % hits, an FPM child kept 19-33 MB of its own. **Projects**: nothing to change; an
   explicit `PHP_MEMORY` or `XDEBUG_MODE` in `env/test.env` still wins.
 - **A warning when the containers may not fit the Docker engine's memory.** Each limit holds one container, but Docker
