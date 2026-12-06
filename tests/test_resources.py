@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / 'docker')]
 from create_project import scaffold
 from project import Project
-from project_policy import (MissingLimits, PLAYWRIGHT_BASE_MB, PLAYWRIGHT_WORKER_MB, playwright_resources, resolve_policy,
+from project_policy import (MissingLimits, megabytes, PLAYWRIGHT_BASE_MB, PLAYWRIGHT_WORKER_MB, playwright_resources, resolve_policy,
                             suggested_limits)
 
 LIMITS = {'PHP_MEMORY': '4g', 'PHP_CPUS': '3', 'DATABASE_MEMORY': '8g', 'DATABASE_CPUS': '4',
@@ -82,6 +82,19 @@ class ResourcePolicyTest(unittest.TestCase):
         # An explicit limit wins; the other services keep the local defaults.
         self.assertEqual(resolve_policy({'PHP_MEMORY': '1g', 'PHP_OPCACHE': 'on'}, 'test')['PHP_FPM_MAX_CHILDREN'], '4')
         self.assertEqual(resolve_policy({}, 'test')['DATABASE_MEMORY'], resolve_policy({}, 'local')['DATABASE_MEMORY'])
+
+    def test_test_simulator_holds_a_full_journal(self):
+        # ENV=test's WireMock: 512m by default (384m ran its heap out with a full request journal); a server's own wins.
+        self.assertEqual(resolve_policy({}, 'test')['MOCK_MEMORY'], '512m')
+        self.assertEqual(resolve_policy({}, 'local')['MOCK_MEMORY'], '384m')
+        self.assertEqual(resolve_policy({'MOCK_MEMORY': '1g', 'MAILPIT_MEMORY': '512m'}, 'test')['MOCK_MEMORY'], '1g')
+        self.assertEqual(resolve_policy({'MAILPIT_MEMORY': '512m'}, 'test')['MAILPIT_MEMORY'], '512m')
+        # ... and ENV=test with three workers still fits a 7.7 GiB Docker Desktop VM (7909 MB, its engine reserve included)
+        test = resolve_policy({}, 'test')
+        services = ('PHP', 'DATABASE', 'WEBSERVER', 'PROXY', 'PMA', 'MAILPIT', 'MOCK', 'PLAYWRIGHT')
+        self.assertLessEqual(sum(megabytes(test[f'{s}_MEMORY']) for s in services) + 512, 7909)
+        compose = (ROOT / 'docker/docker/mock/docker-compose.yml').read_text()
+        self.assertIn('JAVA_OPTS: -XX:MaxRAMPercentage=60', compose)
 
     def test_invalid_sizes_and_cpus_fail(self):
         for settings in ({'PHP_MEMORY': '1gb'}, {'DATABASE_CPUS': '0'}, {'PROXY_CPUS': 'two'},

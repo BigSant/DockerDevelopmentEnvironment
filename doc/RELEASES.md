@@ -13,6 +13,14 @@ change (say how). An empty section still releases a patch.
 
 ## Unreleased
 
+- **ENV=test's simulator has room for a whole run.** `MOCK_MEMORY` defaults to 512m in ENV=test (was 384m) and the
+  WireMock JVM may use 60 % of it for its heap (`JAVA_OPTS=-XX:MaxRAMPercentage=60`; the JVM's default was a quarter).
+  A long e2e run filled the request journal (10000 entries with their bodies) and ran the heap out: the admin calls
+  slowed to seconds, then OutOfMemoryError; on a test server the container was killed and lost the run's stubs. A
+  ENV=test's phpMyAdmin gets 128m (was 256m, it uses about 14 MB), so three workers still fit a 7.7 GiB Docker Desktop
+  VM. A server sets its own `MOCK_MEMORY` / `MAILPIT_MEMORY` (and every `<SERVICE>_MEMORY` / `_CPUS`) in `env/test.env`.
+  Nothing to change in projects; `make test-prepare` recreates the container.
+
 ## 10.0.1
 
 - **`make media-set` reads `MEDIA_SET_PATHS` and `MEDIA_SET_MB` again.** Both were missing from setup's settings
