@@ -11,7 +11,9 @@ Every merge to `master` is released by itself once its CI passed (`.github/workf
 `## Unreleased (minor)` something new with nothing to change in projects, `## Unreleased (major)` projects must
 change (say how). An empty section still releases a patch.
 
-## Unreleased (minor)
+## Unreleased
+
+## 10.1.0
 
 - **`make test kind=<kind>`: one entry point for every check kind of the shared test framework** (its spec, section 6;
   its `docs/08-check-kinds.md`): e2e, unit-ts, phpunit, phpstan, psalm-taint, deps-audit, exposed-files, leaks,
