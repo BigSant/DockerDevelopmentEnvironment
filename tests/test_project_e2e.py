@@ -98,7 +98,7 @@ class E2eTest(unittest.TestCase):
 
     def framework(self, project, contract=True):
         """setup's e2e runner with the shared test framework (app/tests/test-framework); its `tf` records every call in
-        tf.log and fails with exit 1 when TF_FAIL is set."""
+        tf.log and fails with exit 1 when TF_FAIL is set (TF_RESOLVE_FAIL for `tf resolve`, which writes an empty resolution)."""
         framework = self.root / "app/tests/test-framework"
         (framework / "runner").mkdir(parents=True, exist_ok=True)
         if contract:
@@ -106,14 +106,19 @@ class E2eTest(unittest.TestCase):
         (framework / "runner/tf").write_text(
             "import os, sys\n"
             f"open({str(self.root / 'tf.log')!r}, 'a').write(' '.join(sys.argv[1:]) + '\\n')\n"
-            "sys.exit(1 if os.environ.get('TF_FAIL') else 0)\n")
+            "if os.environ.get('TF_RESOLVE_FAIL' if sys.argv[1] == 'resolve' else 'TF_FAIL'): sys.exit(1)\n"
+            "if sys.argv[1] == 'resolve':\n"
+            "    open(sys.argv[sys.argv.index('--out') + 1], 'w').write('{\"schema\": 1, \"cases\": []}\\n')\n"
+            "    print('resolved -> ' + sys.argv[sys.argv.index('--out') + 1] + ': 0 case-contexts (none)')\n")
         project.e2e_runner = "setup"
         project.process_env["PROJECT_E2E_FRAMEWORK_DIRECTORY"] = str(framework)
         return framework
 
-    def tf_calls(self):
+    def tf_calls(self, command=None):
+        """The fake tf's calls, oldest first; with `command` only those of that tf command (report, resolve)."""
         path = self.root / "tf.log"
-        return path.read_text().splitlines() if path.exists() else []
+        lines = path.read_text().splitlines() if path.exists() else []
+        return [line for line in lines if command is None or line.split(" ", 1)[0] == command]
 
     def test_setups_runner_runs_only_through_the_shared_framework(self):
         local, _ = self.project()
@@ -200,17 +205,17 @@ class E2eTest(unittest.TestCase):
         report = self.root / "data/playwright/report"
         with patch("project_testing.test_project", lambda given: test):
             project_e2e.run(local)
-            self.assertEqual(self.tf_calls(), [], "a session's run (no --run-id): setup-server reads its own reports")
+            self.assertEqual(self.tf_calls("report"), [], "a session's run (no --run-id): setup-server reads its own reports")
 
             def failing(args, profiles=None):
                 calls.append((args, profiles))
-                self.assertEqual(len(self.tf_calls()), 1, "the report is made before the container runs")
+                self.assertEqual(len(self.tf_calls("report")), 1, "the report is made before the container runs")
                 raise subprocess.CalledProcessError(3, "docker compose run")
             test.run = failing
             with self.assertRaises(subprocess.CalledProcessError) as raised:
                 project_e2e.run(local, command=developer)
             self.assertEqual(raised.exception.returncode, 3, "the run's own exit code")
-            self.assertEqual(self.tf_calls(), [
+            self.assertEqual(self.tf_calls("report"), [
                 f"report init --dir {report} --run {run_id} --project alpha --target test --kinds e2e --force",
                 f"report add --dir {report} --kind e2e --end --exit-code 3",
                 f"report close --dir {report}"])
@@ -218,11 +223,39 @@ class E2eTest(unittest.TestCase):
             (report / "inbox/e2e").mkdir(parents=True)
             test.run = lambda args, profiles=None: calls.append((args, profiles))
             project_e2e.run(local, command=developer)
-            self.assertEqual(self.tf_calls()[1],
+            self.assertEqual(self.tf_calls("report")[1],
                              f"report add --dir {report} --kind e2e --format playwright-inbox {report}/inbox/e2e --end --exit-code 0")
             self.assertEqual(calls[-1][0][-4:], ["--run-id", run_id, "--owner", "1000:1000"], "the command itself unchanged")
             with patch.dict(os.environ, {"TF_FAIL": "1"}):
                 project_e2e.run(local, command=developer)  # a report that fails changes nothing about the run
+
+    def test_a_developer_run_resolves_the_shared_suites_on_the_host_first(self):
+        """test-framework-v3: before the container of a developer's run, the framework's tf resolve on the host, with the
+        facts make autotest-prepare left in data/playwright; its output replaces data/playwright/resolved.json (0600),
+        which run-e2e.sh copies into the work copy as TF_RESOLVED. A session's run resolves nothing; a failing tf resolve
+        stops the run before Docker."""
+        local, _ = self.project()
+        test, calls = self.project("test", command="sh /e2e/config/run-e2e.sh --server-ops-session")
+        self.framework(test)
+        developer = "sh /e2e/config/run-e2e.sh --run-id 0123456789abcdef0123456789abcdef --owner 1000:1000"
+        data = self.root / "data/playwright"
+        resolved = data / "resolved.json"
+        seen = []
+        test.run = lambda args, profiles=None: (calls.append(args), seen.append(resolved.read_text() if resolved.exists() else None))
+        with patch("project_testing.test_project", lambda given: test):
+            project_e2e.run(local)
+            self.assertEqual(self.tf_calls("resolve"), [], "a session's run: no resolution")
+            project_e2e.run(local, command=developer)
+            [call] = self.tf_calls("resolve")
+            self.assertRegex(call, rf"^resolve --project {self.root / 'app'} --facts {data / 'facts.json'} --out {data}/\.resolved\.json\.\w+$")
+            self.assertEqual(seen[-1], '{"schema": 1, "cases": []}\n', "resolved before the container starts")
+            self.assertEqual(oct(resolved.stat().st_mode & 0o777), "0o600")
+            self.assertEqual([name for name in os.listdir(data) if "resolved" in name], ["resolved.json"], "no temporary file left behind")
+            count = len(calls)
+            with patch.dict(os.environ, {"TF_RESOLVE_FAIL": "1"}), self.assertRaisesRegex(ValueError, r"tf resolve failed \(exit 1\)"):
+                project_e2e.run(local, command=developer)
+            self.assertEqual(len(calls), count, "refused before Docker")
+            self.assertEqual([name for name in os.listdir(data) if "resolved" in name], ["resolved.json"], "no temporary file left behind")
 
     def test_report_add_adds_the_run_to_the_existing_report(self):
         local, _ = self.project()
@@ -238,7 +271,7 @@ class E2eTest(unittest.TestCase):
             (report / "inbox/e2e").mkdir(parents=True)
             (report / "report.json").write_text("{}")
             project_e2e.run(local, command=developer, report="add")
-            self.assertEqual(self.tf_calls(), [
+            self.assertEqual(self.tf_calls("report"), [
                 f"report add --dir {report} --kind e2e --begin",
                 f"report add --dir {report} --kind e2e --format playwright-inbox {report}/inbox/e2e --end --exit-code 0",
                 f"report close --dir {report}"], "no init: the run is the kind's next pass in the same report")
@@ -255,7 +288,7 @@ class E2eTest(unittest.TestCase):
                 project_e2e.run(local, command=developer, report="add")
             self.assertEqual(len(calls), 1, "every refusal comes before Docker")
             project_e2e.run(local, command=developer)  # without report=add: a new report, as before
-            self.assertEqual(self.tf_calls()[3],
+            self.assertEqual(self.tf_calls("report")[3],
                              f"report init --dir {report} --run {run_id} --project alpha --target test --kinds e2e --force")
 
     def test_bad_selections_are_refused_before_anything_runs(self):
