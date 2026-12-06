@@ -13,6 +13,8 @@ change (say how). An empty section still releases a patch.
 
 ## Unreleased
 
+## 10.0.2
+
 - **ENV=test's simulator has room for a whole run.** `MOCK_MEMORY` defaults to 512m in ENV=test (was 384m) and the
   WireMock JVM may use 60 % of it for its heap (`JAVA_OPTS=-XX:MaxRAMPercentage=60`; the JVM's default was a quarter).
   A long e2e run filled the request journal (10000 entries with their bodies) and ran the heap out: the admin calls
