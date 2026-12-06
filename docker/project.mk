@@ -19,7 +19,7 @@ setup-capabilities:
 image-prune:
 	@$(RUN_PROJECT) $@ $(if $(filter 1,$(apply)),--apply,) $(if $(filter 1,$(cache)),--cache,)
 
-.PHONY: app-prepare app-build image-prune db-restrict-grants db-monitor-user setup schema-resolve db-migrate db-rollback migration-draft db-dataset db-load test-prepare test-sync phpunit release deploy-images deploy deploy-health deploy-status cron-reload tool-access pipeline-deploy pipeline-rollback deploy-variables module-pull
+.PHONY: app-prepare app-build image-prune db-restrict-grants db-monitor-user setup schema-resolve db-migrate db-rollback migration-draft db-dataset db-load test-prepare test-sync phpunit test release deploy-images deploy deploy-health deploy-status cron-reload tool-access pipeline-deploy pipeline-rollback deploy-variables module-pull
 .PHONY: help check config up build down ps logs phpstan phpstan-baseline phpcs php-lint php-lint-baseline psalm psalm-baseline semgrep semgrep-baseline security-sqlmap e2e e2e-install autotest-prepare autotest-e2e autotest-egress-probe autotest-check mock-status mock-reset doctrine doctrine-diff doctrine-build db-import db-import-plan schema-export schema-check schema-hook-install git-hooks restart composer npm cache-clear db-backup-prune runtime-info
 
 # Quote each value as one shell argument, including paths with whitespace.
@@ -101,6 +101,8 @@ help:
 	@echo 'test-prepare [set=dev|dump=FILE|backup=FILE] [media=FILE.tar.gz]: refresh the isolated ENV=test copy, load the data set (or import the dump, or a server backup; TEST_ANONYMIZE=off|contacts|full) into its DB and start it; media=: a media set (make media-set) extracted into the copy'
 	@echo 'test-sync: refresh the ENV=test application copy from the working tree (PhpStorm runs it before tests)'
 	@echo 'phpunit [module=NAME] [filter=PATTERN] [sync=0]: run PHPUnit suites in ENV=test only (e2e also runs there)'
+	@echo 'test kind=KIND [area=] [module=] [asana=] [changed=BASE] [suite=] [case=] [report=add] [sync=0]: one check kind of the shared test framework'
+	@echo '        (e2e unit-ts phpunit phpstan psalm-taint deps-audit exposed-files leaks smarty php-compat migrations integrity) into the run report'
 	@echo 'release ENV=stage|prod|<extra>: build images here from committed setup, write the image lock and release compose'
 	@echo 'deploy-images ENV=stage|prod|<extra> [transfer=0]: load the release images into DEPLOY_CONTEXT and start them there'
 	@echo 'deploy ENV=stage|prod|<extra> ref=TAG [backup=1] | rollback=1 [to=COMMIT] [vars="NAME=value ..."]: release the code, (back up), rsync, the after-rsync scripts, migrate, the after-deploy scripts (cache, OPcache: the project'"'"'s)'
@@ -223,6 +225,11 @@ test-prepare:
 	$(if $(and $(set),$(call given,dump)),$(error Use set=NAME or dump=FILE, not both))
 	$(if $(and $(set),$(call given,backup)),$(error Use set=NAME or backup=FILE, not both))
 	@$(RUN_PROJECT) $@ $(if $(set),--set $(call quote,$(set)),) $(if $(filter command line,$(origin dump)),--dump=$(call quote,$(dump)),) $(if $(filter command line,$(origin backup)),--from-backup=$(call quote,$(backup)),) $(if $(media),--media=$(call quote,$(media)),)
+
+# make test kind=<kind>: the shared test framework's check kinds (docker/project_test_kinds.py); a selection argument the
+# kind does not take is refused. Command-line values only, never inherited ones (given).
+test:
+	@$(RUN_PROJECT) $@ $(call option,--kind,kind) $(call option,--area,area) $(call option,--module,module) $(call option,--asana,asana) $(call option,--changed,changed) $(call option,--suite,suite) $(call option,--case,case) $(call option,--report,report) $(call option,--report-dir,report_dir) $(call option,--workers,workers) $(if $(filter 0,$(call given,sync)),--no-sync,)
 
 phpunit:
 	@$(RUN_PROJECT) $@ $(if $(module),--module $(call quote,$(module)),) $(if $(filter),--filter $(call quote,$(filter)),) $(if $(filter 0,$(sync)),--no-sync,)
