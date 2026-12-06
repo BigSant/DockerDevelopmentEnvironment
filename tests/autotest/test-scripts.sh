@@ -83,6 +83,7 @@ P="$T/proj"
 mkdir -p "$P/env" "$P/tests/playwright" "$P/tests/test-framework/runner" "$T/setup/docker" "$T/bin"
 cp "$FIX/package.json" "$FIX/package-lock.json" "$P/tests/playwright/"
 cp "$FIX/tf-contract.json" "$P/tests/test-framework/runner/contract.json"
+cp "$FAKES/tf" "$P/tests/test-framework/runner/tf"
 printf 'PROJECT_NAME=alpha\nPS_ADMIN_DIR=admintestas\n' > "$P/env/common.env"
 printf 'PLAYWRIGHT_VERSION=1.61.1 # must match @playwright/test\n' > "$T/setup/docker/.env"
 SOCK="$T/docker.sock"
@@ -92,7 +93,7 @@ ln -s "$FAKES/docker" "$T/bin/docker"; ln -s "$FAKES/curl" "$T/bin/curl"; ln -s 
 write_test_env() { printf 'DATABASE_NAME=alpha_test\nDATABASE_USER=alpha\nDATABASE_PASSWORD=pw-$x\nDOMAIN=alpha.test.local\nLOCALHOST_PORT_SSL=8443\n%s' "${1:-}" > "$P/env/test.env"; }
 # prepare [VAR=value ...]: run with a clean environment; result in $out / $rc, logs in $T/log*
 prepare() {
-  : > "$T/log"; : > "$T/sql"; : > "$T/log.curl"
+  : > "$T/log"; : > "$T/sql"; : > "$T/log.curl"; : > "$T/log.tf"
   out="$(env -i PATH="$T/bin:/usr/bin:/bin" HOME="$T" SETUP_DIRECTORY="$T/setup" FAKE_LOG="$T/log" FAKE_SQL="$T/sql" FAKE_SOCK="$SOCK" AUTOTEST_PROJECT_ROOT="$P" "$@" bash "$LIB/autotest-prepare" 2>&1)"
   rc=$?
 }
@@ -115,6 +116,22 @@ check "no docker call inherits DOCKER_HOST/DOCKER_CONTEXT" test -z "$(grep -v '|
 check "npm packages installed by a one-off container on the bridge network" grep -q 'run --rm --network bridge' "$T/log"
 check "warm-up through the published port, name pinned to loopback" grep -q -- '--resolve alpha.test.local:8443:127.0.0.1 .*https://alpha.test.local:8443/' "$T/log.curl"
 check "no password in any docker argument" test -z "$(grep -E 'Bo[A-Za-z0-9]{24}1|Fo[A-Za-z0-9]{24}1|pw-' "$T/log")"
+# test-framework-v2: the framework's tf facts measures the test copy read-only - the SELECT-only account autotest_gate
+# (no password), through the verified socket and the containers the checks found, never tf's own container lookup
+DKV="env -u DOCKER_HOST -u DOCKER_CONTEXT docker -H unix://$SOCK"
+eq "tf facts: once, on the project, through the verified socket, as autotest_gate" "$(cat "$T/log.tf")" "facts
+--project
+$P
+--db-command
+$DKV exec -i alpha-test-database mysql --batch --default-character-set=utf8mb4 --user=autotest_gate alpha_test
+--php-command
+$DKV exec alpha-test-php-fpm php -r 'echo PHP_VERSION;'
+--"
+FACTS="$P/.generated/test/data/playwright/facts.json"
+check "tf's own output stays where tf resolve reads it (.generated/test/facts.json)" test -s "$P/.generated/test/facts.json"
+check "and a copy for the container next to autotest.env" cmp -s "$P/.generated/test/facts.json" "$FACTS"
+eq "facts.json for the container is 0600" "$(stat -c %a "$FACTS" 2>/dev/null)" "600"
+check "no temporary facts file left" test ! -e "$FACTS.tmp"
 first_fo="$(grep '^FO_PASSWORD=' "$ENVF")"
 prepare
 check "passwords are new on every run (C6/B1)" test "$(grep '^FO_PASSWORD=' "$ENVF")" != "$first_fo"
@@ -190,6 +207,11 @@ prepare
 check "nothing set => no mail-check settings in autotest.env" test -z "$(grep -E 'AUTOTEST_MAIL_CHECK' "$OUTD/autotest.env")"
 refused "an active shop_url row on another domain (item 5)" "is not alpha.test.local - not the test copy" FAKE_SHOP_URL_BAD=1
 refused "php-fpm can connect out" "can open a connection to the internet" FAKE_EGRESS=OPEN
+refused "tf facts failing stops before any write" "tf facts could not measure the test copy" FAKE_TF_FAIL='no database'
+check "  ... with tf's reason" grep -q 'tf facts: no database' <<<"$out"
+mv "$P/tests/test-framework/runner/tf" "$T/tf.bak"
+refused "a framework without runner/tf (older than test-framework-v2)" "tests/test-framework has no runner/tf"
+mv "$T/tf.bak" "$P/tests/test-framework/runner/tf"
 refused "web container without a private address" "no private address" FAKE_WEB_IP=8.8.8.8
 # A server backup loaded as is keeps real addresses: the runner gives its two accounts @example.test ones itself.
 prepare FAKE_BO_EMAIL=x@example.test.other.lt FAKE_FO_EMAIL=jonas@alpha.lt
@@ -238,6 +260,11 @@ launch
 check "a second run gets another run id" test "$(sed -n 's/.*--run-id \([0-9a-f]*\) .*/\1/p' "$T/log.make")" != "$RID"
 launch FAKE_E2E_RC=1
 eq "a failing run keeps its exit code when nothing changed" "$rc" "1"
+launch
+check "without report=add make e2e gets no report= (a new report, as before)" test -z "$(grep 'report=' "$T/log.make")"
+launch AUTOTEST_REPORT=add
+check "report=add: make e2e gets report=add (it checks the report and the framework before Docker)" \
+  grep -qxE "make e2e cmd=sh /e2e/config/run-e2e.sh --run-id [0-9a-f]{32} --owner $(id -u):$(id -g) --read-only tests/sanity report=add" "$T/log.make"
 launch FAKE_DURING_RUN='FAKE_PHP_ID=eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee'
 check "php-fpm recreated DURING the run => RUN INVALID, exit 3, a marker next to the results" \
   test "$rc" = 3 -a -n "$(grep 'RUN INVALID' <<<"$out")" -a -n "$(ls "$P"/.generated/test/data/playwright/RUN-INVALID-*.txt 2>/dev/null)"
@@ -254,6 +281,7 @@ launch_refused "an inspect error at run time" "docker inspect failed" FAKE_INSPE
 launch_refused "the network is no longer internal" "is not an internal network" FAKE_INTERNAL=false
 launch_refused "php-fpm can connect out at run time" "can open a connection" FAKE_EGRESS=OPEN
 launch_refused "the remote context at run time" "no verified local Docker endpoint" DOCKER_CONTEXT=remote
+launch_refused "report= with another value than add" "is not add" AUTOTEST_REPORT=new
 mv "$ATT" "$ATT.bak"; launch_refused "no attestation" "run make autotest-prepare first"; mv "$ATT.bak" "$ATT"
 printf 'X=1\n' > "$P/tests/playwright/.env"; launch_refused "a developer .env at run time (P7)" "playwright/.env exists"; rm "$P/tests/playwright/.env"
 printf 'X=1\n' > "$P/tests/test-framework/.env"
@@ -283,7 +311,10 @@ ln -s "$FAKES/node" "$E/bin/node"; ln -s "$FAKES/playwright" "$E/bin/playwright"
 WP="$D/work/playwright"; TFW="$D/work/test-framework"
 CFG="$TFW/kit/playwright.config.ts"; UCFG="$TFW/kit/playwright.unit.config.ts"; REP="$TFW/tools/report/playwright-reporter.ts"
 RUNTARGET="$TFW/kit/scripts/run-target.mjs"
-ENVIRON=(E2E_SHOP=alpha E2E_CONFIG_DIR="$RT" E2E_TESTS_DIR="$E/tests" E2E_FRAMEWORK_DIR="$F" PLAYWRIGHT_DATA_DIR="$D" FAKE_LOG="$T/elog")
+# /e2e/manifest = $E/manifest: the manifest make e2e stages (empty: the project has no tests/project.json).
+mkdir -p "$E/manifest"
+ENVIRON=(E2E_SHOP=alpha E2E_CONFIG_DIR="$RT" E2E_TESTS_DIR="$E/tests" E2E_FRAMEWORK_DIR="$F" E2E_MANIFEST_DIR="$E/manifest"
+         PLAYWRIGHT_DATA_DIR="$D" FAKE_LOG="$T/elog")
 # e2e [VAR=value ...] [script args ...]: a fresh run id + its grant unless GRANT_AGE=none
 e2e() {
   local vars=() args=() a
@@ -329,6 +360,35 @@ check "no .git, node_modules, reports, .autotest-run in the work copy" \
 check "no developer .env / sessions from either tree in the work copy" \
   test -z "$(find "$D/work" \( -name '.env*' -o -name .auth \) -print)"
 eq "results directory is private (umask 077)" "$(stat -c %a "$D/results")" "700"
+e2e
+check "no manifest staged, no facts: no <work>/project.json, no TF_FACTS" \
+  test ! -e "$D/work/project.json" -a ! -e "$D/work/facts.json" -a -n "$(grep "^playwright test --config=$CFG.*|TF_FACTS=|MANIFEST=|" "$T/elog")"
+# test-framework-v2: the staged manifest next to the tests, where the kit reads it (<SHOP_CONFIG_DIR>/../project.json);
+# a developer's facts (make autotest-prepare's tf facts, in the data dir) as TF_FACTS - never the caller's value
+MANI='{"schema": 1, "seeds": ["core"]}'
+printf '%s\n' "$MANI" > "$E/manifest/project.json"
+printf '{"prestashop": {"version": "9.0.2"}}\n' > "$D/facts.json"
+e2e TF_FACTS=/elsewhere/facts.json
+eq "a run with a staged manifest and facts" "$rc" "0"
+check "<work>/project.json is the staged manifest, byte for byte" cmp -s "$E/manifest/project.json" "$D/work/project.json"
+check "<work>/facts.json is make autotest-prepare's facts" cmp -s "$D/facts.json" "$D/work/facts.json"
+check "the suite: TF_FACTS = the work copy's facts (not the caller's), the manifest at <SHOP_CONFIG_DIR>/../project.json" \
+  test -n "$(grep "^playwright test --config=$CFG.*|SHOP_CONFIG_DIR=$WP|" "$T/elog" | grep -F "|TF_FACTS=$D/work/facts.json|MANIFEST=$MANI|")"
+check "the unit gates see the same" test -n "$(grep "^playwright test --config=$UCFG" "$T/elog" | grep -F "|TF_FACTS=$D/work/facts.json|MANIFEST=$MANI|")"
+check "the work copy's files are private (umask 077)" test "$(stat -c %a "$D/work/project.json")$(stat -c %a "$D/work/facts.json")" = 600600
+e2e --read-only
+check "  ... in the read-only check too" test -n "$(grep "^node $RUNTARGET @deploy" "$T/elog" | grep -F "|TF_FACTS=$D/work/facts.json|MANIFEST=$MANI|")"
+mv "$E/manifest/project.json" "$T/manifest.json"; ln -s "$T/manifest.json" "$E/manifest/project.json"; e2e
+check "a staged manifest that is a link => refused" test "$rc" = 2 -a -n "$(grep 'manifest/project.json is a link - refusing' <<<"$out")" -a -z "$(grep -- "--config=$CFG" "$T/elog")"
+rm "$E/manifest/project.json"; mkdir "$E/manifest/project.json"; e2e
+check "a staged manifest that is not a regular file => refused" test "$rc" = 2 -a -n "$(grep 'is not a regular file - refusing' <<<"$out")"
+rmdir "$E/manifest/project.json"; mv "$T/manifest.json" "$E/manifest/project.json"
+mv "$D/facts.json" "$T/facts.json"; ln -s "$T/facts.json" "$D/facts.json"; e2e
+check "facts that are a link => refused" test "$rc" = 2 -a -n "$(grep 'facts.json is a link - refusing' <<<"$out")"
+rm "$D/facts.json"; mv "$T/facts.json" "$D/facts.json"
+e2e E2E_MANIFEST_DIR="$E/not-mounted"
+check "no manifest mount => refused before anything is deleted (the kit would check fewer sentinels)" \
+  test "$rc" = 2 -a -e "$D/work/SENTINEL" -a ! -s "$T/elog" -a -n "$(grep 'not-mounted is not mounted' <<<"$out")"
 e2e --read-only
 check "read-only goes through the contract's run-target with the declared @deploy tag and the unified reporter" \
   grep -qF "node $RUNTARGET @deploy --read-only -- --config=$CFG --reporter=list,$REP --output=$D/results/test-output|" "$T/elog"
@@ -354,7 +414,7 @@ check "no tests/test-framework (its runner contract) => refused before anything 
   test "$rc" = 2 -a -e "$D/work/SENTINEL" -a ! -s "$T/elog" -a -n "$(grep 'this project has no tests/test-framework (git submodule update --init tests/test-framework); setup runs e2e only through the shared test framework' <<<"$out")"
 # contracts this setup does not run: refused before anything is deleted or run
 tf_contract() { python3 -c 'import json, sys; c = json.load(open(sys.argv[1])); exec(sys.argv[2]); json.dump(c, open(sys.argv[3], "w"))' "$FIX/tf-contract.json" "$1" "$F/runner/contract.json"; }
-for change in 'c["contract"] = "tf-runner/2"' 'c["setupCapability"] = "test-framework-v2"' 'c["e2e"]["config"] = "../x/playwright.config.ts"' \
+for change in 'c["contract"] = "tf-runner/2"' 'c["setupCapability"] = "test-framework-v1"' 'c["e2e"]["config"] = "../x/playwright.config.ts"' \
               'c["e2e"]["unitGates"]["isolated"] = []' 'c["e2e"]["unitGates"]["external"][0]["specs"] = ["a b"]' \
               'c["e2e"]["unitGates"]["isolated"][0]["grep"] = "a\nb"' 'c["dependencies"]["required"] = ["$(id)"]'; do
   tf_contract "$change"; e2e
@@ -414,6 +474,7 @@ session() {
   local vars=() args=() a
   for a in "$@"; do if [[ "$a" =~ ^[A-Z_0-9]+= ]]; then vars+=("$a"); else args+=("$a"); fi; done
   : > "$T/elog"; : > "$T/elog.probe"; rm -rf "$D"; mkdir -p "$D"   # Server OPS empties /e2e/data
+  [ -z "${PLANT_FACTS:-}" ] || printf '{}\n' > "$D/facts.json"   # a facts file in the data dir must not be used
   out="$(env -i PATH="$E/bin:/usr/bin:/bin" HOME=/tmp "${ENVIRON[@]}" \
     BASE_URL=https://alpha.test.local PLAYWRIGHT_JSON_OUTPUT_FILE="$D/report.json" PLAYWRIGHT_HTML_OUTPUT_DIR="$D/report" PLAYWRIGHT_HTML_OPEN=never \
     "${vars[@]}" sh "$RT/run-e2e.sh" --server-ops-session "${args[@]}" 2>&1)"
@@ -434,8 +495,10 @@ check "session: the contract's isolated gates run" test "$(grep -c "unit.config.
 check "session: the egress probe still runs (defence in depth)" grep -qx 'probe egress 1.1.1.1:443 8.8.8.8:53 --name example.com' "$T/elog.probe"
 check "session: the unit checks do not write the session's report.json" grep -q "^playwright test --config=$UCFG --reporter=line confinementProxy.*|JSONFILE=|" "$T/elog"
 check "session: only the report stays in /e2e/data (work copy, tmp and session.env removed)" test ! -e "$D/work" -a ! -e "$D/tmp" -a ! -e "$D/session.env"
-session AUTOTEST_SESSION=on
+PLANT_FACTS=1 session AUTOTEST_SESSION=on TF_FACTS=/elsewhere/facts.json
 check "session: no caller reporter => list + the unified reporter" grep -qF " --reporter=list,$REP|" "$T/elog"
+check "session: the staged manifest where the kit reads it; no facts (none measured there; not the data dir's, not the caller's)" \
+  test -n "$(grep "^playwright test --config=$CFG" "$T/elog" | grep -F "|TF_FACTS=|MANIFEST=$MANI|")"
 # round 10: Server OPS decides the workers per run (AUTOTEST_WORKERS 1..8); the project default is
 # AUTOTEST_WORKERS_DEFAULT; nothing => 1
 session AUTOTEST_SESSION=on AUTOTEST_WORKERS=6 --reporter=list,html,json
@@ -513,6 +576,7 @@ external() {
   local vars=() args=() a
   for a in "$@"; do if [[ "$a" =~ ^[A-Z_0-9]+= ]]; then vars+=("$a"); else args+=("$a"); fi; done
   : > "$T/elog"; : > "$T/elog.probe"; rm -rf "$D"; mkdir -p "$D"
+  [ -z "${PLANT_FACTS:-}" ] || printf '{}\n' > "$D/facts.json"
   out="$(env -i PATH="$E/bin:/usr/bin:/bin" HOME=/tmp "${ENVIRON[@]}" \
     E2E_EXTERNAL=1 BASE_URL=https://stage.alpha.lt PLAYWRIGHT_JSON_OUTPUT_FILE="$D/report.json" PLAYWRIGHT_HTML_OUTPUT_DIR="$D/report" PLAYWRIGHT_HTML_OPEN=never \
     "${vars[@]}" sh "$RT/run-e2e.sh" --server-ops-session "${args[@]}" 2>&1)"
@@ -531,6 +595,9 @@ check "external: the contract's external gate (hygiene + target/grant/base-URL r
 check "external: only the external gate" test "$(grep -c "unit.config.ts" "$T/elog")" = 1
 check "external: no credentials reach the run" test -z "$(grep -v '|FO_PASSWORD=|' "$T/elog" | grep '^playwright')"
 check "external: work copy and tmp removed afterwards" test ! -e "$D/work" -a ! -e "$D/tmp"
+PLANT_FACTS=1 external TF_FACTS=/elsewhere/facts.json
+check "external: the staged manifest where the kit reads it; no facts (ENV=test facts say nothing about the target)" \
+  test -n "$(grep "^node $RUNTARGET @stage" "$T/elog" | grep -F "|TF_FACTS=|MANIFEST=$MANI|")"
 external BASE_URL=https://alpha.lt
 check "external on the LIVE host: target live, @live AND @deploy, read-only" \
   grep -q "^node $RUNTARGET @live --also @deploy --exclude @stage-write --read-only -- .*|AUTOTEST_TARGET=live|" "$T/elog"

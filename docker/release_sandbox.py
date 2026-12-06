@@ -41,7 +41,7 @@ BASE_CAPABILITIES = ('deploy-attempt-v1', 'deploy-health-v1', 'deploy-status-v1'
                      'test-session-v1', 'test-session-v2', 'test-session-v3', 'test-session-v4',
                      'test-session-v5', 'test-session-v6', 'test-session-v7', 'media-set-v1', 'media-set-v2',
                      'e2e-shop-source-v1', 'app-build-v1', 'deploy-scripts-v2', 'rollback-pipeline-v1', 'script-migrations-v1', 'autotest-v1', 'mock-v1', 'test-from-backup-v1',
-                     'test-framework-v1')
+                     'test-framework-v2')
 
 
 # The job's request for a hardened deploy: a workflow that probed release-hardened-v1 passes it, and make deploy then

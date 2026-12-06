@@ -13,7 +13,8 @@ test session's E2E_FRAMEWORK_DIRECTORY).
 
 Nothing is taken that the manifest does not name (no "load everything"); a name the framework does not have is an
 error. Other keys belong to the framework (its runner/project.schema.json describes the whole file) and are not read
-here. No manifest: nothing shared.
+here. No manifest: nothing shared. setup's e2e runner hands this same file, as is, to the framework's kit
+(project_e2e.stage_manifest -> <work>/project.json, test-framework-v2).
 """
 import json
 import re

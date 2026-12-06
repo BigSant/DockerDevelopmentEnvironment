@@ -2,6 +2,8 @@
 # Starts an e2e run (rounds 4-5): the container state is proven right BEFORE and again right AFTER
 # the run - a run during which it changed is declared invalid.
 #   make autotest-e2e [args='run-e2e.sh arguments']   e.g. make autotest-e2e args=tests/sanity | args=--read-only
+#   make autotest-e2e report=add [args=...]          adds the run to the existing unified run report (a re-run of
+#                                                    the failed cases) instead of starting a new one
 # 1. no developer credentials in the mounted tests directory and the shared test framework; one verified local
 #    Docker endpoint;
 # 2. the expected compose config hashes (make config ENV=test + docker compose config --hash) and
@@ -19,6 +21,9 @@
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 die() { echo "autotest-e2e: $*" >&2; exit "${2:-3}"; }
+# report=add (make passes AUTOTEST_REPORT): the only value; make e2e checks the report and the framework before Docker.
+REPORT="${AUTOTEST_REPORT:-}"
+case "$REPORT" in ''|add) ;; *) die "report: '$REPORT' is not add (make autotest-e2e report=add)" 2 ;; esac
 # The environment repository (make passes it; by hand: run from its root).
 ROOT="${AUTOTEST_PROJECT_ROOT:-$PWD}"
 [ -f "$ROOT/env/common.env" ] || die "$ROOT is not an environment repository (no env/common.env) - run make autotest-e2e" 2
@@ -60,7 +65,7 @@ SHA="$(printf '%s\n' "$ATTEST" | sha256sum | cut -d' ' -f1)"
 cmd="sh /e2e/config/run-e2e.sh --run-id $RUN_ID --owner $(id -u):$(id -g)"
 for a in "$@"; do cmd+=" $(printf '%q' "$a")"; done
 set +e
-make e2e cmd="$cmd"
+make e2e cmd="$cmd" ${REPORT:+report="$REPORT"}
 rc=$?
 set -e
 # (the grant is removed by the EXIT trap - on this path, the RUN INVALID path and any failure)

@@ -3,8 +3,10 @@
 # project's tests (app/tests/playwright, read-only at /e2e/tests) inside setup's Playwright service. The framework's
 # runner contract (runner/contract.json, tf-runner/1) says how: the config (the project's tests/playwright/tf.config.ts,
 # else the kit's), the working directory, the unit gates of each mode, run-target and the unified reporter; the work
-# copy holds <work>/playwright and <work>/test-framework side by side, as on the host (@tf/* = ../test-framework/*).
-# A project without the framework is refused: setup runs e2e only through it. Entries:
+# copy holds <work>/playwright and <work>/test-framework side by side, as on the host (@tf/* = ../test-framework/*), and
+# <work>/project.json, the project's manifest (tests/project.json, staged by make e2e read-only at /e2e/manifest), where
+# the framework's kit reads it (test-framework-v2). A developer's run also hands the kit the facts make autotest-prepare
+# measured (tf facts) as TF_FACTS. A project without the framework is refused: setup runs e2e only through it. Entries:
 #
 #   DEVELOPER MACHINE - make autotest-e2e (on the host; checks the containers before and after the run):
 #     make autotest-e2e | make autotest-e2e tests/sanity | make autotest-e2e --read-only
@@ -29,15 +31,17 @@
 #
 # A bare `make e2e` is refused: on a developer machine it has no --run-id and no grant; its default
 # PLAYWRIGHT_COMMAND (--server-ops-session) is refused outside a session (AUTOTEST_SESSION is off).
-# E2E_CONFIG_DIR / E2E_TESTS_DIR / E2E_FRAMEWORK_DIR exist only so tests/autotest/test-scripts.sh can run this with fakes.
+# E2E_CONFIG_DIR / E2E_TESTS_DIR / E2E_FRAMEWORK_DIR / E2E_MANIFEST_DIR exist only so tests/autotest/test-scripts.sh can
+# run this with fakes.
 set -eu
 CONFIG="${E2E_CONFIG_DIR:-/e2e/config}"
 TESTS="${E2E_TESTS_DIR:-/e2e/tests}"
 FRAMEWORK="${E2E_FRAMEWORK_DIR:-/e2e/framework}"
+MANIFEST="${E2E_MANIFEST_DIR:-/e2e/manifest}"
 . "$CONFIG/e2e-lib.sh"
 die() { echo "run-e2e: $1" >&2; exit "${2:-3}"; }
 # What this setup offers the framework (docker/project.mk SETUP_CAPABILITIES says the same).
-TF_CAPABILITIES="test-framework-v1"
+TF_CAPABILITIES="test-framework-v2"
 TF_CONTRACT="$FRAMEWORK/runner/contract.json"
 
 # Traces, saved sessions, screenshots and reports can hold cookies and tokens: private files only
@@ -95,6 +99,9 @@ read_tf_contract "$CONFIG/tf-contract.cjs" "$TF_CONTRACT" $TF_CAPABILITIES \
   || die "refusing: $TF_CONTRACT is not a contract this setup runs (see above)" 2
 # The project's shop overlay: tests/playwright/shop.ts (the env repo holds one shop's tests).
 [ -f "$TESTS/shop.ts" ] || die "no shop config: $TESTS/shop.ts" 2
+# The manifest's staging directory (test-framework-v2): make e2e mounts it in every mode, empty when the project has no
+# tests/project.json. Without the mount the kit would check fewer isolation sentinels than the declared seeds promise.
+[ -d "$MANIFEST" ] || die "$MANIFEST is not mounted - setup stages the project's manifest there (make e2e)" 2
 
 # Workers (Server OPS session and stage/live run only): Server OPS decides per run (AUTOTEST_WORKERS, 1..8,
 # 2026-11-30 contract); without it the project's AUTOTEST_WORKERS_DEFAULT (env/common.env via setup's autotest overlay),
@@ -149,6 +156,19 @@ tar -C "$FRAMEWORK" --exclude=./node_modules --exclude=./reports --exclude=./pla
     --exclude=.env --exclude='.env.*' --exclude=fixtures/.auth -cf - . | tar -C "$TFW" -xf -
 leaked="$(find "$WORK" \( -name .env -o -name '.env.*' -o -path '*/fixtures/.auth' \) -print | head -n 1)"
 [ -z "$leaked" ] || die "credentials leaked into the work copy (${leaked#"$WORK"/})"
+# test-framework-v2: the framework's inputs next to the tests, where the kit reads them. <work>/project.json: the project's
+# manifest as make e2e staged it (none: the project takes nothing shared; the kit reads <SHOP_CONFIG_DIR>/../project.json).
+# <work>/facts.json: a developer's run only, the facts make autotest-prepare measured (tf facts) and left in $DATA, named
+# in TF_FACTS below (a session and a stage/live run have none: the kit then stops at a selector or page with variants).
+# Regular files only, never a link.
+copy_input() {
+  [ ! -L "$1" ] || die "$1 is a link - refusing" 2
+  [ -e "$1" ] || return 0
+  [ -f "$1" ] || die "$1 is not a regular file - refusing" 2
+  cp "$1" "$2"
+}
+copy_input "$MANIFEST/project.json" "$WORK/project.json"
+[ "$SESSION" = 1 ] || [ "$EXTERNAL" = 1 ] || copy_input "$DATA/facts.json" "$WORK/facts.json"
 # Browser profiles and other temporary files go to the data directory, not the 256 MB /tmp.
 export TMPDIR="$DATA/tmp"
 
@@ -218,7 +238,9 @@ unset AUTOTEST_READ_ONLY PW_READ_ONLY_TARGET AUTOTEST_TARGET_GRANT PROJECT_TEST_
   SELENIUM_REMOTE_URL SELENIUM_REMOTE_CAPABILITIES SELENIUM_REMOTE_HEADERS PLAYWRIGHT_PROXY_BYPASS_FOR_TESTING \
   PLAYWRIGHT_DISABLE_FORCED_CHROMIUM_PROXIED_LOOPBACK PW_TEST_CONNECT_WS_ENDPOINT PW_TEST_CONNECT_HEADERS \
   PW_TEST_CONNECT_EXPOSE_NETWORK PW_TEST_REUSE_CONTEXT PW_CHROMIUM_ATTACH_TO_OTHER AUTOTEST_UNIT_RUNNER \
-  AUTOTEST_ISOLATION AUTOTEST_HOST_ATTESTATION AUTOTEST_RUN_ID PROJECT_TEST_DIR
+  AUTOTEST_ISOLATION AUTOTEST_HOST_ATTESTATION AUTOTEST_RUN_ID PROJECT_TEST_DIR TF_FACTS
+# The facts the selector and page registries choose version variants from (step 2's copy; never the caller's value).
+[ ! -f "$WORK/facts.json" ] || export TF_FACTS="$WORK/facts.json"
 # The project's own specs (tests/playwright/specs/**/*.spec.ts; they import the framework through @tf/*): ENV=test only,
 # from the same read-only work copy. The framework runs them as its `project` Playwright project (PROJECT_TEST_DIR,
 # explicit here); setup's grep/files selection applies to them as to every spec.
@@ -322,7 +344,8 @@ fi
 
 # 6. Reports: the list on the console and the unified run report - the framework's reporter writes each test into
 # $DATA/report's inbox (TF_REPORT_LIVE=0: no python3 in this image); make autotest-e2e's host side made the report
-# (tf report init) before this run and adds the inbox after it. Attachments under $RESULTS (0700/0600).
+# (tf report init; with report=add the existing report's next pass) before this run and adds the inbox after it.
+# Attachments under $RESULTS (0700/0600).
 rm -rf "$RESULTS"
 mkdir -p "$RESULTS"
 export TF_REPORT_DIR="$DATA/report" TF_REPORT_LIVE=0 TF_REPORT_KIND=e2e

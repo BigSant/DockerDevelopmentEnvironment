@@ -6,6 +6,7 @@ import io
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -36,10 +37,11 @@ class E2eTest(unittest.TestCase):
     def project(self, environment="local", command="npx playwright test --config=/e2e/config/playwright.config.cjs"):
         calls = []
         project = SimpleNamespace(
-            environment=environment, settings={"PLAYWRIGHT_COMMAND": command, "PROJECT_NAME": "alpha", "PLAYWRIGHT_VERSION": "1.61.1"},
+            directory=self.root / "app", environment=environment, settings={"PLAYWRIGHT_COMMAND": command, "PROJECT_NAME": "alpha", "PLAYWRIGHT_VERSION": "1.61.1"},
             process_env={"PROJECT_APP_DIRECTORY": str(self.root / "app"), "PROJECT_CONFIG_DIRECTORY": str(self.root / "app/config"),
                          "PROJECT_DATA_DIRECTORY": str(self.root / "data"),
-                         "PROJECT_E2E_MODULES_DIRECTORY": str(self.root / "app/.generated/e2e/node_modules")},
+                         "PROJECT_E2E_MODULES_DIRECTORY": str(self.root / "app/.generated/e2e/node_modules"),
+                         "PROJECT_E2E_MANIFEST_DIRECTORY": str(self.root / "app/.generated/e2e/manifest")},
             run=lambda args, profiles=None: calls.append((args, profiles)), child_env=lambda: {"PATH": os.environ["PATH"]},
             model=lambda: {"services": {"playwright": {"image": "playwright-1.61.1-abc"}}})
         return project, calls
@@ -127,6 +129,7 @@ class E2eTest(unittest.TestCase):
             project_e2e.run(local, url="https://stage.example.com/", run_env="AUTOTEST_MAIL_CHECK_URL=https://x.example/{project}")
         docker = commands[-1]
         self.assertIn(f"{framework}:/e2e/framework:ro", docker)
+        self.assertIn(f"{self.root / 'app/.generated/e2e/manifest'}:/e2e/manifest:ro", docker, "url= runs get the manifest too")
         self.assertIn("AUTOTEST_MAIL_CHECK_URL=https://x.example/{project}", docker)
         self.assertFalse([item for item in docker if "framework-modules" in item], "the project installs what it requires")
         plain, _ = self.project()
@@ -134,6 +137,54 @@ class E2eTest(unittest.TestCase):
         with patch("subprocess.run", lambda command, **options: commands.append(command) or SimpleNamespace(returncode=0)):
             project_e2e.run(plain, url="https://stage.example.com/")
         self.assertFalse([item for item in commands[-1] if "/e2e/framework" in item], "a project's own runner: no framework")
+        self.assertFalse([item for item in commands[-1] if "/e2e/manifest" in item], "... and no manifest")
+
+    def test_every_run_of_setups_runner_stages_the_manifest_for_the_kit(self):
+        """test-framework-v2: tests/project.json, as project_manifest reads it, staged in .generated/e2e/manifest before
+        the container starts (run-e2e.sh copies it to <work>/project.json); replaced on every run, removed when the
+        project has none; an invalid manifest or a link stops the run before Docker."""
+        local, _ = self.project()
+        test, calls = self.project("test", command="sh /e2e/config/run-e2e.sh --server-ops-session")
+        self.framework(test)
+        manifest = self.root / "app/tests/project.json"
+        staged = self.root / "app/.generated/e2e/manifest/project.json"
+        seen = []
+        test.run = lambda args, profiles=None: (calls.append(args),
+                                                seen.append(staged.read_bytes() if staged.exists() else None))
+        with patch("project_testing.test_project", lambda given: test):
+            text = b'{"schema": 1, "seeds": ["core"], "effectiveVersions": {}}\n'
+            manifest.write_bytes(text)
+            project_e2e.run(local)
+            self.assertEqual(seen[-1], text, "byte for byte, before the container starts (the kit reads keys setup does not)")
+            self.assertEqual(oct(staged.stat().st_mode & 0o777), "0o644")
+            manifest.write_bytes(b'{"schema": 1}\n')
+            project_e2e.run(local)
+            self.assertEqual(seen[-1], b'{"schema": 1}\n', "replaced on every run")
+            manifest.unlink()
+            project_e2e.run(local)
+            self.assertEqual(seen[-1], None, "no manifest: nothing staged (the kit then takes nothing shared)")
+            self.assertTrue(staged.parent.is_dir(), "the mount source exists even then")
+            self.assertEqual([name for name in os.listdir(staged.parent)], [], "no temporary file left behind")
+            count = len(calls)
+            for content, message in (('{"schema": 2}', '"schema" must be 1'), ('{oops', "is not valid JSON"),
+                                     ('{"schema": 1, "seeds": ["../x"]}', "is not a module name")):
+                manifest.write_text(content)
+                with self.subTest(content=content), self.assertRaisesRegex(ValueError, message):
+                    project_e2e.run(local)
+            manifest.unlink()
+            (self.root / "elsewhere.json").write_text('{"schema": 1}')
+            manifest.symlink_to(self.root / "elsewhere.json")
+            with self.assertRaisesRegex(ValueError, "must not be a link"):
+                project_e2e.run(local)
+            self.assertEqual(len(calls), count, "refused before Docker")
+        plain, plain_calls = self.project("test")
+        manifest.unlink()
+        manifest.write_text('{"schema": 1}')
+        shutil.rmtree(staged.parent)
+        with patch("project_testing.test_project", lambda given: plain):
+            project_e2e.run(local)
+        self.assertEqual(len(plain_calls), 1)
+        self.assertFalse(staged.parent.exists(), "a project's own runner: nothing staged")
 
     def test_a_developer_run_gets_the_unified_report_on_the_host(self):
         local, _ = self.project()
@@ -167,6 +218,40 @@ class E2eTest(unittest.TestCase):
             self.assertEqual(calls[-1][0][-4:], ["--run-id", run_id, "--owner", "1000:1000"], "the command itself unchanged")
             with patch.dict(os.environ, {"TF_FAIL": "1"}):
                 project_e2e.run(local, command=developer)  # a report that fails changes nothing about the run
+
+    def test_report_add_adds_the_run_to_the_existing_report(self):
+        local, _ = self.project()
+        test, calls = self.project("test", command="sh /e2e/config/run-e2e.sh --server-ops-session")
+        framework = self.framework(test)
+        run_id = "0123456789abcdef0123456789abcdef"
+        developer = f"sh /e2e/config/run-e2e.sh --run-id {run_id} --owner 1000:1000"
+        report = self.root / "data/playwright/report"
+        with patch("project_testing.test_project", lambda given: test):
+            with self.assertRaisesRegex(ValueError, r"report=add: no report to add to .*without report=add first"):
+                project_e2e.run(local, command=developer, report="add")
+            self.assertEqual((calls, self.tf_calls()), ([], []), "refused before Docker and before tf")
+            (report / "inbox/e2e").mkdir(parents=True)
+            (report / "report.json").write_text("{}")
+            project_e2e.run(local, command=developer, report="add")
+            self.assertEqual(self.tf_calls(), [
+                f"report add --dir {report} --kind e2e --begin",
+                f"report add --dir {report} --kind e2e --format playwright-inbox {report}/inbox/e2e --end --exit-code 0",
+                f"report close --dir {report}"], "no init: the run is the kind's next pass in the same report")
+            self.assertEqual(len(calls), 1)
+            for keywords, message in (({"command": developer, "report": "new"}, "is not one of add"),
+                                      ({"report": "add"}, "make autotest-e2e report=add"),
+                                      ({"command": developer, "report": "add", "url": "https://stage.example.com/"}, "not with url=")):
+                with self.subTest(**keywords), self.assertRaisesRegex(ValueError, message):
+                    project_e2e.run(local, **keywords)
+            contract = json.loads((framework / "runner/contract.json").read_text())
+            del contract["report"]["rerun"]
+            (framework / "runner/contract.json").write_text(json.dumps(contract))
+            with self.assertRaisesRegex(ValueError, r"does not keep the earlier results of a re-run .*report\.rerun"):
+                project_e2e.run(local, command=developer, report="add")
+            self.assertEqual(len(calls), 1, "every refusal comes before Docker")
+            project_e2e.run(local, command=developer)  # without report=add: a new report, as before
+            self.assertEqual(self.tf_calls()[3],
+                             f"report init --dir {report} --run {run_id} --project alpha --target test --kinds e2e --force")
 
     def test_bad_selections_are_refused_before_anything_runs(self):
         local, calls = self.project()
@@ -317,6 +402,8 @@ class MakeArgumentsTest(unittest.TestCase):
         self.assertEqual(self.make("e2e", environment={"url": "https://live.example", "data": "/tmp", "grep": "x", "json": "1",
                                                        "storage_states": "a=/b.json", "container": "c", "cmd": "sh"}),
                          ["e2e"], "nothing exported reaches make e2e")
+        self.assertEqual(self.make("e2e", "report=add"), ["e2e", "--report=add"])
+        self.assertEqual(self.make("e2e", environment={"report": "add"}), ["e2e"], "an exported report= is not given")
         self.assertEqual(self.make("test-prepare", environment={"dump": "/etc/shadow"}), ["test-prepare"])
         self.assertEqual(self.make("test-prepare", "dump=/backups/x.sql"), ["test-prepare", "--dump=/backups/x.sql"])
 

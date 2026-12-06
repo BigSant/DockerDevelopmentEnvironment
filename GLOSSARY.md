@@ -29,7 +29,7 @@ setup's way to run a project's e2e tests through the shared test framework in EN
 _Avoid_: autotest scripts (the copies projects used to carry), bin/autotest-*
 
 **Shared test framework**:
-The test-framework repository, a git submodule at `app/tests/test-framework` (next to `app/tests/playwright`), the only thing the e2e runner runs. Its runner contract (`runner/contract.json`, `tf-runner/1`, setup capability `test-framework-v1`) tells setup the config (the project's `tf.config.ts`, else the kit's), the unit gates, run-target and the unified reporter; without the contract, setup refuses the run. It is mounted read-only at `/e2e/framework` and copied next to the project's tests (`<work>/playwright`, `<work>/test-framework`) so the project's `@tf/*` paths resolve.
+The test-framework repository, a git submodule at `app/tests/test-framework` (next to `app/tests/playwright`), the only thing the e2e runner runs. Its runner contract (`runner/contract.json`, `tf-runner/1`, setup capability `test-framework-v2`) tells setup the config (the project's `tf.config.ts`, else the kit's), the unit gates, run-target and the unified reporter; without the contract, setup refuses the run. It is mounted read-only at `/e2e/framework` and copied next to the project's tests (`<work>/playwright`, `<work>/test-framework`) so the project's `@tf/*` paths resolve; the project's manifest `tests/project.json` goes next to them as `<work>/project.json`, where the framework's kit reads it, and a developer's run gets the facts `make autotest-prepare` measured (`tf facts`) as `TF_FACTS`.
 _Avoid_: kit (one folder of it), new framework (it has a name), `tests/playwright/framework` (the old framework, no longer run)
 
 **Outside-service simulator**:

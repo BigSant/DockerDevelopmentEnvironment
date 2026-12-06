@@ -55,12 +55,35 @@ change (say how). An empty section still releases a patch.
   "seeds": [...]}`) naming every shared stub set and module seed they use (without it nothing shared is loaded), delete
   their copies of moved stubs and seeds, and drop from their own `test/` scripts what would undo a shared seed (it runs
   before them).
+- **The test framework's kit reads the project's manifest and facts (`test-framework-v2`, replacing `test-framework-v1`).**
+  Every run of setup's e2e runner (`make autotest-e2e`, a session's `make e2e`, `url=` runs) stages the project's
+  `tests/project.json` - the same file, validated the same way, that chose ENV=test's stub sets and seeds; a session's
+  comes from the trusted tree - in `.generated/e2e/manifest/` and mounts it read-only at `/e2e/manifest`; `run-e2e.sh`
+  copies it to `<work>/project.json`, next to `<work>/playwright`, where the kit reads it
+  (`<SHOP_CONFIG_DIR>/../project.json`: the declared seeds' isolation sentinels, `effectiveVersions`). No manifest: the
+  directory stays empty and the kit takes nothing shared; an invalid manifest or a link stops the run before Docker, and
+  a run without the mount stops in the container. `make autotest-prepare` runs the framework's `tf facts` before its
+  database writes, read-only (the SELECT-only `autotest_gate` account in the database container, `PHP_VERSION` in
+  php-fpm, through the verified Docker endpoint); its output stays in `.generated/test/facts.json` (`tf resolve` reads
+  it there), and a developer's run hands a copy to the kit as `TF_FACTS`, from which the selector and page registries
+  choose version variants. A failing `tf facts` stops `make autotest-prepare`. A session and a stage/live run get no
+  facts (a key or page with variants then stops with "no facts"); a `TF_FACTS` from the caller is never used. setup
+  offers `test-framework-v2` only, so a framework whose contract asks for `test-framework-v1` is refused (exit 2).
+  **Projects**: update `tests/test-framework` to a framework that needs `test-framework-v2` (it has `runner/tf facts`),
+  then run `make autotest-prepare` again.
 - **The test framework's core seed runs like a module seed.** `tests/project.json` `"seeds"` may name `core`: the
   framework's `core/seed/*.sql` (PrestaShop core settings every project's ENV=test needs, e.g.
   `PS_SMARTY_FORCE_COMPILE` = `0`) runs with the module seeds' mechanism, first among the shared seeds (after
   `integrations/`, before the modules' seeds and the project's `test/` scripts); the load log names it
   (`SQL (test-framework core): …`), `make autotest-check` simulates it and adds its `seed/sentinels.json` when it has
   one. Every other name is still a module (`modules/<module>/seed/`).
+- **A re-run goes into the existing run report: `make autotest-e2e report=add`.** The run (for example the failed
+  cases again, `args='--grep "CHK-1\b"'`) is added to the unified run report in `data/playwright/report` instead of
+  starting a new one: no `tf report init`, `tf report add --kind e2e --begin` before the container run (the kind's next
+  pass), then the inbox, the end and `close` as before. The framework keeps each re-run case's id and its earlier result
+  in the case's history, so the report holds the full run and its re-runs. It stops before Docker without a report to
+  add to, outside a developer's run of setup's runner, with `url=`, and with a framework whose runner contract has no
+  `report.rerun` (it would overwrite the earlier results). Without `report=add` nothing changes.
 - **ENV=test runs its own after-import scripts after `integrations/`.** `database/after-import/test/` follows the
   integrations' clean-up, so a test script can point an integration that `integrations/` switched off at the simulator.
 - **Mailpit's API for tests (`AUTOTEST_MAIL_API`).** `make autotest-prepare` and a session's `session-env.cjs` give the

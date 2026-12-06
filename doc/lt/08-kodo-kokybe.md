@@ -159,7 +159,7 @@ kuris **neturi savo `config/playwright/`** (arba jis tuščias) – tada setup p
 `config/playwright/` failais (kaip aukščiau) naudoja juos – visas katalogas pakeičia setup'o.
 
 Be framework'o sutarties failo `tests/test-framework/runner/contract.json` (`tf-runner/1`, setup galimybė
-`test-framework-v1`) paleidimas atmetamas dar prieš Docker: „this project has no tests/test-framework (git submodule
+`test-framework-v2`) paleidimas atmetamas dar prieš Docker: „this project has no tests/test-framework (git submodule
 update --init tests/test-framework); setup runs e2e only through the shared test framework“. Senasis
 `tests/playwright/framework` nebeleidžiamas.
 
@@ -195,6 +195,13 @@ Kaip paleidžiama:
 - `SHOP_CONFIG_DIR` visada `<work>/playwright` – ir STAGE/LIVE (`url=`) paleidimuose;
 - `make autotest-e2e` sukuria bendrą paleidimo ataskaitą `.generated/test/data/playwright/report/` (`tf report`, hoste
   reikia `python3`); ataskaitos klaida paleidimo rezultato nekeičia;
+- `make autotest-e2e report=add [args=...]` naujos ataskaitos nekuria, o paleidimą prideda prie esamos – pvz., po
+  pataisymų iš naujo paleistus nepavykusius atvejus (`args='--grep "CHK-1\b|CHK-7\b"'`). Atvejis išlaiko savo id,
+  naujas rezultatas tampa jo rezultatu, o ankstesnis su klaida ir priedais lieka atvejo istorijoje
+  (`cases/<atvejis>/history/<n>/`). Taip galutinė ataskaita turi visą paleidimą ir sėkmingus pakartojimus, o santrauka
+  rodo, kiek atvejų praėjo tik pakartojus. Be esamos ataskaitos, su `url=` arba su framework'u, kurio sutartyje nėra
+  `report.rerun`, paleidimas sustabdomas prieš Docker. Be `report=add` kiekvienas paleidimas pradeda naują ataskaitą,
+  kaip anksčiau;
 - kūrėjo prisijungimų patikra (`.env`, `fixtures/.auth`) apima `tests/playwright` ir `tests/test-framework`; PHPUnit
   kopija `tests/test-framework/` praleidžia.
 
