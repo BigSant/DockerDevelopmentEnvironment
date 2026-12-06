@@ -84,6 +84,14 @@ change (say how). An empty section still releases a patch.
   in the case's history, so the report holds the full run and its re-runs. It stops before Docker without a report to
   add to, outside a developer's run of setup's runner, with `url=`, and with a framework whose runner contract has no
   `report.rerun` (it would overwrite the earlier results). Without `report=add` nothing changes.
+- **e2e workers are setup's, and the Playwright container is sized for them.** Every e2e run gets `--workers` from the
+  run's `AUTOTEST_WORKERS` (`make autotest-e2e workers=N`, `make e2e run_env="AUTOTEST_WORKERS=N"`), else the project's
+  `AUTOTEST_WORKERS_DEFAULT`, else the environment's default: ENV=test 3 (measured 2026-12-06 on 82 e2e cases in a
+  7.7 GiB Docker Desktop VM), otherwise 1. A developer's run no longer takes the framework's own default (4), and the
+  specs' own `--workers` / `-j` in `args=` is refused: use `workers=N`. `PLAYWRIGHT_MEMORY` / `PLAYWRIGHT_CPUS` default
+  to 1152 MB + 448 MB per worker and one CPU per worker plus one (3 workers: 2496m, 4 CPUs; 1 worker: 1600m, 2 CPUs,
+  instead of 2g / 2 for any number; measured: at most 1326 MiB with one worker, 2131 MiB with three); explicit values still win, and the engine memory warning adds up the sized
+  limit. **Projects**: a run that passed `args='--workers=N'` passes `workers=N` now.
 - **ENV=test runs its own after-import scripts after `integrations/`.** `database/after-import/test/` follows the
   integrations' clean-up, so a test script can point an integration that `integrations/` switched off at the simulator.
 - **Mailpit's API for tests (`AUTOTEST_MAIL_API`).** `make autotest-prepare` and a session's `session-env.cjs` give the

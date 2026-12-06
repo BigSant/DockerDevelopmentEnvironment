@@ -265,6 +265,10 @@ check "without report=add make e2e gets no report= (a new report, as before)" te
 launch AUTOTEST_REPORT=add
 check "report=add: make e2e gets report=add (it checks the report and the framework before Docker)" \
   grep -qxE "make e2e cmd=sh /e2e/config/run-e2e.sh --run-id [0-9a-f]{32} --owner $(id -u):$(id -g) --read-only tests/sanity report=add" "$T/log.make"
+check "without workers= make e2e gets no run_env= (the project's default)" test -z "$(grep 'run_env=' "$T/log.make")"
+launch AUTOTEST_RUN_WORKERS=3
+check "workers=3: make e2e gets the run's AUTOTEST_WORKERS (the container is sized for it)" \
+  grep -qxE "make e2e cmd=sh /e2e/config/run-e2e.sh --run-id [0-9a-f]{32} --owner $(id -u):$(id -g) --read-only tests/sanity run_env=AUTOTEST_WORKERS=3" "$T/log.make"
 launch FAKE_DURING_RUN='FAKE_PHP_ID=eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee'
 check "php-fpm recreated DURING the run => RUN INVALID, exit 3, a marker next to the results" \
   test "$rc" = 3 -a -n "$(grep 'RUN INVALID' <<<"$out")" -a -n "$(ls "$P"/.generated/test/data/playwright/RUN-INVALID-*.txt 2>/dev/null)"
@@ -282,6 +286,7 @@ launch_refused "the network is no longer internal" "is not an internal network" 
 launch_refused "php-fpm can connect out at run time" "can open a connection" FAKE_EGRESS=OPEN
 launch_refused "the remote context at run time" "no verified local Docker endpoint" DOCKER_CONTEXT=remote
 launch_refused "report= with another value than add" "is not add" AUTOTEST_REPORT=new
+launch_refused "workers= outside 1..8" "is not 1..8" AUTOTEST_RUN_WORKERS=9
 mv "$ATT" "$ATT.bak"; launch_refused "no attestation" "run make autotest-prepare first"; mv "$ATT.bak" "$ATT"
 printf 'X=1\n' > "$P/tests/playwright/.env"; launch_refused "a developer .env at run time (P7)" "playwright/.env exists"; rm "$P/tests/playwright/.env"
 printf 'X=1\n' > "$P/tests/test-framework/.env"
@@ -343,8 +348,8 @@ check "SELENIUM_REMOTE_URL never reaches playwright (P7/F4)" test -z "$(grep -F 
 check "every attested service is resolved from inside" test "$(grep -c '^probe dns ' "$T/elog.probe")" = 3 -a -n "$(grep -x 'probe dns php-fpm 172.30.0.4' "$T/elog.probe")"
 check "egress probed with the FIXED public targets" grep -qx 'probe egress 1.1.1.1:443 8.8.8.8:53 --name example.com' "$T/elog.probe"
 check "then the full run: no tf.config.ts => the kit's config, list + the unified reporter, in the framework's cwd" \
-  grep -qF "playwright test --config=$CFG --reporter=list,$REP --output=$D/results/test-output --grep-invert=" "$T/elog"
-check "developer machine: the framework's own worker default (no --workers)" test -z "$(grep -- '--workers' "$T/elog")"
+  grep -qF "playwright test --config=$CFG --workers=1 --reporter=list,$REP --output=$D/results/test-output --grep-invert=" "$T/elog"
+check "developer machine: the workers setup sized the container for (nothing given => 1)" grep -q -- "^playwright test --config=$CFG --workers=1 " "$T/elog"
 check "isolated, SHOP_CONFIG_DIR=<work>/playwright, no project spec dir, inherited read-only switch dropped, project packages" \
   grep -q "^playwright test --config=$CFG.*|AUTOTEST_TARGET=test|SHOP_CONFIG_DIR=$WP|AUTOTEST_READ_ONLY=|PROJECT_TEST_DIR=|FO_PASSWORD=Fo-1|.*|NODE_PATH=$D/node_modules|.*|PWD=$TFW|TF_REPORT=$D/report:0:e2e|" "$T/elog"
 e2e 'E2E_STAGE_HOSTS=*.hosting.example shop.other.example'
@@ -391,7 +396,7 @@ check "no manifest mount => refused before anything is deleted (the kit would ch
   test "$rc" = 2 -a -e "$D/work/SENTINEL" -a ! -s "$T/elog" -a -n "$(grep 'not-mounted is not mounted' <<<"$out")"
 e2e --read-only
 check "read-only goes through the contract's run-target with the declared @deploy tag and the unified reporter" \
-  grep -qF "node $RUNTARGET @deploy --read-only -- --config=$CFG --reporter=list,$REP --output=$D/results/test-output|" "$T/elog"
+  grep -qF "node $RUNTARGET @deploy --read-only -- --config=$CFG --workers=1 --reporter=list,$REP --output=$D/results/test-output|" "$T/elog"
 mkdir -p "$E/tests/specs/checkout"; printf 'import { test } from "@tf/kit/fixtures";\n' > "$E/tests/specs/checkout/pay.spec.ts"
 e2e files=specs/checkout/pay.spec.ts
 check "the project's own specs (tests/playwright/specs/**/*.spec.ts) run as the framework's project, from the work copy" \
@@ -401,7 +406,17 @@ check "  ... in the read-only check too" grep -q "^node $RUNTARGET @deploy.*|PRO
 rm -r "$E/tests/specs"
 printf 'export default {};\n' > "$E/tests/tf.config.ts"
 e2e
-check "the project's tf.config.ts (e2e.projectConfig) wins over the kit's config" grep -qF "playwright test --config=$WP/tf.config.ts --reporter=list,$REP " "$T/elog"
+check "the project's tf.config.ts (e2e.projectConfig) wins over the kit's config" grep -qF "playwright test --config=$WP/tf.config.ts --workers=1 --reporter=list,$REP " "$T/elog"
+# A developer's run: make autotest-e2e workers=N reaches the container as AUTOTEST_WORKERS; the project default else.
+e2e AUTOTEST_WORKERS=3
+check "developer machine: the run's AUTOTEST_WORKERS=3 => --workers=3" grep -q -- "^playwright test --config=$WP/tf.config.ts --workers=3 " "$T/elog"
+e2e AUTOTEST_WORKERS_DEFAULT=2
+check "developer machine: the project default AUTOTEST_WORKERS_DEFAULT=2 => --workers=2" grep -q -- "^playwright test --config=$WP/tf.config.ts --workers=2 " "$T/elog"
+# The container is sized for AUTOTEST_WORKERS: the specs' own --workers / -j would outgrow it.
+for a in --workers=4 --workers -j2 -j; do
+  e2e "$a" 4
+  if [ "$rc" = 2 ] && [ ! -s "$T/elog" ] && grep -q "refusing $a: the workers are AUTOTEST_WORKERS" <<<"$out"; then ok; else no "a spec argument $a was accepted (rc=$rc): $out"; fi
+done
 e2e --read-only
 check "  ... in the read-only check too" grep -qF "node $RUNTARGET @deploy --read-only -- --config=$WP/tf.config.ts " "$T/elog"
 rm "$E/tests/tf.config.ts"
@@ -565,7 +580,7 @@ session AUTOTEST_SESSION=on FAKE_SESSION_ENV='NODE_OPTIONS=--require /tmp/x.js\n
 check "session: an unknown key from the session read => refused (parsed, known keys only)" test "$rc" != 0
 
 # ── the overlay passes Server OPS' per-run values into the Playwright container (round 10) ──
-for v in 'AUTOTEST_WORKERS: ${AUTOTEST_WORKERS:-}' 'AUTOTEST_WORKERS_DEFAULT: ${AUTOTEST_WORKERS_DEFAULT:-1}' \
+for v in 'AUTOTEST_WORKERS: ${AUTOTEST_WORKERS:-}' 'AUTOTEST_WORKERS_DEFAULT: ${AUTOTEST_WORKERS_DEFAULT}' \
          'AUTOTEST_EGRESS_PROXY: ${AUTOTEST_EGRESS_PROXY:-}' 'AUTOTEST_EGRESS_ALLOW: ${AUTOTEST_EGRESS_ALLOW:-}' \
          'AUTOTEST_SESSION: ${TEST_SESSION:-off}'; do
   check "the autotest overlay passes into the Playwright container: $v" grep -qF "      $v" "$OVERLAY"

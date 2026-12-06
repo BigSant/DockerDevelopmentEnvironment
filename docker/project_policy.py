@@ -49,6 +49,8 @@ DEFAULTS = {
     # Where nginx-proxy publishes its ports: loopback behind DirectAdmin / the host Nginx,
     # or one interface address (e.g. a VPN) that clients reach directly.
     'PUBLISH_ADDRESS': '127.0.0.1',
+    # The project's Playwright workers of an e2e run when the run names none (E2E_WORKERS_DEFAULT per environment).
+    'AUTOTEST_WORKERS_DEFAULT': '',
 }
 
 # <SERVICE>_MEMORY / <SERVICE>_CPUS with local-machine defaults; stage/prod set them per server.
@@ -59,14 +61,45 @@ RESOURCES = {
     'BACKUP': ('128m', '0.25'),
     # ENV=test's outside-service simulator (WireMock, a JVM; MOCKS=off leaves it out).
     'MOCK': ('384m', '0.5'),
-    # Playwright (make e2e): one browser and its test runner, bounded wherever it runs (ENV=test or url=).
-    'PLAYWRIGHT': ('2g', '2'),
+    # Playwright (make e2e): its test runner and one Chromium per worker, bounded wherever it runs (ENV=test or url=).
+    # Its defaults follow the run's workers (playwright_resources); this pair is only the shape of the table.
+    'PLAYWRIGHT': ('', ''),
 }
 # ENV=test's own defaults: its e2e runs drive 3-4 Playwright workers and their AJAX at once. Measured on a PrestaShop 8
 # shop (2026-12-06, 82 e2e cases): OPcache held at most 244 MB of its 512 MB (interned strings 42 of 64 MB) at 99.8 %
 # hits and an FPM child kept 19-33 MB of its own; 1g left 4 children beside OPcache's 512 MB, 1536m leaves 8 (11
 # without OPcache).
 TEST_RESOURCES = {'PHP': ('1536m', '2')}
+
+# Playwright workers of an e2e run: AUTOTEST_WORKERS (the run's: make autotest-e2e workers=N, make e2e
+# run_env="AUTOTEST_WORKERS=N"), else the project's AUTOTEST_WORKERS_DEFAULT, else this default of the environment.
+# ENV=test: 3, the most that fits a 7.7 GiB Docker Desktop VM beside the stack with the measured sizes below; other
+# environments (url= runs against a real address) keep one worker.
+E2E_WORKERS_DEFAULT = {'test': 3}
+E2E_WORKERS_RANGE = (1, 8)
+# The Playwright container's defaults: the test runner and the reporter, plus one Chromium and one worker process per
+# worker; a CPU per worker and one for the runner. Measured 2026-12-06 on 82 e2e cases of a PrestaShop 9 shop (its
+# heaviest back-office and checkout pages): the container's own use was at most 1326 MiB with one worker and 2131 MiB
+# with three (about 926 + 400 per worker; Chrome of one of three workers was killed at 2g before), CPU 116 % / 173 % on
+# average. The defaults keep 15-20 % above that: 1600m for one worker, 2496m for three, which with ENV=test's other
+# limits still fits a 7.7 GiB Docker Desktop VM (project_health's engine warning adds them up).
+PLAYWRIGHT_BASE_MB = 1152
+PLAYWRIGHT_WORKER_MB = 448
+
+
+def e2e_workers(settings, environment):
+    """The Playwright workers of an e2e run in this environment (1..8)."""
+    value = str(settings.get('AUTOTEST_WORKERS') or settings.get('AUTOTEST_WORKERS_DEFAULT')
+                or E2E_WORKERS_DEFAULT.get(environment, 1))
+    low, high = E2E_WORKERS_RANGE
+    if not re.fullmatch(r'\d+', value) or not low <= int(value) <= high:
+        raise ValueError(f'AUTOTEST_WORKERS / AUTOTEST_WORKERS_DEFAULT must be {low}..{high}, got {value!r}')
+    return int(value)
+
+
+def playwright_resources(workers):
+    """(PLAYWRIGHT_MEMORY, PLAYWRIGHT_CPUS) defaults for a run of `workers` workers."""
+    return f'{PLAYWRIGHT_BASE_MB + workers * PLAYWRIGHT_WORKER_MB}m', str(workers + 1)
 REMOTE_REQUIRED = ('PHP', 'DATABASE', 'WEBSERVER', 'PROXY')
 for _name, (_memory, _cpus) in RESOURCES.items():
     DEFAULTS[f'{_name}_MEMORY'] = ''
@@ -101,8 +134,12 @@ def resolve_resources(settings, values, environment):
     get = lambda key: str(settings.get(key) or '')
     missing = []
     required = is_server(environment) and not files_only(settings)
+    workers = e2e_workers(settings, environment)
+    values['AUTOTEST_WORKERS_DEFAULT'] = str(settings.get('AUTOTEST_WORKERS_DEFAULT') or E2E_WORKERS_DEFAULT.get(environment, 1))
     for name, defaults in RESOURCES.items():
         memory, cpus = TEST_RESOURCES.get(name, defaults) if environment == 'test' else defaults
+        if name == 'PLAYWRIGHT':
+            memory, cpus = playwright_resources(workers)
         explicit_memory = get(f'{name}_MEMORY')
         explicit_cpus = get(f'{name}_CPUS')
         if required and name in REMOTE_REQUIRED:

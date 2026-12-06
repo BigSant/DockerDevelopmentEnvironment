@@ -84,6 +84,7 @@ Setup repozitorijoje yra dvi komandos be `make`:
 | `make autotest-check` | Be Docker, DB ir tinklo: projekto e2e nustatymai (`shop.ts`, `E2E_SHOP`, `boPath`), `egress-allow.txt`, modulių peržiūra pagal rinkinį ir after-import SQL rezultatas pagal `shop.ts` žymeklius. `make test-prepare` paleidžia pirmą. |
 | `make autotest-prepare` | Setup'o e2e paleidiklis: po `make test-prepare` įrodo, kad `ENV=test` neturi kelio į išorę, testinėje DB sukuria naujus BO/FO slaptažodžius ir žymeklį, įdiegia paleidiklio npm paketus. |
 | `make autotest-e2e [args='tests/sanity --read-only']` | Framework'o testai `ENV=test`; konteineriai patikrinami prieš ir po paleidimo (pasikeitę – `RUN INVALID`). |
+| `make autotest-e2e workers=N [args=...]` | Tas pats su N Playwright workerių (1–8; numatyta `AUTOTEST_WORKERS_DEFAULT`, `ENV=test` – 3); pagal juos dydinamas ir Playwright konteineris. `args='--workers=N'` atmetamas. |
 | `make autotest-e2e report=add [args=...]` | Tas pats, bet paleidimas pridedamas prie esamos bendros ataskaitos (pvz., pataisytų atvejų pakartojimas); ankstesni rezultatai lieka atvejų istorijoje. Be esamos ataskaitos sustabdoma prieš Docker. |
 | `make autotest-egress-probe` | Veikiančios `ENV=test` aplinkos patikra be rašymo: niekas, išskyrus nginx-proxy, neturi kelio į išorę. |
 | `make mock-status ENV=test` / `make mock-reset ENV=test` | Išorės paslaugų imitatorius (`ENV=test`, nebent `MOCKS=off`): rinkiniai, vardai, stub'ai, neatpažintos užklausos; stub'ų, scenarijų ir užklausų žurnalo atstatymas. |

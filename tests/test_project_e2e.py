@@ -17,6 +17,7 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "docker"))
 import project_e2e
+from project_policy import playwright_resources, resolve_policy
 import project_testing
 from project_bootstrap import certificate_is_valid, self_signed_certificate, test_host_options
 
@@ -37,7 +38,10 @@ class E2eTest(unittest.TestCase):
     def project(self, environment="local", command="npx playwright test --config=/e2e/config/playwright.config.cjs"):
         calls = []
         project = SimpleNamespace(
-            directory=self.root / "app", environment=environment, settings={"PLAYWRIGHT_COMMAND": command, "PROJECT_NAME": "alpha", "PLAYWRIGHT_VERSION": "1.61.1"},
+            directory=self.root / "app", environment=environment,
+            # as the policy resolves them: one worker outside ENV=test (project_policy.playwright_resources)
+            settings={"PLAYWRIGHT_COMMAND": command, "PROJECT_NAME": "alpha", "PLAYWRIGHT_VERSION": "1.61.1",
+                      "PLAYWRIGHT_MEMORY": playwright_resources(1)[0], "PLAYWRIGHT_CPUS": playwright_resources(1)[1]},
             process_env={"PROJECT_APP_DIRECTORY": str(self.root / "app"), "PROJECT_CONFIG_DIRECTORY": str(self.root / "app/config"),
                          "PROJECT_DATA_DIRECTORY": str(self.root / "data"),
                          "PROJECT_E2E_MODULES_DIRECTORY": str(self.root / "app/.generated/e2e/node_modules"),
@@ -80,7 +84,8 @@ class E2eTest(unittest.TestCase):
         with patch("project_testing.test_project", lambda project, overrides=None: given.append(overrides) or test):
             project_e2e.run(local, memory="3072m", run_env="AUTOTEST_WORKERS=4 AUTOTEST_EGRESS_PROXY=http://egress:3128 "
                                                           "AUTOTEST_EGRESS_ALLOW=fonts.googleapis.com:443,*.gstatic.com:443")
-        self.assertEqual(given, [{"PLAYWRIGHT_MEMORY": "3072m"}], "the memory renders into the model, as PLAYWRIGHT_MEMORY")
+        self.assertEqual(given, [{"PLAYWRIGHT_MEMORY": "3072m", "AUTOTEST_WORKERS": "4"}],
+                         "the memory and the workers render into the model (PLAYWRIGHT_MEMORY, the container's size)")
         arguments = calls[0][0]
         for pair in ("AUTOTEST_WORKERS=4", "AUTOTEST_EGRESS_PROXY=http://egress:3128",
                      "AUTOTEST_EGRESS_ALLOW=fonts.googleapis.com:443,*.gstatic.com:443"):
@@ -281,16 +286,29 @@ class E2eTest(unittest.TestCase):
         self.assertEqual(docker[docker.index("playwright-1.61.1-abc"):],
                          ["playwright-1.61.1-abc", "playwright", "test", "--config=/e2e/config/playwright.config.cjs",
                           "--grep=@stage", "--reporter=list,html,json"])
-        for option in (["--memory", "2g"], ["--memory-swap", "2g"], ["--cpus", "2"], ["--pids-limit", "1024"],
+        # One worker by default outside ENV=test: the container is sized for it (project_policy.playwright_resources).
+        memory, cpus = playwright_resources(1)
+        for option in (["--memory", memory], ["--memory-swap", memory], ["--cpus", cpus], ["--pids-limit", "1024"],
                        ["--cap-drop", "ALL"], ["--security-opt", "no-new-privileges:true"]):
             self.assertIn(option, [docker[index:index + 2] for index in range(len(docker))], option)
         self.assertNotIn("0", docker[docker.index("--user") + 1].split(":"), "never root")
         self.assertIn(f"{self.root / 'app/.generated/e2e/node_modules'}:/e2e/tests/node_modules:ro", docker)
-        with patch("subprocess.run", fake):
+        def sized(project, overrides):
+            # what Project(..., run_overrides=) resolves: the policy with the run's own values over the settings
+            values = resolve_policy(dict(overrides), project.environment)
+            return SimpleNamespace(**{**vars(project), "settings": {**project.settings, "PLAYWRIGHT_MEMORY": values["PLAYWRIGHT_MEMORY"],
+                                                                    "PLAYWRIGHT_CPUS": values["PLAYWRIGHT_CPUS"]}})
+        with patch("subprocess.run", fake), patch("project_e2e.sized", sized):
             project_e2e.run(local, url="https://stage.example.com/", memory="3072m", run_env="AUTOTEST_WORKERS=3")
         docker = commands[-1]
         self.assertIn(["--memory", "3072m"], [docker[index:index + 2] for index in range(len(docker))], "the run's own limit")
+        self.assertIn(["--cpus", playwright_resources(3)[1]], [docker[index:index + 2] for index in range(len(docker))],
+                      "the CPUs follow the run's workers")
         self.assertIn(["--env", "AUTOTEST_WORKERS=3"], [docker[index:index + 2] for index in range(len(docker))])
+        with patch("subprocess.run", fake), patch("project_e2e.sized", sized):
+            project_e2e.run(local, url="https://stage.example.com/", run_env="AUTOTEST_WORKERS=2")
+        self.assertIn(["--memory", playwright_resources(2)[0]], [commands[-1][index:index + 2] for index in range(len(commands[-1]))],
+                      "without memory= the container is sized for the run's workers")
         test, _ = self.project("test")
         for url in ("ftp://x", "https://x/ y", "https://user@x/"):
             with self.subTest(url=url), self.assertRaisesRegex(ValueError, "url"):
@@ -320,7 +338,7 @@ class E2eTest(unittest.TestCase):
         self.assertTrue(project_e2e.install(local))
         args = calls[0]
         self.assertEqual(args[-5:], ["playwright-1.61.1-abc", "ci", "--no-audit", "--no-fund", "--ignore-scripts"])
-        for option in (["--cap-drop", "ALL"], ["--read-only"], ["--pids-limit", "1024"], ["--memory", "2g"]):
+        for option in (["--cap-drop", "ALL"], ["--read-only"], ["--pids-limit", "1024"], ["--memory", playwright_resources(1)[0]]):
             self.assertIn(option, [args[index:index + len(option)] for index in range(len(args))], option)
         self.assertNotIn("compose", args, "a one-off container: no Compose project, no network left behind")
         (tests / "package-lock.json").write_text('{"lockfileVersion": 3, "named": 1}')

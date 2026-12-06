@@ -11,7 +11,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / 'docker')]
 from create_project import scaffold
 from project import Project
-from project_policy import MissingLimits, resolve_policy, suggested_limits
+from project_policy import (MissingLimits, PLAYWRIGHT_BASE_MB, PLAYWRIGHT_WORKER_MB, playwright_resources, resolve_policy,
+                            suggested_limits)
 
 LIMITS = {'PHP_MEMORY': '4g', 'PHP_CPUS': '3', 'DATABASE_MEMORY': '8g', 'DATABASE_CPUS': '4',
           'WEBSERVER_MEMORY': '512m', 'WEBSERVER_CPUS': '1', 'PROXY_MEMORY': '256m', 'PROXY_CPUS': '0.5'}
@@ -50,6 +51,27 @@ class ResourcePolicyTest(unittest.TestCase):
             self.assertNotIn('PHP_MEMORY', raised.exception.missing)
             self.assertIn('DATABASE_MEMORY', raised.exception.missing)
         self.assertEqual(resolve_policy({}, 'local')['PHP_MEMORY'], '1g')
+
+    def test_playwright_is_sized_for_the_runs_workers(self):
+        # ENV=test runs 3 workers by default (measured 2026-12-06): the runner, plus a Chromium and a CPU per worker.
+        values = resolve_policy({}, 'test')
+        self.assertEqual(values['AUTOTEST_WORKERS_DEFAULT'], '3')
+        self.assertEqual((values['PLAYWRIGHT_MEMORY'], values['PLAYWRIGHT_CPUS']),
+                         (f'{PLAYWRIGHT_BASE_MB + 3 * PLAYWRIGHT_WORKER_MB}m', '4'))
+        self.assertEqual(playwright_resources(3), (values['PLAYWRIGHT_MEMORY'], '4'))
+        # The run's workers (make autotest-e2e workers=N), then the project's default, then the environment's.
+        self.assertEqual(resolve_policy({'AUTOTEST_WORKERS': '1'}, 'test')['PLAYWRIGHT_MEMORY'], playwright_resources(1)[0])
+        self.assertEqual(resolve_policy({'AUTOTEST_WORKERS_DEFAULT': '2'}, 'test')['PLAYWRIGHT_CPUS'], '3')
+        self.assertEqual(resolve_policy({'AUTOTEST_WORKERS': '4', 'AUTOTEST_WORKERS_DEFAULT': '2'}, 'test')['PLAYWRIGHT_CPUS'], '5')
+        # Outside ENV=test (url= runs) one worker.
+        local = resolve_policy({}, 'local')
+        self.assertEqual((local['AUTOTEST_WORKERS_DEFAULT'], local['PLAYWRIGHT_MEMORY']), ('1', playwright_resources(1)[0]))
+        # An explicit limit wins over the derived one.
+        explicit = resolve_policy({'PLAYWRIGHT_MEMORY': '3g', 'PLAYWRIGHT_CPUS': '1.5'}, 'test')
+        self.assertEqual((explicit['PLAYWRIGHT_MEMORY'], explicit['PLAYWRIGHT_CPUS']), ('3g', '1.5'))
+        for bad in ('0', '9', 'x', '-1'):
+            with self.subTest(workers=bad), self.assertRaisesRegex(ValueError, 'must be 1..8'):
+                resolve_policy({'AUTOTEST_WORKERS': bad}, 'test')
 
     def test_test_keeps_children_for_parallel_e2e_workers(self):
         # ENV=test's PHP_MEMORY default (1536m) keeps 8 FPM children beside a 512 MB OPcache, 11 without it.

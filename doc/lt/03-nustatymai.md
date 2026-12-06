@@ -194,7 +194,8 @@ Keliai `SCHEMA_DIRECTORY`, `POST_IMPORT_SQL_DIRECTORY`, `FIXTURES_DIRECTORY` ska
 | `TEST_COPY_EXCLUDE` | Tuščias | Keliai parduotuvėje per tarpus, kurių nekopijuoti į `ENV=test` kopiją, pvz. `/modules/genericsync/cache`. PrestaShop kopija visada praleidžia `var/cache`, `var/logs`, `cache`; generic aplikacijos savo cache katalogus išvardina čia. |
 | `TEST_TLS` | `mkcert` | `ENV=test` sertifikatas: `mkcert` arba `self-signed` (serveryje, be root diegimo). |
 | `TEST_HOST_ROUTE` | `on` | `ENV=test` domenas hoste: `on` (hosts įrašas ir host Nginx) arba `off` (tik projekto tinkle: jokių publikuotų portų, tinklas `internal`). |
-| `PLAYWRIGHT_MEMORY` / `PLAYWRIGHT_CPUS` | `2g` / `2` | Playwright konteinerio ribos (`make e2e`, ir `url=`). |
+| `PLAYWRIGHT_MEMORY` / `PLAYWRIGHT_CPUS` | 1152 MB + 448 MB kiekvienam workeriui / workerių skaičius + 1 (3 workeriai: `2496m` / `4`, 1 workeris: `1600m` / `2`) | Playwright konteinerio ribos (`make e2e`, ir `url=`); numatytos skaičiuojamos iš paleidimo workerių. |
+| `AUTOTEST_WORKERS_DEFAULT` | `ENV=test`: `3`, kitur `1` | Playwright workeriai, kai paleidimas jų nenurodo (`make autotest-e2e workers=N` – paleidimo `AUTOTEST_WORKERS`, 1–8). |
 | `MOCK_MEMORY` / `MOCK_CPUS` | `384m` / `0.5` | `ENV=test` imitatoriaus (`mock`, WireMock) konteinerio ribos. |
 | `PHPSTAN_BASELINE_FILE` | Tuščias | Konteinerio kelias, kur `make phpstan-baseline` rašo baseline. |
 | `PLAYWRIGHT_COMMAND` | `sh /e2e/config/run-e2e.sh --server-ops-session` (setup'o e2e paleidiklis) arba `npx playwright test` (projektas turi savo `config/playwright/`) | `make e2e` komanda. |
