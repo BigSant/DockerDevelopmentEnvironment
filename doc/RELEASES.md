@@ -13,6 +13,11 @@ change (say how). An empty section still releases a patch.
 
 ## Unreleased
 
+- **`make media-set` reads `MEDIA_SET_PATHS` and `MEDIA_SET_MB` again.** Both were missing from setup's settings
+  registry (`docker/project-settings.yaml`), so a project's own paths (e.g. `img/p/ img/c/`) and its cap were never
+  read: a media set without a data set held only `DEPLOY_PROTECTED_PATHS`, without the product images, and the cap stayed
+  1024 MB. Nothing to change in projects; make the media set again.
+
 ## 10.0.0
 
 - **The shared suites run as the framework resolves them (`test-framework-v3`, replacing `test-framework-v2`).** Before
