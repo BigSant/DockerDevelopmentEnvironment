@@ -13,6 +13,9 @@ from project_prestashop import is_prestashop
 DEFAULTS = {
     'CACHE_MODE': 'auto', 'PHP_OPCACHE': 'auto', 'PHP_APCU': 'auto',
     'PHP_OPCACHE_VALIDATE_TIMESTAMPS': 'auto', 'PHP_OPCACHE_REVALIDATE_FREQ': '0',
+    # OPcache's shared memory, the same for every PHP version (runtime/php-policy/90-cache.ini); empty is derived
+    # from PHP_MEMORY (OPCACHE_MEMORY_DEFAULT_MB, at most half of it). Its interned strings buffer is an eighth of it.
+    'PHP_OPCACHE_MEMORY': '',
     'PS_SMARTY_CACHE': 'auto', 'PS_SMARTY_COMPILE': 'auto', 'PS_ASSET_CACHE': 'auto',
     'PS_OBJECT_CACHE': 'auto', 'MAIL_MODE': 'auto', 'HTTP_FORCE_HTTPS': 'auto',
     # After a DB import: shop SSL flag, and the external integrations left enabled (local/test/stage).
@@ -26,7 +29,8 @@ DEFAULTS = {
     'CRON_SCHEDULE': 'on',
     # One time zone for PHP, the database, web servers and cron.
     'TZ': 'Europe/Vilnius',
-    # Xdebug 3 mode (local/test images only); empty resolves to debug there.
+    # Xdebug 3 mode (local/test images only); empty resolves to debug on local and off on test (the e2e and PHPUnit
+    # runs need no debugger; a developer who debugs a case sets debug in env/test.env and restarts, no rebuild).
     'XDEBUG_MODE': '',
     'CONTAINER_LOG_MAX_SIZE': '10m', 'CONTAINER_LOG_MAX_FILES': '3',
     'MIN_FREE_DISK_MB': '1024', 'BACKUP_KEEP_LAST': '5',
@@ -58,10 +62,23 @@ RESOURCES = {
     # Playwright (make e2e): one browser and its test runner, bounded wherever it runs (ENV=test or url=).
     'PLAYWRIGHT': ('2g', '2'),
 }
+# ENV=test's own defaults: its e2e runs drive 3-4 Playwright workers and their AJAX at once. Measured on a PrestaShop 8
+# shop (2026-12-06, 82 e2e cases): OPcache held at most 244 MB of its 512 MB (interned strings 42 of 64 MB) at 99.8 %
+# hits and an FPM child kept 19-33 MB of its own; 1g left 4 children beside OPcache's 512 MB, 1536m leaves 8 (11
+# without OPcache).
+TEST_RESOURCES = {'PHP': ('1536m', '2')}
 REMOTE_REQUIRED = ('PHP', 'DATABASE', 'WEBSERVER', 'PROXY')
 for _name, (_memory, _cpus) in RESOURCES.items():
     DEFAULTS[f'{_name}_MEMORY'] = ''
     DEFAULTS[f'{_name}_CPUS'] = ''
+
+
+# A large PrestaShop 8 shop (47k PHP files) compiles ~600 MB of scripts and ~230 MB of interned strings when every
+# file is cached; its requests use about half of that.
+OPCACHE_MEMORY_DEFAULT_MB = 512
+OPCACHE_MEMORY_RANGE_MB = (64, 4096)
+# What php-fpm keeps outside its children without OPcache: the master process.
+FPM_RESERVED_MB = 128
 
 
 class MissingLimits(ValueError):
@@ -84,7 +101,8 @@ def resolve_resources(settings, values, environment):
     get = lambda key: str(settings.get(key) or '')
     missing = []
     required = is_server(environment) and not files_only(settings)
-    for name, (memory, cpus) in RESOURCES.items():
+    for name, defaults in RESOURCES.items():
+        memory, cpus = TEST_RESOURCES.get(name, defaults) if environment == 'test' else defaults
         explicit_memory = get(f'{name}_MEMORY')
         explicit_cpus = get(f'{name}_CPUS')
         if required and name in REMOTE_REQUIRED:
@@ -109,9 +127,12 @@ def resolve_resources(settings, values, environment):
     values['REDIS_MAXMEMORY_MB'] = values['REDIS_MAXMEMORY_MB'] or str(max(16, int(megabytes(values['REDIS_MEMORY']) * 0.9)))
     if not re.fullmatch(r'[1-9]\d*', values['REDIS_MAXMEMORY_MB']):
         raise ValueError('REDIS_MAXMEMORY_MB must be a positive number of megabytes')
+    php_memory = megabytes(values['PHP_MEMORY'])
+    opcache = resolve_opcache_memory(values, php_memory)
     process = megabytes(values['PHP_FPM_PROCESS_MEMORY'])
-    children = values['PHP_FPM_MAX_CHILDREN'] or str(
-        min(256, max(2, int((megabytes(values['PHP_MEMORY']) - 128) // process))))
+    # OPcache's shared memory counts against the php-fpm container limit: the children share what is left.
+    reserved = max(FPM_RESERVED_MB, opcache if values.get('PHP_OPCACHE') == 'on' else 0)
+    children = values['PHP_FPM_MAX_CHILDREN'] or str(min(256, max(2, int((php_memory - reserved) // process))))
     if re.fullmatch(r'\d+', children):
         count = int(children)
         spare = max(1, count // 4)
@@ -120,6 +141,28 @@ def resolve_resources(settings, values, environment):
         for key, value in defaults.items():
             values[key] = values[key] or value
     return values
+
+
+def resolve_opcache_memory(values, php_memory):
+    """PHP_OPCACHE_MEMORY in MB and the ini values derived from it (PHP_OPCACHE_MEMORY_MB,
+    PHP_OPCACHE_INTERNED_STRINGS_MB); empty = OPCACHE_MEMORY_DEFAULT_MB, at most half of PHP_MEMORY."""
+    low, high = OPCACHE_MEMORY_RANGE_MB
+    if values['PHP_OPCACHE_MEMORY']:
+        size = megabytes(values['PHP_OPCACHE_MEMORY'])
+        if size != int(size) or not low <= size <= high:
+            raise ValueError(f'PHP_OPCACHE_MEMORY must be whole megabytes from {low}m to {high // 1024}g; '
+                             f"got {values['PHP_OPCACHE_MEMORY']!r}")
+        if values.get('PHP_OPCACHE') == 'on' and size >= php_memory:
+            raise ValueError(f"PHP_OPCACHE_MEMORY ({values['PHP_OPCACHE_MEMORY']}) must be smaller than "
+                             f"PHP_MEMORY ({values['PHP_MEMORY']}): OPcache's shared memory is part of the php-fpm container")
+    else:
+        size = max(low, min(OPCACHE_MEMORY_DEFAULT_MB, int(php_memory // 2)))
+        values['PHP_OPCACHE_MEMORY'] = f'{size}m'
+    size = int(size)
+    # The interned strings buffer is carved out of memory_consumption.
+    values['PHP_OPCACHE_MEMORY_MB'] = str(size)
+    values['PHP_OPCACHE_INTERNED_STRINGS_MB'] = str(size // 8)
+    return size
 
 
 def suggested_limits(total_bytes, cpus):
@@ -203,7 +246,7 @@ def resolve_policy(settings, environment):
     if not re.fullmatch(r'[A-Za-z][A-Za-z0-9_+-]*(/[A-Za-z0-9_+-]+)*', values['TZ']):
         raise ValueError('TZ must be a zone name such as Europe/Vilnius or UTC')
     if development:
-        values['XDEBUG_MODE'] = values['XDEBUG_MODE'] or 'debug'
+        values['XDEBUG_MODE'] = values['XDEBUG_MODE'] or ('off' if environment == 'test' else 'debug')
         modes = values['XDEBUG_MODE'].split(',')
         allowed = {'off', 'develop', 'coverage', 'debug', 'gcstats', 'profile', 'trace'}
         if not set(modes) <= allowed or ('off' in modes and len(modes) > 1):

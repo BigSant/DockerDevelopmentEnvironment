@@ -131,8 +131,8 @@ Laiko zonos `.ini` faile nerašyk: ją nustato `TZ` (numatyta `Europe/Vilnius`) 
 
 | Reikšmė | Kas vyksta |
 | --- | --- |
-| tuščia arba `debug` | Derinimas su trigger'iu (numatyta local/test). |
-| `off` | Xdebug išjungtas, PHP greitesnis. |
+| `debug` | Derinimas su trigger'iu (tuščia reikšmė local aplinkoje). |
+| `off` | Xdebug išjungtas, PHP greitesnis (tuščia reikšmė ENV=test aplinkoje). |
 | `debug,profile` | Derinimas ir profiliavimas. Profiliai rašomi į `data/profiling`. |
 
 ```dotenv
@@ -143,6 +143,8 @@ XDEBUG_MODE=debug,profile
 ```bash
 make restart
 ```
+
+ENV=test e2e ir PHPUnit testams Xdebug nereikia, todėl ten numatyta `off`. Kai nori derinti krentantį testą, įrašyk `XDEBUG_MODE=debug` į `env/test.env`, paleisk `make restart ENV=test` ir `make autotest-prepare` (pasikeitęs konteineris turi būti patikrintas iš naujo). Baigęs ištrink eilutę ir pakartok tas pačias komandas.
 
 Image'o perkurti nereikia. Derinimui PhpStorm įjunk klausymąsi (portas `9003`, IDE key `PHPSTORM`), uždėk breakpoint ir pridėk užklausai `XDEBUG_TRIGGER=1`, pvz. `https://demo.local/?XDEBUG_TRIGGER=1`. PhpStorm kelio `/var/www/html` atitikmuo turi būti tavo `public/`. Stage/prod `XDEBUG_MODE` atmetamas.
 
@@ -461,7 +463,7 @@ Taikinys (serveris, kuriame veikia projekto konteineriai) atiduoda Prometheus `m
 - **saugumas**: `ddos_most_connections_ip_count{ip}` – penki adresai su daugiausiai TCP jungčių į 80 ir 443 portus;
 - **DB** (per [DB monitoriaus paskyrą](#db-metrikos)): buffer pool (`sql_*`), lėtos užklausos, lentelių skenavimai ir užklausos pagal bendrą laiką (`database_slow_query_*`, `database_table_scan_query_*`, `database_total_time_query_*`), lėčiausia užklausa, lentelių lock'ai ir I/O, vykdomi sakiniai, prisijungimai;
 - **serveris** (`host`): daugiausiai CPU ir RAM naudojantys procesai (`processes_consuming_cpu`, `processes_consuming_memory` ir jų `_total`), nauji I/O wait skaitikliai ir `setup_server_info` (OS, branduolys, Docker, DB versijos);
-- **PHP** (nauja): php-fpm worker'iai (`setup_php_fpm_processes{state="active"|"idle"}`), eilė (`setup_php_fpm_listen_queue`, `_max`), kiek kartų visi worker'iai buvo užimti (`setup_php_fpm_max_children_reached_total` – kyla, vadinasi, trūksta `pm.max_children`), lėtos užklausos ir priimtos užklausos; OPcache: `setup_php_opcache_hit_rate` (%), atmintis (`setup_php_opcache_memory_bytes{state="used"|"free"|"wasted"}`), scriptai (`setup_php_opcache_cached_scripts`, `_max_cached_keys`), restart'ai pagal priežastį (`setup_php_opcache_restarts_total{reason}` – `oom` reiškia, kad trūksta `opcache.memory_consumption`). Metrikų servisas klausia php-fpm per FastCGI (PHP 8.0+ – atskiru status portu 9001, todėl skaičiai ateina ir tada, kai visi worker'iai užimti; senesnis PHP – per 9000); status kelias lankytojams nepasiekiamas. Apžvalgos kortelė „PHP workers“ rodo užimtumą;
+- **PHP** (nauja): php-fpm worker'iai (`setup_php_fpm_processes{state="active"|"idle"}`), eilė (`setup_php_fpm_listen_queue`, `_max`), kiek kartų visi worker'iai buvo užimti (`setup_php_fpm_max_children_reached_total` – kyla, vadinasi, trūksta `pm.max_children`), lėtos užklausos ir priimtos užklausos; OPcache: `setup_php_opcache_hit_rate` (%), atmintis (`setup_php_opcache_memory_bytes{state="used"|"free"|"wasted"}`), scriptai (`setup_php_opcache_cached_scripts`, `_max_cached_keys`), restart'ai pagal priežastį (`setup_php_opcache_restarts_total{reason}` – `oom` reiškia, kad trūksta OPcache atminties – didink `PHP_OPCACHE_MEMORY`, `hash` – vietų scriptams). Metrikų servisas klausia php-fpm per FastCGI (PHP 8.0+ – atskiru status portu 9001, todėl skaičiai ateina ir tada, kai visi worker'iai užimti; senesnis PHP – per 9000); status kelias lankytojams nepasiekiamas. Apžvalgos kortelė „PHP workers“ rodo užimtumą;
 - **cache** (nauja, tik su `redis` ar `memcached` servisu): Redis – naudojama atmintis ir riba (`setup_redis_memory_used_bytes`, `_max_bytes`), hit rate (`setup_redis_hit_rate`, %), hit'ai ir miss'ai, išmesti dėl ribos raktai (`setup_redis_evicted_keys_total` – kyla, vadinasi, mažas `REDIS_MAXMEMORY_MB`), raktų ir klientų skaičius; memcached – tas pats (`setup_memcached_*`, riba `MEMCACHED_CACHE_MB`). Išjungus servisą grupė dingsta be klaidų;
 - **konteineriai** ir **cron** (naujos): kiekvieno projekto konteinerio būsena, health, restart'ai ir OOM; kiekvienos cron užduoties paskutinis paleidimas, exit kodas ir trukmė. Žr. [Konteineriai, cron ir procesai](#konteineriai-cron-ir-procesai).
 
@@ -491,7 +493,7 @@ Metrikų servisas yra PHP integruotas serveris su 4 worker'iais (`PHP_CLI_SERVER
 | Disk | projekto duomenų disko užimtumas | > 80 % | > 90 % |
 | 5xx / min | serverio klaidos per minutę ir užklausos per minutę | > 0 | ≥ 10 |
 | Response p95 | 95 % užklausų atsakymo laikas (kai yra srautų analizė) | > 1 s | > 3 s |
-| PHP workers | aktyvūs php-fpm procesai / `PHP_FPM_MAX_CHILDREN` (paleisti – pastaboje) | ≥ 80 % ar visi buvo užimti | užklausos laukia eilėje |
+| PHP workers | aktyvūs php-fpm procesai / `PHP_FPM_MAX_CHILDREN` (paleisti – pastaboje), OPcache pataikymai | ≥ 80 % ar visi buvo užimti; OPcache atmintis pilna (< 5 % laisvos ar `oom` restart'as – didink `PHP_OPCACHE_MEMORY`), nėra vietos scriptams ar pataikymų < 90 % po ≥ 1 mln. įkėlimų | užklausos laukia eilėje |
 | Database | prisijungimai ir limitas | > 60 % limito | > 80 % ar DB nepasiekiama |
 | Containers | veikiantys / visi | – | bent vienas sustojęs ar ne `healthy` |
 | Cron | užduotys (tik su `cron` servisu), nepavykusios – pagal pavadinimą | vėluoja paleidimas | paskutinis paleidimas nepavyko |

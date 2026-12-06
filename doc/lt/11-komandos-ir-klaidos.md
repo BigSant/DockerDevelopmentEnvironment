@@ -171,6 +171,8 @@ Pirmiau visada sugeneruok šviežią modelį su `make config`. Testinei aplinkai
 | `prod requires explicit container limits: …` | Įrašyk pasiūlytus `<SERVISAS>_MEMORY/_CPUS` į `env/prod.env` (ar `stage.env`). |
 | `pma on prod requires PMA_ALLOWED_IPS or ALLOWED_IPS` | Įrašyk IP sąrašą arba išimk įrankį iš `SERVICES` toje aplinkoje. |
 | `XDEBUG_MODE applies to local/test only` | Pašalink `XDEBUG_MODE` iš stage/prod env. |
+| `Warning: the Docker engine has … of memory, but the containers … may take …` | Konteinerių limitai netelpa į Docker variklio (Docker Desktop VM) atmintį. Padidink Docker Desktop atmintį arba sumažink limitus, žr. [Docker variklio atmintis](12-cache-ir-hibridines-aplinkos.md#docker-variklio-atmintis). |
+| E2E atsitiktinai krenta su `ECONNREFUSED …:3306` arba `Page crashed`, DB konteineris persikrovęs be klaidos log'e | Docker Desktop VM pritrūko atminties ir nužudė `mysqld` ar Chrome, žr. [Docker variklio atmintis](12-cache-ir-hibridines-aplinkos.md#docker-variklio-atmintis). |
 | `PS_VERSION=… does not match the shop code` | Suderink `PS_VERSION` su kodu. |
 | `Set PS_VERSION in env/common.env` | PS profiliui `PS_VERSION` privalomas. |
 | `PHP … is not supported by PrestaShop …` | PHP versija netinka PS šakai, žr. [suderinamumas](06-aplikacija.md#prestashop-ir-php-suderinamumas). |

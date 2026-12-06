@@ -93,6 +93,7 @@ class PhpFpmStreamsTest(unittest.TestCase):
                # The CORE image's default of zz-setup-global.conf's slowlog variable.
                "-e", "SETUP_FPM_SLOWLOG_TIMEOUT=0",
                "-e", "PHP_APCU=0", "-e", "PHP_OPCACHE_VALIDATE_TIMESTAMPS=1", "-e", "PHP_OPCACHE_REVALIDATE_FREQ=0",
+               "-e", "PHP_OPCACHE_MEMORY_MB=64", "-e", "PHP_OPCACHE_INTERNED_STRINGS_MB=8",
                # The CORE image creates these; a plain php-fpm image does not.
                "--tmpfs", "/usr/local/etc/php/project.r:mode=1777", "--tmpfs", "/usr/local/etc/php/project.r.env:mode=1777",
                # log_errors as setup's php.ini sets it (a plain image leaves it off).

@@ -22,6 +22,28 @@ function overview_value($values, $key)
     return isset($values[$key]) && $values[$key] !== null ? (float) $values[$key] : null;
 }
 
+// What is wrong with php-fpm's OPcache (the PHP workers card warns), or null: memory full (it stops caching or
+// restarts), no room for more scripts, or a low hit rate once warm-up no longer counts.
+function overview_opcache_problem($v)
+{
+    $memory = array();
+    foreach (array('used', 'free', 'wasted') as $state) {
+        $memory[$state] = overview_value($v, 'setup_php_opcache_memory_bytes{state="' . $state . '"}');
+    }
+    $total = array_sum($memory);
+    if (overview_value($v, 'setup_php_opcache_restarts_total{reason="oom"}') > 0 || ($total > 0 && $memory['free'] / $total < 0.05)) {
+        return 'OPcache memory full: raise PHP_OPCACHE_MEMORY';
+    }
+    $keys = overview_value($v, 'setup_php_opcache_max_cached_keys');
+    if (overview_value($v, 'setup_php_opcache_restarts_total{reason="hash"}') > 0
+            || ($keys && overview_value($v, 'setup_php_opcache_cached_scripts') >= $keys)) {
+        return 'OPcache has no room for more scripts';
+    }
+    $rate = overview_value($v, 'setup_php_opcache_hit_rate');
+    $loads = overview_value($v, 'setup_php_opcache_hits_total') + overview_value($v, 'setup_php_opcache_misses_total');
+    return $rate !== null && $rate < 90 && $loads >= 1000000 ? 'OPcache hit rate low' : null;
+}
+
 // The cards: title, state(values) => [level, value text, note] or null (nothing to show), series(values) => number.
 function overview_cards()
 {
@@ -93,11 +115,13 @@ function overview_cards()
             $queue = overview_value($v, 'setup_php_fpm_listen_queue{pool="www"}');
             $reached = overview_value($v, 'setup_php_fpm_max_children_reached_total{pool="www"}');
             $busy = $total ? $active / $total * 100 : 0;
-            return array($queue > 0 ? 'bad' : ($busy >= 80 || $reached > 0 ? 'warn' : 'ok'),
+            $opcache = overview_opcache_problem($v);
+            return array($queue > 0 ? 'bad' : ($busy >= 80 || $reached > 0 || $opcache ? 'warn' : 'ok'),
                 overview_number($active, 0) . ' / ' . overview_number($total, 0),
                 ($max ? 'active of max ' . overview_number($max, 0) . ' · ' . overview_number($running, 0) . ' started · ' : '')
                 . ($queue > 0 ? overview_number($queue, 0) . ' waiting · ' : '') . 'all busy ' . overview_number($reached, 0) . ' times since start'
-                . (($rate = overview_value($v, 'setup_php_opcache_hit_rate')) !== null ? ' · OPcache ' . overview_number($rate) . ' %' : ''));
+                . (($rate = overview_value($v, 'setup_php_opcache_hit_rate')) !== null ? ' · OPcache ' . overview_number($rate) . ' %' : '')
+                . ($opcache ? ' · ' . $opcache : ''));
         }, function ($v) { return overview_value($v, 'setup_php_fpm_processes{pool="www",state="active"}'); }),
         'database' => array('Database', function ($v) {
             $connections = overview_value($v, 'database_connections');

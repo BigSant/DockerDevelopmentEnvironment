@@ -69,9 +69,9 @@ class FastCgi(socketserver.BaseRequestHandler):
             position += sizes[0] + sizes[1]
         self.server.asked.append(params)
         if params["SCRIPT_NAME"] == "/setup-fpm-status" and params["QUERY_STRING"] == "json":
-            body = "Content-Type: application/json\r\n\r\n" + json.dumps(POOL)
+            body = "Content-Type: application/json\r\n\r\n" + json.dumps(getattr(self.server, "pool", POOL))
         elif params["SCRIPT_FILENAME"] == "/opt/setup/runtime/metrics/fpm-opcache.php":
-            body = "Content-Type: application/json\r\n\r\n" + json.dumps(OPCACHE)
+            body = "Content-Type: application/json\r\n\r\n" + json.dumps(getattr(self.server, "opcache", OPCACHE))
         else:
             body = "Status: 404 Not Found\r\nContent-Type: text/plain\r\n\r\nFile not found."
         out = body.encode()
@@ -114,6 +114,36 @@ class PhpGroupTest(EndpointMixin, unittest.TestCase):
         page = fetch(base, "/")[2]
         self.assertIn('data-card="php"><h2>PHP workers</h2><div class="value">4 / 5</div>', page)
         self.assertIn('<section class="card bad" data-card="php">', page)
+
+    def test_the_php_card_warns_when_opcache_is_full_or_misses(self):
+        calm = {**POOL, "listen queue": 0, "max children reached": 0, "active processes": 1, "idle processes": 4}
+        healthy = {"num_cached_scripts": 1500, "max_cached_keys": 130987, "hits": 99000, "misses": 1000,
+                   "opcache_hit_rate": 99.0, "oom_restarts": 0, "hash_restarts": 0, "manual_restarts": 0}
+        memory = {"used_memory": 60000000, "free_memory": 70000000, "wasted_memory": 0}
+        full = {"used_memory": 530000000, "free_memory": 6000000, "wasted_memory": 1000000}
+        cases = {
+            "healthy": (memory, healthy, None),
+            "memory full": (full, healthy, "OPcache memory full: raise PHP_OPCACHE_MEMORY"),
+            "oom restart": (memory, {**healthy, "oom_restarts": 1}, "OPcache memory full: raise PHP_OPCACHE_MEMORY"),
+            "no room for scripts": (memory, {**healthy, "num_cached_scripts": 130987}, "OPcache has no room for more scripts"),
+            "low hit rate": (memory, {**healthy, "hits": 857000, "misses": 469000, "opcache_hit_rate": 64.6}, "OPcache hit rate low"),
+            # Warm-up after a restart: few loads yet.
+            "warming up": (memory, {**healthy, "hits": 20000, "misses": 30000, "opcache_hit_rate": 40.0}, None),
+        }
+        self.fpm.pool = calm
+        base = self.start(METRICS_PHP_FPM_ADDRESS=f"127.0.0.1:{self.fpm.server_address[1]}", PHP_FPM_MAX_CHILDREN="8")
+        for case, (usage, statistics, problem) in cases.items():
+            with self.subTest(case=case):
+                self.fpm.opcache = {"loaded": True, "max_accelerated_files": 100000, "status": {
+                    "opcache_enabled": True, "memory_usage": usage, "opcache_statistics": statistics}}
+                fetch(base, token=TOKEN)
+                page = fetch(base, "/")[2]
+                self.assertIn(f'<section class="card {"warn" if problem else "ok"}" data-card="php">', page)
+                if problem:
+                    self.assertIn(f' · {problem}</div>', page)
+                else:
+                    self.assertNotIn('OPcache memory full', page)
+                    self.assertNotIn('OPcache hit rate low', page)
 
     def test_the_pool_s_max_children_comes_from_setup_s_setting(self):
         base = self.start(METRICS_PHP_FPM_ADDRESS=f"127.0.0.1:{self.fpm.server_address[1]}", PHP_FPM_MAX_CHILDREN="8")

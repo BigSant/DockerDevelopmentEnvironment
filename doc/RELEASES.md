@@ -74,6 +74,38 @@ change (say how). An empty section still releases a patch.
   ("Test service php-fpm-base: container_name must use the test project prefix"): `php-fpm-base` (profile
   `build_only`, built, never started) keeps its name shared across projects. An image build stage is now exempt from the
   container-name rule; every service that runs keeps it.
+- **OPcache is sized once for every PHP version (`PHP_OPCACHE_MEMORY`, default 512m).** Each PHP image's `php.ini` had its
+  own size (5.6–7.4 and 8.2: 256 MB, 20000 files; 8.0, 8.1, 8.3–8.5: 128 MB, 30000 files; all 16 MB of interned
+  strings), and a large PrestaShop 8 shop (47k PHP files) filled 128 MB and its 16 MB string buffer: 85.7 % hits, the
+  rest compiled on every request. The size now comes only from `runtime/php-policy/90-cache.ini`:
+  `opcache.memory_consumption` = `PHP_OPCACHE_MEMORY` (whole MB, `64m` to `4g`; empty: `512m`, at most half of
+  `PHP_MEMORY`), `opcache.interned_strings_buffer` = an eighth of it (64 MB), `opcache.max_accelerated_files` =
+  `100000` (130987 slots), `opcache.max_wasted_percentage` = `10`; the per-version `php.ini` files set none of them,
+  verified on PHP 5.6 to 8.5. With OPcache on, its memory is reserved from `PHP_MEMORY` when the FPM children are
+  derived: `(PHP_MEMORY − max(128 MB, PHP_OPCACHE_MEMORY)) // PHP_FPM_PROCESS_MEMORY` (at least 2), so
+  `PHP_MEMORY=1g` gives 4 children with OPcache and 7 without, `4g` with OPcache 28 (was 31). `PHP_OPCACHE_MEMORY`
+  must be smaller than `PHP_MEMORY` when OPcache is on. `make restart` applies it, even before the images are rebuilt.
+  The live probe reports `opcache.memory_consumption` against `PHP_OPCACHE_MEMORY`. The metrics Overview's PHP
+  workers card warns when OPcache is full (under 5 % free or an `oom` restart: raise `PHP_OPCACHE_MEMORY`), has no room
+  for more scripts, or hits under 90 % after a million loads. **Projects**: nothing to change; a
+  server with OPcache on gets fewer FPM children for the same `PHP_MEMORY` (raise `PHP_MEMORY` or set
+  `PHP_FPM_MAX_CHILDREN` to keep the count). Setup's PHP 5.6 image has no OPcache (as before), so there it changes nothing.
+- **ENV=test runs without Xdebug and with room for parallel e2e workers.** An empty `XDEBUG_MODE` is `off` on ENV=test
+  now (local keeps `debug`): its e2e and PHPUnit runs need no debugger (coverage will come from PCOV, opt-in). To
+  debug a failing case set `XDEBUG_MODE=debug` in `env/test.env`, then `make restart ENV=test` and
+  `make autotest-prepare`; no image is rebuilt. ENV=test's `PHP_MEMORY` default is `1536m` (was `1g`): with OPcache's
+  512 MB the FPM pool keeps 8 children (was 4), 11 without OPcache, for 3-4 Playwright workers and their AJAX.
+  Measured on a PrestaShop 8 shop (82 e2e cases, `PHP_OPCACHE=on`): OPcache held at most 244 MB of its 512 MB (interned
+  strings 42 of 64 MB) with 99.8 % hits, an FPM child kept 19-33 MB of its own. **Projects**: nothing to change; an
+  explicit `PHP_MEMORY` or `XDEBUG_MODE` in `env/test.env` still wins.
+- **A warning when the containers may not fit the Docker engine's memory.** Each limit holds one container, but Docker
+  Desktop runs them all in one VM: when their real use passed its memory (3.66 GiB against 6.3 GiB of ENV=test limits
+  with Playwright), the VM's kernel killed mysqld (1228M buffer pool) and Chrome during e2e runs, with
+  `OOMKilled=false` and nothing in the host's kernel log, and cases failed at random (`ECONNREFUSED …:3306`, `Page
+  crashed`). On local/test `make up`, `make test-prepare` and `make e2e` (with Playwright) now add up the limits of the
+  containers that start and compare them with `docker info` MemTotal less 512 MB; above it they print the sizes, how
+  much the engine needs and which limits to lower (`DATABASE_MEMORY`, `PLAYWRIGHT_MEMORY`, `PHP_MEMORY`). The documents
+  show how to read the VM's own kernel log (`docker run --rm --privileged alpine dmesg`).
 
 ## 9.1.0
 

@@ -146,7 +146,7 @@ Galioja su `SERVICES=metrics`, žr. [Metrikos](05-servisai.md#metrikos-prometheu
 | Raktas | Numatyta | Ką daro |
 | --- | --- | --- |
 | `TZ` | `Europe/Vilnius` | Viena laiko zona visiems konteineriams, PHP `date.timezone`, DB ir cron. |
-| `XDEBUG_MODE` | `debug` (local/test) | `off` arba sąrašas per kablelį iš `develop`, `coverage`, `debug`, `gcstats`, `profile`, `trace`. Pritaikoma su `make restart`. Stage/prod šis raktas atmetamas. |
+| `XDEBUG_MODE` | `debug` (local), `off` (test) | `off` arba sąrašas per kablelį iš `develop`, `coverage`, `debug`, `gcstats`, `profile`, `trace`. Pritaikoma su `make restart`. Stage/prod šis raktas atmetamas. |
 | `PS_DEBUG_MODE` | Tuščias | Tik PS: `off`, `on`, `ip`. Žr. [PS debug](06-aplikacija.md#prestashop-debug). |
 | `PS_DEBUG_IPS` | Tuščias | Tikslūs IPv4/IPv6 adresai per kablelį, kai `PS_DEBUG_MODE=ip`. |
 
@@ -242,7 +242,7 @@ Stage/prod dar privalomi keturių pagrindinių servisų limitai, žr. [resursai]
 
 ## Cache, resursai ir log'ai
 
-Šių raktų reikšmės ir pirmenybė aprašytos [12 skyriuje](12-cache-ir-hibridines-aplinkos.md): `CACHE_MODE`, `PHP_OPCACHE`, `PHP_APCU`, `PHP_OPCACHE_VALIDATE_TIMESTAMPS`, `PHP_OPCACHE_REVALIDATE_FREQ`, `PS_SMARTY_CACHE`, `PS_SMARTY_COMPILE`, `PS_ASSET_CACHE`, `PS_OBJECT_CACHE`, `CACHE_CLEAR_COMMAND`, `<SERVISAS>_MEMORY`, `<SERVISAS>_CPUS`, `PHP_FPM_*`, `MEMCACHED_CACHE_MB`, `REDIS_MAXMEMORY_MB`, `CONTAINER_LOG_MAX_SIZE`, `CONTAINER_LOG_MAX_FILES`, `MIN_FREE_DISK_MB`, `BACKUP_KEEP_LAST`.
+Šių raktų reikšmės ir pirmenybė aprašytos [12 skyriuje](12-cache-ir-hibridines-aplinkos.md): `CACHE_MODE`, `PHP_OPCACHE`, `PHP_APCU`, `PHP_OPCACHE_VALIDATE_TIMESTAMPS`, `PHP_OPCACHE_REVALIDATE_FREQ`, `PHP_OPCACHE_MEMORY`, `PS_SMARTY_CACHE`, `PS_SMARTY_COMPILE`, `PS_ASSET_CACHE`, `PS_OBJECT_CACHE`, `CACHE_CLEAR_COMMAND`, `<SERVISAS>_MEMORY`, `<SERVISAS>_CPUS`, `PHP_FPM_*`, `MEMCACHED_CACHE_MB`, `REDIS_MAXMEMORY_MB`, `CONTAINER_LOG_MAX_SIZE`, `CONTAINER_LOG_MAX_FILES`, `MIN_FREE_DISK_MB`, `BACKUP_KEEP_LAST`.
 
 ## PHP užklausų ribos
 

@@ -431,7 +431,7 @@ define('_DB_PREFIX_', 'custom_');
         project = SimpleNamespace(run=Mock(), capture=Mock(side_effect=AssertionError('No application probe')))
         with patch('project_policy.preflight_php') as preflight, \
                 patch('project_environment.runtime_directories', return_value=([], set())), \
-                patch('project_images.missing_images', return_value=[]):
+                patch('project_images.missing_images', return_value=[]), patch('project_health.check_engine_memory'):
             start_project(project, timeout=12)
         preflight.assert_called_once_with(project)
         project.run.assert_called_once_with(['up', '-d', '--no-build', '--pull', 'never', '--wait', '--wait-timeout', '12'])
