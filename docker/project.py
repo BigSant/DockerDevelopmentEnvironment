@@ -453,7 +453,7 @@ def main():
                                            "phpstan", "phpstan-baseline", "phpcs", "php-lint", "php-lint-baseline", "psalm", "psalm-baseline", "semgrep", "semgrep-baseline", "security-sqlmap", "e2e", "e2e-install", "doctrine", "doctrine-diff", "doctrine-build",
                                            "restart", "composer", "npm", "cache-clear", "db-backup-prune", "image-prune", "runtime-info",
                                            "db-import", "db-import-plan", "db-restrict-grants", "db-monitor-user", "db-fixtures-load", "db-fixtures-plan", "schema-export", "schema-check",
-                                           "schema-hook-install", "git-hooks", "schema-commit", "schema-resolve", "db-migrate", "db-rollback", "migration-draft", "db-dataset", "db-load", "test-prepare", "test-sync", "phpunit", "release", "deploy-images", "deploy", "deploy-health", "deploy-status", "setup-capabilities", "cron-reload", "tool-access", "pipeline-deploy", "pipeline-rollback", "deploy-variables", "module-pull", "init", "doctor", "pull", "shell", "app-prepare", "app-build", "setup", "ide-init", "ide-refresh", "db-backup", "files-backup", "media-set", "db-pull", "files-pull", "translations-migration", "translations-migrate", "translations-base", "script-migration", "script-migrate", "script-rollback", "mock-status", "mock-reset", "autotest-check", "ssh", "db-prepare", "bootstrap", "test-init", "setup-info", "db-after-load"])
+                                           "schema-hook-install", "git-hooks", "schema-commit", "schema-resolve", "db-migrate", "db-rollback", "migration-draft", "db-dataset", "db-load", "test-prepare", "test-sync", "phpunit", "test", "release", "deploy-images", "deploy", "deploy-health", "deploy-status", "setup-capabilities", "cron-reload", "tool-access", "pipeline-deploy", "pipeline-rollback", "deploy-variables", "module-pull", "init", "doctor", "pull", "shell", "app-prepare", "app-build", "setup", "ide-init", "ide-refresh", "db-backup", "files-backup", "media-set", "db-pull", "files-pull", "translations-migration", "translations-migrate", "translations-base", "script-migration", "script-migrate", "script-rollback", "mock-status", "mock-reset", "autotest-check", "ssh", "db-prepare", "bootstrap", "test-init", "setup-info", "db-after-load"])
     parser.add_argument("--docker-server", help="Existing PhpStorm Docker connection name for ide-init")
     parser.add_argument("--ide-config-directory", type=Path, help="PhpStorm configuration directory for Docker connection discovery")
     parser.add_argument("--command", help="QA command override, parsed as arguments (no shell); ssh: the command to run")
@@ -506,7 +506,16 @@ def main():
     parser.add_argument('--report', choices=['add'], help='e2e (make autotest-e2e report=add): add this run to the existing unified run report instead of starting a new one')
     parser.add_argument('--module', help='phpunit: run only this module suite (or shop)')
     parser.add_argument('--filter', dest='test_filter', help='phpunit: --filter pattern')
-    parser.add_argument('--no-sync', action='store_true', help='phpunit: do not refresh the test application copy first')
+    parser.add_argument('--no-sync', action='store_true', help='phpunit, test kind=phpunit|smarty: do not refresh the test application copy first')
+    parser.add_argument('--kind', help='test: the check kind (e2e, unit-ts, phpunit, phpstan, psalm-taint, deps-audit, '
+                        'exposed-files, leaks, smarty, php-compat, migrations, integrity)')
+    parser.add_argument('--area', help='test: the tests of this area (@area:A; PHPUnit group area:A)')
+    parser.add_argument('--asana', help='test: the tests linked to this Asana task')
+    parser.add_argument('--changed', help='test: what changed since this Git revision')
+    parser.add_argument('--suite', help='test: one suite (PHPUnit suite name; module.M for integrity)')
+    parser.add_argument('--case', help='test: one case (its code, a PHPUnit filter, a check id)')
+    parser.add_argument('--report-dir', help='test: the run report directory (default data/playwright/report of ENV=test)')
+    parser.add_argument('--workers', help='test kind=e2e: Playwright workers (as make autotest-e2e workers=)')
     parser.add_argument('--allow-dirty', action='store_true', help='release: allow uncommitted setup changes (not for real releases)')
     parser.add_argument('--no-transfer', action='store_true', help='deploy-images: images are already on the target')
     parser.add_argument('--release-ref', help='deploy: shop tag or commit to deploy')
@@ -716,6 +725,11 @@ def main():
         elif args.action == "module-pull":
             from project_deploy import module_pull
             module_pull(project, args.name)
+        elif args.action == "test":
+            from project_test_kinds import run_test_kind
+            selection = {name: getattr(args, name) for name in ('area', 'module', 'asana', 'changed', 'suite', 'case')}
+            run_test_kind(project, args.kind or '', selection, report=args.report, report_dir=args.report_dir,
+                          sync=not args.no_sync, workers=args.workers)
         elif args.action == "phpunit":
             from project_testing import run_phpunit
             run_phpunit(project, args.module, args.test_filter, sync=not args.no_sync)

@@ -6,14 +6,27 @@ local. The application copy is refreshed incrementally before each run.
 """
 
 from pathlib import Path
+import hashlib
+import os
 import re
 import shutil
 import subprocess
-import urllib.request
+import tempfile
 
 SUITE_NAMES = ('phpunit.xml', 'phpunit.xml.dist')
-# Setup's PHPUnit when neither the module nor the shop brings one: the newest line for the PHP version.
+# Setup's PHPUnit when neither the module nor the shop brings one: the newest line for the PHP version, pinned to one
+# release and its SHA-256. The phar is fetched when its image is built (docker/phpunit/Dockerfile, ADD --checksum), never
+# at run time: a run copies it out of the image. A new release here is a new pin (version and sha256 together).
 PHPUNIT_FOR_PHP = (((8, 1), '10.5'), ((7, 3), '9.6'), ((7, 2), '8.5'), ((7, 1), '7.5'), ((7, 0), '6.5'), ((5, 6), '5.7'))
+PHPUNIT_PINS = {
+    '10.5': ('10.5.67', '0635a0a340df88ea3a2c4e726a0df14160fbb542550a36cbda70921dbd756f95'),
+    '9.6': ('9.6.39', '4c744cafd21b1a1f85f2a05e764fadba001a7e0758e2369fff71748988aa2187'),
+    '8.5': ('8.5.57', 'f9bf6e8b61bb6eaafe76412da64874421451f568a5a19cd768c32141dcbc7515'),
+    '7.5': ('7.5.20', '472b6e275e4479bab71f2f7744d2e22ace9566a4e3cef37952e4d9c07f6d3a92'),
+    '6.5': ('6.5.14', '3ac5d3234ed2b2dd9aaaa1b33e5c275ce5d7d8f2e07ec7fa930f5036894cc689'),
+    '5.7': ('5.7.27', 'f0300a13f2653bee10b0ce24dbc8d94e65dc9be8966d822b9e455b6b294be16e'),
+}
+PHPUNIT_IMAGE = 'setup-phpunit:{version}'
 
 
 def test_project(project, overrides=None):
@@ -176,28 +189,58 @@ def phpunit_binary(project, config, web_directory):
     return setup_phpunit(project, web_directory)
 
 
-def setup_phpunit(project, web_directory):
+def phpunit_pin(project):
+    """(release, sha256) of setup's PHPUnit for the project's PHP_VERSION."""
     match = re.match(r'(\d+)\.(\d+)', str(project.settings.get('PHP_VERSION', '')))
     if not match:
         raise ValueError('Set PHP_VERSION to choose a PHPUnit version')
     php = (int(match[1]), int(match[2]))
-    version = next((phpunit for minimum, phpunit in PHPUNIT_FOR_PHP if php >= minimum), None)
-    if not version:
+    line = next((phpunit for minimum, phpunit in PHPUNIT_FOR_PHP if php >= minimum), None)
+    if not line:
         raise ValueError(f'No PHPUnit version is known for PHP {match[0]}')
+    return PHPUNIT_PINS[line]
+
+
+def phpunit_image(version, sha256, environment=None):
+    """The image that holds setup's PHPUnit phar of this release, built (fetch + checksum) when it is missing."""
+    image = PHPUNIT_IMAGE.format(version=version)
+    if subprocess.run(['docker', 'image', 'inspect', image], capture_output=True, env=environment).returncode:
+        context = Path(__file__).resolve().parent / 'docker' / 'phpunit'
+        print(f'==> building {image} (PHPUnit {version}, sha256 {sha256[:12]}...)', flush=True)
+        subprocess.run(['docker', 'build', '--quiet', '--label', 'setup.managed=1', '--label', 'setup.service=phpunit',
+                        '--build-arg', f'PHPUNIT_VERSION={version}', '--build-arg', f'PHPUNIT_SHA256={sha256}',
+                        '--tag', image, str(context)], check=True, env={**(environment or os.environ), 'DOCKER_BUILDKIT': '1'})
+    return image
+
+
+def setup_phpunit(project, web_directory):
+    """Container path of setup's PHPUnit in the ENV=test copy: copied out of its image (built with the pinned checksum)
+    into .setup-tools/phpunit-<release>.phar, checked again after the copy."""
+    version, sha256 = phpunit_pin(project)
     target = web_directory / f'.setup-tools/phpunit-{version}.phar'
-    if not target.is_file():
+    if not target.is_file() or hashlib.sha256(target.read_bytes()).hexdigest() != sha256:
         target.parent.mkdir(parents=True, exist_ok=True)
-        url = f'https://phar.phpunit.de/phpunit-{version}.phar'
-        print(f'Downloading PHPUnit {version} from {url}', flush=True)
-        with urllib.request.urlopen(url, timeout=60) as response:
-            data = response.read()
-        if not data.startswith(b'#!/usr/bin/env php'):
-            raise ValueError(f'Unexpected PHPUnit download from {url}')
-        target.write_bytes(data)
+        environment = project.child_env()
+        image = phpunit_image(version, sha256, environment)
+        created = subprocess.run(['docker', 'create', image, '/phpunit.phar'], capture_output=True, text=True, check=True,
+                                 env=environment).stdout.strip()
+        try:
+            with tempfile.TemporaryDirectory(dir=target.parent) as scratch:
+                copy = Path(scratch) / 'phpunit.phar'
+                subprocess.run(['docker', 'cp', f'{created}:/phpunit.phar', str(copy)], check=True, capture_output=True,
+                               env=environment)
+                if hashlib.sha256(copy.read_bytes()).hexdigest() != sha256:
+                    raise ValueError(f'{image}: /phpunit.phar does not match its pinned sha256')
+                copy.chmod(0o644)
+                copy.replace(target)
+        finally:
+            subprocess.run(['docker', 'rm', created], capture_output=True, env=environment)
     return '/var/www/html/' + target.relative_to(web_directory).as_posix()
 
 
-def run_phpunit(project, module=None, test_filter=None, sync=True):
+def run_phpunit(project, module=None, test_filter=None, sync=True, junit=None, group=None):
+    """make phpunit [module=] [filter=]; make test kind=phpunit also passes junit (a host directory: one
+    <suite>.xml per suite, PHPUnit's --log-junit, for the run report) and group (PHPUnit --group, e.g. area:checkout)."""
     from project_bootstrap import initialize_test
     local = project
     test = test_project(project)
@@ -222,11 +265,21 @@ def run_phpunit(project, module=None, test_filter=None, sync=True):
                    '-c', '/var/www/html/' + config.relative_to(test.web_directory).as_posix()]
         if test_filter:
             command += ['--filter', test_filter]
+        if group:
+            command += ['--group', group]
+        if junit is not None:
+            log = test.web_directory / '.setup-tools/junit' / f'{name}.xml'
+            log.parent.mkdir(parents=True, exist_ok=True)
+            log.unlink(missing_ok=True)
+            command += ['--log-junit', '/var/www/html/' + log.relative_to(test.web_directory).as_posix()]
         print(f'==> PHPUnit {name}: {config.relative_to(test.web_directory)} ({binary.rsplit("/", 1)[-1]})', flush=True)
         try:
             test.run(command)
         except subprocess.CalledProcessError:
             failed.append(name)
+        if junit is not None and log.is_file():
+            Path(junit).mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(log, Path(junit) / f'{name}.xml')
     if failed:
         raise ValueError(f'PHPUnit failed: {", ".join(failed)}')
     print(f'PHPUnit passed: {", ".join(sorted(suites))}')

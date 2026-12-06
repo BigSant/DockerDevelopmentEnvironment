@@ -364,6 +364,29 @@ Tas pats Playwright image'as, specai ir konfigūracija, bet `BASE_URL` – nurod
 
 Naršyklė kreipiasi į `https://<testinis domenas>` (`BASE_URL`) projekto tinkle. Ataskaita: `app/.generated/test/data/playwright/report/index.html`, nepavykusių testų medžiaga – `…/playwright/test-results`. Konkretus testas: `make e2e cmd='npx playwright test --config=/e2e/config/playwright.config.cjs --grep checkout'` (perduodama visa komanda, todėl nepamiršk `--config`). Konfigūracija: [Playwright](https://playwright.dev/docs/test-configuration).
 
+### Visos patikrų rūšys viena komanda (`make test kind=`)
+
+Bendras testų framework'as (`tests/test-framework`, jo `docs/08-check-kinds.md`) turi 12 patikrų rūšių. Kiekviena
+paleidžiama ta pačia komanda, o rezultatas patenka į bendrą paleidimo ataskaitą (ta pati, kurią rašo
+`make autotest-e2e`: `.generated/test/data/playwright/report/index.html`):
+
+```bash
+make test kind=leaks                          # paslaptys ir kitų klientų vardai kode
+make test kind=smarty module=prcheckout       # modulio .tpl kompiliuojami parduotuvės Smarty
+make test kind=phpunit case=testTotal report=add   # pridėti prie jau esamos ataskaitos
+```
+
+- Rūšys: `e2e`, `unit-ts`, `phpunit`, `phpstan`, `psalm-taint`, `deps-audit`, `exposed-files`, `leaks`, `smarty`,
+  `php-compat`, `migrations`, `integrity`.
+- Atrankos argumentai visoms rūšims reiškia tą patį: `area=`, `module=`, `asana=`, `changed=<bazė>`, `suite=`, `case=`.
+  Jei rūšis argumento nepalaiko, komanda sustoja ir išvardija, ką palaiko.
+- `report=add` prideda rezultatą prie esamos ataskaitos; be jo pradedama nauja ataskaita.
+- `sync=0` (phpunit, smarty): ENV=test kopija neatnaujinama iš darbinio medžio.
+- Leidžiamų radinių sąrašai yra `config/security/`: `exposed-allow.txt`, `leaks-allow.txt`, `audit-allow.txt`. Formatas:
+  `[taisyklė:]kelias  # priežastis`. Įrašas be priežasties patikrą sustabdo.
+- `leaks` kitų klientų vardų sąrašą skaito iš failo, kurį nurodo `TF_LEAKS_DENY`. Sąrašas niekada necommit'inamas.
+- PHPStan, Psalm ir php-lint konteineris įjungiamas tam paleidimui, jei `SERVICES` jo neturi.
+
 ## D. PHPStan
 
 PHPStan analizuoja kodą ir nieko nekeičia, todėl jis vykdomas įprastoje aplinkoje.

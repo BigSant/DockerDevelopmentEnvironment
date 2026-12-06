@@ -1,0 +1,229 @@
+"""make test kind=<kind>: the dispatcher of the shared test framework's check kinds (docker/project_test_kinds.py), its
+selection arguments, the run report around a kind, the make target, and setup's pinned PHPUnit."""
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+import textwrap
+import unittest
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(ROOT), str(ROOT / 'docker')]
+import project_test_kinds as kinds
+import project_testing
+
+
+FAKE_TF = textwrap.dedent('''\
+    #!/usr/bin/env python3
+    import json, os, sys
+    with open(os.environ['FAKE_TF_LOG'], 'a') as log:
+        log.write(json.dumps(sys.argv[1:]) + '\\n')
+    if sys.argv[1:3] == ['report', 'close']:
+        print('tf report: pass (fake)')
+    sys.exit(int(os.environ.get('FAKE_TF_EXIT', '0')))
+''')
+
+
+class Selection(unittest.TestCase):
+    def test_every_kind_has_a_runner_and_a_selection_rule(self):
+        self.assertEqual(set(kinds.KINDS), set(kinds.APPLIES))
+        self.assertEqual(set(kinds.KINDS) - {'e2e'}, set(kinds.RUNNERS))
+        for kind, names in kinds.APPLIES.items():
+            self.assertLessEqual(names, set(kinds.SELECTORS), kind)
+
+    def test_a_selection_argument_the_kind_does_not_take_is_refused(self):
+        with self.assertRaisesRegex(ValueError, r'kind=phpstan does not take area= \(it takes: changed, module\)'):
+            kinds.check_selection('phpstan', {'area': 'checkout'})
+        with self.assertRaisesRegex(ValueError, r'kind=migrations does not take module= \(it takes: none\)'):
+            kinds.check_selection('migrations', {'module': 'prblog'})
+        with self.assertRaisesRegex(ValueError, 'kind= takes one of'):
+            kinds.check_selection('lint', {})
+
+    def test_the_same_argument_means_the_same_for_every_kind_that_takes_it(self):
+        for kind, names in kinds.APPLIES.items():
+            if 'module' in names:
+                self.assertEqual(kinds.check_selection(kind, {'module': 'prdemo', 'area': None}), {'module': 'prdemo'})
+
+    def test_values_are_checked_before_anything_runs(self):
+        for name, value in (('module', '../etc'), ('changed', 'main;rm -rf /'), ('case', 'a b'), ('area', 'Checkout'),
+                            ('asana', 'abc')):
+            kind = next(k for k, names in kinds.APPLIES.items() if name in names)
+            with self.assertRaisesRegex(ValueError, 'is not a valid value'):
+                kinds.check_selection(kind, {name: value})
+
+
+class Report(unittest.TestCase):
+    def setUp(self):
+        self.work = Path(tempfile.mkdtemp())
+        self.tf = self.work / 'tf'
+        self.tf.write_text(FAKE_TF)
+        self.tf.chmod(0o755)
+        self.log = self.work / 'calls.jsonl'
+        os.environ['FAKE_TF_LOG'] = str(self.log)
+        self.addCleanup(os.environ.pop, 'FAKE_TF_LOG', None)
+        self.addCleanup(os.environ.pop, 'FAKE_TF_EXIT', None)
+
+    def calls(self):
+        return [json.loads(line) for line in self.log.read_text().splitlines()]
+
+    def test_a_kind_gets_a_new_report_its_result_its_end_and_the_close(self):
+        result = self.work / 'cases.json'
+        result.write_text('{}')
+        report = kinds.KindReport(self.tf, self.work / 'report', 'leaks', 'demo')
+        report.begin()
+        report.end(1, [('cases', result, None), ('junit', self.work / 'missing.xml', 'phpunit.x')])
+        steps = [c[1:3] + ([c[c.index('--kind') + 1]] if '--kind' in c else []) for c in self.calls()]
+        self.assertEqual([c[0] for c in steps], ['init', 'add', 'add', 'add', 'close'])
+        init = self.calls()[0]
+        self.assertIn('--kinds', init)
+        self.assertEqual(init[init.index('--kinds') + 1], 'leaks')
+        self.assertIn('--begin', self.calls()[1])
+        self.assertEqual(self.calls()[2][self.calls()[2].index('--format') + 1:][:2], ['cases', str(result)])
+        end = self.calls()[3]
+        self.assertEqual(end[end.index('--exit-code') + 1], '1')
+        self.assertFalse(any(str(self.work / 'missing.xml') in c for c in self.calls()), 'a missing result is not added')
+
+    def test_report_add_is_the_kinds_next_pass_and_needs_a_report(self):
+        report = kinds.KindReport(self.tf, self.work / 'report', 'phpstan', 'demo', add=True)
+        with self.assertRaisesRegex(ValueError, 'report=add: no report to add to'):
+            report.begin()
+        (self.work / 'report').mkdir()
+        (self.work / 'report/report.json').write_text('{}')
+        report.begin()
+        self.assertEqual(self.calls(), [['report', 'add', '--dir', str(self.work / 'report'), '--kind', 'phpstan', '--begin']])
+
+    def test_a_report_failure_never_changes_the_kinds_result(self):
+        os.environ['FAKE_TF_EXIT'] = '3'
+        report = kinds.KindReport(self.tf, self.work / 'report', 'leaks', 'demo')
+        report.begin()
+        report.end(0, [])  # prints the failures, raises nothing
+
+
+class Dispatch(unittest.TestCase):
+    def project(self, app):
+        project = mock.Mock()
+        project.environment = 'local'
+        project.settings = {'PROJECT_NAME': 'demo'}
+        project.process_env = {'PROJECT_APP_DIRECTORY': str(app)}
+        return project
+
+    def framework(self, app):
+        (app / 'tests/test-framework/runner').mkdir(parents=True)
+        (app / 'tests/test-framework/checks').mkdir()
+        tf = app / 'tests/test-framework/runner/tf'
+        tf.write_text(FAKE_TF)
+        tf.chmod(0o755)
+
+    def setUp(self):
+        self.app = Path(tempfile.mkdtemp())
+        os.environ['FAKE_TF_LOG'] = str(self.app / 'calls.jsonl')
+        self.addCleanup(os.environ.pop, 'FAKE_TF_LOG', None)
+
+    def test_a_failing_kind_fails_make_test_after_its_result_is_in_the_report(self):
+        self.framework(self.app)
+        out = self.app / 'out.json'
+        out.write_text('{}')
+        with mock.patch.dict(kinds.RUNNERS, {'leaks': lambda *a: (1, [('cases', out, None)])}):
+            with self.assertRaisesRegex(ValueError, r'make test kind=leaks failed \(exit 1\)'):
+                kinds.run_test_kind(self.project(self.app), 'leaks', {'module': 'prdemo'})
+        calls = [json.loads(line) for line in (self.app / 'calls.jsonl').read_text().splitlines()]
+        self.assertIn(['report', 'add', '--dir', str(self.app / '.generated/test/data/playwright/report'), '--kind', 'leaks',
+                       '--format', 'cases', str(out)], calls)
+        self.assertEqual(calls[-1][:2], ['report', 'close'])
+
+    def test_a_passing_kind_passes(self):
+        self.framework(self.app)
+        with mock.patch.dict(kinds.RUNNERS, {'integrity': lambda *a: (0, [])}):
+            self.assertEqual(kinds.run_test_kind(self.project(self.app), 'integrity', {'case': 'C35'}), 0)
+
+    def test_without_the_framework_nothing_runs(self):
+        with self.assertRaisesRegex(ValueError, 'needs the shared test framework'):
+            kinds.run_test_kind(self.project(self.app), 'leaks', {})
+
+    def test_e2e_is_make_autotest_e2e_with_the_selection_as_playwright_arguments(self):
+        self.framework(self.app)
+        project = self.project(self.app)
+        project.process_env.update(PROJECT_DOCKER_DIRECTORY=str(self.app), PROJECT_WEB_DIRECTORY=str(self.app / 'public'))
+        seen = []
+        with mock.patch.object(kinds.subprocess, 'run', side_effect=lambda command, **kw: seen.append((command, kw)) or
+                               subprocess.CompletedProcess(command, 0)):
+            self.assertEqual(kinds.run_test_kind(project, 'e2e', {'case': 'CF-1'}, report='add', workers='1'), 0)
+        command, options = seen[-1]
+        self.assertTrue(command[1].endswith('docker/autotest/autotest-e2e'))
+        self.assertEqual(command[2], "--grep '(^|\\s|\\])CF\\-1(\\s|$)'")
+        self.assertEqual((options['env']['AUTOTEST_REPORT'], options['env']['AUTOTEST_RUN_WORKERS']), ('add', '1'))
+        with self.assertRaisesRegex(ValueError, 'kind=e2e does not take suite='):
+            kinds.run_test_kind(project, 'e2e', {'suite': 'module.prdemo'})
+
+    def test_make_test_runs_from_local_only(self):
+        project = self.project(self.app)
+        project.environment = 'test'
+        with self.assertRaisesRegex(ValueError, 'runs from ENV=local'):
+            kinds.run_test_kind(project, 'leaks', {})
+
+
+class MakeTarget(unittest.TestCase):
+    def dry(self, *arguments, environment=None):
+        done = subprocess.run(['make', '-n', '-f', str(ROOT / 'docker/project.mk'), 'test', 'PROJECT_DOCKER_DIRECTORY=/x/app',
+                               *arguments], capture_output=True, text=True, env={**os.environ, **(environment or {})})
+        self.assertEqual(done.returncode, 0, done.stderr)
+        return done.stdout
+
+    def test_selection_arguments_reach_the_dispatcher(self):
+        out = self.dry('kind=phpunit', 'module=prdemo', 'case=testOne', 'report=add', 'sync=0')
+        for part in ("--kind='phpunit'", "--module='prdemo'", "--case='testOne'", "--report='add'", '--no-sync', ' test '):
+            self.assertIn(part, out)
+
+    def test_an_inherited_variable_never_selects(self):
+        out = self.dry('kind=leaks', environment={'module': 'prother', 'changed': 'HEAD~9'})
+        self.assertNotIn('prother', out)
+        self.assertNotIn('HEAD~9', out)
+
+
+class PinnedPhpunit(unittest.TestCase):
+    def test_every_phpunit_line_is_pinned_to_a_release_and_its_sha256(self):
+        for _, line in project_testing.PHPUNIT_FOR_PHP:
+            version, sha256 = project_testing.PHPUNIT_PINS[line]
+            self.assertTrue(version.startswith(line + '.'), version)
+            self.assertRegex(sha256, r'^[0-9a-f]{64}$')
+
+    def test_no_phar_is_downloaded_at_run_time(self):
+        source = (ROOT / 'docker/project_testing.py').read_text()
+        self.assertNotIn('urlopen', source)
+        self.assertNotIn('urllib', source)
+        dockerfile = (ROOT / 'docker/docker/phpunit/Dockerfile').read_text()
+        self.assertRegex(dockerfile, r'ADD --checksum=sha256:\$\{PHPUNIT_SHA256\} https://phar\.phpunit\.de/phpunit-\$\{PHPUNIT_VERSION\}\.phar')
+
+    def test_the_php_version_chooses_the_pin(self):
+        project = mock.Mock()
+        project.settings = {'PHP_VERSION': '8.3'}
+        self.assertEqual(project_testing.phpunit_pin(project)[0], '10.5.67')
+        project.settings = {'PHP_VERSION': '7.4'}
+        self.assertEqual(project_testing.phpunit_pin(project)[0], '9.6.39')
+        project.settings = {'PHP_VERSION': '5.5'}
+        with self.assertRaisesRegex(ValueError, 'No PHPUnit version'):
+            project_testing.phpunit_pin(project)
+
+    def test_a_copied_phar_that_does_not_match_its_pin_is_refused(self):
+        web = Path(tempfile.mkdtemp())
+        project = mock.Mock()
+        project.settings = {'PHP_VERSION': '8.3'}
+        project.child_env.return_value = dict(os.environ)
+
+        def docker(command, **_):
+            if command[1] == 'cp':
+                Path(command[3]).write_bytes(b'#!/usr/bin/env php\nnot the pinned release\n')
+            return subprocess.CompletedProcess(command, 0, stdout='container-id\n', stderr='')
+        with mock.patch.object(project_testing, 'phpunit_image', return_value='setup-phpunit:10.5.67'), \
+                mock.patch.object(project_testing.subprocess, 'run', side_effect=docker):
+            with self.assertRaisesRegex(ValueError, 'does not match its pinned sha256'):
+                project_testing.setup_phpunit(project, web)
+        self.assertFalse((web / '.setup-tools/phpunit-10.5.67.phar').exists())
+
+
+if __name__ == '__main__':
+    unittest.main()
