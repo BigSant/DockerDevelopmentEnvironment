@@ -94,6 +94,22 @@ compose_hashes() {
   printf '%s\n' "$out"
 }
 
+# session_egress ID NET_ID: whether container ID is a Server OPS test session's egress proxy (setup-server's
+# start_egress: label setup.egress, on NET and on its own network of its own name and nothing else). The session's
+# browser reaches the allowlisted hosts only through it; it is the session's, not the project's, so it is allowed on
+# NET but left out of the attestation (it starts after make autotest-prepare and is no container of the stack).
+session_egress() {
+  local id="$1" net_id="$2" tag name own got
+  tag="$(dk inspect --format '{{index .Config.Labels "setup.egress"}}' "$id" 2>/dev/null)" || return 1
+  [[ "$tag" =~ ^ts-[0-9a-f]{6,32}$ ]] || return 1
+  name="$(dk inspect --format '{{.Name}}' "$id" 2>/dev/null)" || return 1
+  name="${name#/}"
+  [[ "$name" =~ ^[a-z0-9][a-z0-9_.-]*$ ]] || return 1
+  own="$(dk network inspect --format '{{.Id}}' "$name" 2>/dev/null)" || return 1
+  got="$(dk inspect --format '{{range $k, $v := .NetworkSettings.Networks}}{{$v.NetworkID}} {{end}}' "$id" 2>/dev/null)" || return 1
+  [ "$(tr ' ' '\n' <<<"$got" | awk 'NF' | sort -u | tr '\n' ' ')" = "$(printf '%s\n%s\n' "$net_id" "$own" | sort -u | tr '\n' ' ')" ]
+}
+
 # stack_check HASHES (rounds 4-5, P1): the EXACT network layout of compose project $COMPOSE, running
 # containers or not. Needs `dk`, COMPOSE, NET (<project>-test-network), EDGE (<project>-test-edge).
 #   - NET is internal; every container of the project is on exactly {NET}, nginx-proxy on exactly
@@ -136,7 +152,11 @@ stack_check() {
   done <<<"$list"
   members_net="$(dk network inspect --format '{{range $k, $v := .Containers}}{{$k}} {{end}}' "$NET")" || { echo "docker network inspect failed for $NET" >&2; return 1; }
   members_edge="$(dk network inspect --format '{{range $k, $v := .Containers}}{{$k}} {{end}}' "$EDGE")" || { echo "docker network inspect failed for $EDGE" >&2; return 1; }
-  for id in $members_net; do [[ "$ids" == *" $id "* ]] || { echo "container $id on $NET is not part of compose project $COMPOSE" >&2; return 1; }; done
+  for id in $members_net; do
+    [[ "$ids" == *" $id "* ]] && continue
+    session_egress "$id" "$net_id" && continue
+    echo "container $id on $NET is not part of compose project $COMPOSE" >&2; return 1
+  done
   [ -n "$proxy" ] && [ "$(echo $members_edge)" = "$proxy" ] || { echo "$EDGE must hold exactly nginx-proxy (holds: ${members_edge:-nothing})" >&2; return 1; }
   for svc in database php-fpm webserver nginx-proxy; do
     [[ "$seen" == *" $svc "* ]] || { echo "no $svc container in compose project $COMPOSE" >&2; return 1; }
