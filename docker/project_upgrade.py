@@ -45,7 +45,8 @@ def php_lint(project, php=None, paths=None, baseline=False):
         # Both halves' image and target version follow PHP_LINT_VERSION (docker-compose.yml).
         project.process_env['PHP_LINT_VERSION'] = version
     # The reports: the developer's directory, not one Compose creates for root.
-    (Path(project.process_env['PROJECT_DOCKER_DIRECTORY']) / '.generated/php-lint').mkdir(parents=True, exist_ok=True)
+    qa = project.process_env.get('PROJECT_QA_DIRECTORY') or Path(project.process_env['PROJECT_DOCKER_DIRECTORY']) / '.generated'
+    (Path(qa) / 'php-lint').mkdir(parents=True, exist_ok=True)
     run = lambda service, *arguments: project.run(['run', '--rm', '--no-deps', '--entrypoint', arguments[0], service,
                                                    *arguments[1:]], profiles='php-lint')
     run('php-lint-compat', 'setup-php-lint', 'scope', *selected)

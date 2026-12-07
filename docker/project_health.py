@@ -8,6 +8,9 @@ ENGINE_RESERVED_MB = 512
 
 
 def start_project(project, timeout=90):
+    # First: every later step (the PHP preflight runs the PHP image) needs the images of the current fingerprint.
+    from project_images import require_images
+    require_images(project)
     from project_policy import preflight_php
     preflight_php(project)
     check_engine_memory(project)
@@ -16,8 +19,6 @@ def start_project(project, timeout=90):
     created, replaced = runtime_directories(project)
     if created:
         print("Prepared runtime directories: " + ", ".join(str(path.relative_to(project.root)) for path in created))
-    from project_images import require_images
-    require_images(project)
     project.run(['up', '-d', '--no-build', '--pull', 'never', '--wait', '--wait-timeout', str(timeout)])
     # A running container still holds the root-owned directory that was replaced.
     active = set(project.active_model()['services']) if replaced else set()

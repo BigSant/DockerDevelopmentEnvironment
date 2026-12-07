@@ -91,6 +91,10 @@ case "$1 ${2:-}" in
       *"FROM \`ps_customer\` WHERE id_customer"*) echo "${FAKE_FO_EMAIL:-qa@example.test}" ;;
       *) : ;;
     esac ;;
+  "exec alpha-test-php-fpm")
+    # make autotest-prepare's warm-up inside the network (TEST_HOST_ROUTE=off): curl in php-fpm
+    if [ "${3:-}" = curl ]; then printf '%s\n' "${*:3}" >> "$FAKE_LOG.curl"; printf '%s' "${FAKE_HTTP:-200}"; exit 0; fi
+    echo "fake docker: unexpected '$*'" >&2; exit 64 ;;
   "image ls") echo "playwright-1.61.1-abc123:latest" ;;
   "run --rm")
     for ((i = 1; i <= $#; i++)); do

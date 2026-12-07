@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# The ENV=test stack's attestation now, exactly as make autotest-prepare's stack_check printed it into its state: a
+# session's make e2e (project_autotest.check_attestation) compares the two before a run of a prepared session.
+#   AUTOTEST_PROJECT_ROOT  the environment repository; AUTOTEST_PROJECT_NAME  the stack's PROJECT_NAME (a session's own);
+#   AUTOTEST_RENDERED=1    .generated/compose.test.yaml is already the current model (the caller rendered it)
+set -euo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"
+die() { echo "autotest-attest: $*" >&2; exit "${2:-3}"; }
+ROOT="${AUTOTEST_PROJECT_ROOT:-$PWD}"
+[ -f "$ROOT/env/common.env" ] || die "$ROOT is not an environment repository (no env/common.env)" 2
+cd "$ROOT"
+# shellcheck source=autotest-lib.sh
+. "$HERE/autotest-lib.sh"
+PROJECT="${AUTOTEST_PROJECT_NAME:-}"
+[[ "$PROJECT" =~ ^[a-z0-9][a-z0-9_-]*$ ]] || die "AUTOTEST_PROJECT_NAME '$PROJECT' is not a setup project name" 2
+ENDPOINT="$(docker_endpoint)" || die "no verified local Docker endpoint (see above)"
+dk() { env -u DOCKER_HOST -u DOCKER_CONTEXT docker -H "$ENDPOINT" "$@"; }
+COMPOSE="${PROJECT}-test"
+NET="${PROJECT}-test-network"
+EDGE="${PROJECT}-test-edge"
+HASHES="$(compose_hashes)" || die "the ENV=test compose model could not be hashed (see above)"
+stack_check "$HASHES"

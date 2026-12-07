@@ -61,6 +61,12 @@ def prepare_tests(project, dataset='dev', dump=None, media=None, backup=None):
     if backup:
         from database_anonymise import mode
         mode(project)  # a bad TEST_ANONYMIZE stops here, before anything changes
+    # The images ENV=test starts, of the current fingerprint: checked first (before the copy, the build step that runs the
+    # PHP image and the database start), so a missing one stops here and not as a late failure. ENV=test's first
+    # prepare (no test-init yet: env/test.env may still lack its generated values) checks them right after test-init.
+    from project_images import require_images
+    if (project.directory / '.generated/test/initialized').is_file():
+        require_images(test_project(project))
     # What the project owns for the e2e runner (shop.ts, after-import SQL, egress allowlist, module review) is checked
     # offline first: a problem stops here, before the copy is refreshed or the database loaded.
     from project_autotest_check import autotest_check
@@ -70,6 +76,7 @@ def prepare_tests(project, dataset='dev', dump=None, media=None, backup=None):
     from project_mock import rotate as rotate_mock_ca
     rotate_mock_ca(project)
     test = test_project(project)
+    require_images(test)
     # A session's shop code comes from Git alone: the release layer (PS_RELEASE_PATHS) is added here, after each copy.
     from project_application import release_into_test
     release_into_test(project, test)
@@ -213,11 +220,25 @@ def phpunit_image(version, sha256, environment=None):
     return image
 
 
+def tools_directory(web_directory, *parts):
+    """web_directory/.setup-tools[/parts] as real directories: a link there (the shop's code writes the ENV=test copy
+    while it runs) is removed first, so the host never writes, reads or deletes through it."""
+    path = Path(web_directory)
+    for part in ('.setup-tools', *parts):
+        path = path / part
+        if path.is_symlink() or (path.exists() and not path.is_dir()):
+            path.unlink()
+        path.mkdir(exist_ok=True)
+    return path
+
+
 def setup_phpunit(project, web_directory):
     """Container path of setup's PHPUnit in the ENV=test copy: copied out of its image (built with the pinned checksum)
     into .setup-tools/phpunit-<release>.phar, checked again after the copy."""
     version, sha256 = phpunit_pin(project)
-    target = web_directory / f'.setup-tools/phpunit-{version}.phar'
+    target = tools_directory(web_directory) / f'phpunit-{version}.phar'
+    if target.is_symlink() or (target.exists() and not target.is_file()):
+        target.unlink()
     if not target.is_file() or hashlib.sha256(target.read_bytes()).hexdigest() != sha256:
         target.parent.mkdir(parents=True, exist_ok=True)
         environment = project.child_env()
@@ -268,8 +289,7 @@ def run_phpunit(project, module=None, test_filter=None, sync=True, junit=None, g
         if group:
             command += ['--group', group]
         if junit is not None:
-            log = test.web_directory / '.setup-tools/junit' / f'{name}.xml'
-            log.parent.mkdir(parents=True, exist_ok=True)
+            log = tools_directory(test.web_directory, 'junit') / f'{name}.xml'
             log.unlink(missing_ok=True)
             command += ['--log-junit', '/var/www/html/' + log.relative_to(test.web_directory).as_posix()]
         print(f'==> PHPUnit {name}: {config.relative_to(test.web_directory)} ({binary.rsplit("/", 1)[-1]})', flush=True)
@@ -277,9 +297,12 @@ def run_phpunit(project, module=None, test_filter=None, sync=True, junit=None, g
             test.run(command)
         except subprocess.CalledProcessError:
             failed.append(name)
-        if junit is not None and log.is_file():
+        if junit is not None and log.is_file() and not log.is_symlink():
             Path(junit).mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(log, Path(junit) / f'{name}.xml')
+            # Opened without following a link: PHPUnit (the shop's code) wrote it.
+            descriptor = os.open(log, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+            with os.fdopen(descriptor, 'rb') as reader, open(Path(junit) / f'{name}.xml', 'wb') as writer:
+                shutil.copyfileobj(reader, writer)
     if failed:
         raise ValueError(f'PHPUnit failed: {", ".join(failed)}')
     print(f'PHPUnit passed: {", ".join(sorted(suites))}')

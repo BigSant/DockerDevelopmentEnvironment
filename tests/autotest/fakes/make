@@ -7,6 +7,15 @@
 printf 'make %s\n' "$*" >> "$FAKE_LOG.make"
 case "$*" in
   *"config ENV=test"*) mkdir -p .generated && echo 'services: {}' > .generated/compose.test.yaml ;;
+  # setup's reading of ENV=test (project_autotest.context_lines): FAKE_SESSION, FAKE_HOST_ROUTE, FAKE_PROJECT, FAKE_TESTS,
+  # FAKE_FRAMEWORK, FAKE_STATE, FAKE_TF_PROJECT; FAKE_CONTEXT_FAIL: a missing image (its message, exit 1).
+  *"autotest-context ENV=test"*)
+    if [ -n "${FAKE_CONTEXT_FAIL:-}" ]; then echo "Error: $FAKE_CONTEXT_FAIL" >&2; exit 1; fi
+    state="${FAKE_STATE:-$PWD/.generated/test/data/playwright}"
+    mkdir -p "$state"
+    printf 'session=%s\nhost_route=%s\nproject=%s\nframework=%s\ntests=%s\nstate=%s\ntf_project=%s\n' \
+      "${FAKE_SESSION:-off}" "${FAKE_HOST_ROUTE:-on}" "${FAKE_PROJECT:-alpha}" "${FAKE_FRAMEWORK:-$PWD/tests/test-framework}" \
+      "${FAKE_TESTS:-$PWD/tests/playwright}" "$state" "${FAKE_TF_PROJECT:-$PWD}" ;;
   e2e*)
     [ -n "${FAKE_DURING_RUN:-}" ] && printf '%s\n' "$FAKE_DURING_RUN" > "$FAKE_LOG.state"
     # the grant must exist while the run starts

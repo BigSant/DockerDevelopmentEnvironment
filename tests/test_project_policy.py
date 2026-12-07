@@ -141,7 +141,7 @@ class PolicyTest(unittest.TestCase):
 
     def test_failed_preflight_never_stops_existing_containers(self):
         project=SimpleNamespace(run=Mock())
-        with patch('project_policy.preflight_php',side_effect=ValueError('bad config')):
+        with patch('project_policy.preflight_php',side_effect=ValueError('bad config')), patch('project_images.require_images'):
             with self.assertRaisesRegex(ValueError,'bad config'): start_project(project)
         project.run.assert_not_called()
 
