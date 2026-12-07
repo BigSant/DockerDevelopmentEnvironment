@@ -159,6 +159,18 @@ class AutotestCheckTest(unittest.TestCase):
         (self.root / 'database/after-import/test/027-broken.sql').write_text('UPDATE `${DB_PREFIX}configuration` SET;\n')
         self.assertTrue(self.problems())
 
+    def test_mysql_ignore_statements_are_evaluated(self):
+        # A module that stores a zero date needs INSERT IGNORE in a strict MySQL session (test-framework
+        # docs/06-mocks-and-seeds.md); the check runs it as SQLite's OR IGNORE instead of refusing the file.
+        (self.root / 'database/after-import/test/026-zero-date.sql').write_text(
+            "INSERT IGNORE INTO `${DB_PREFIX}popular_product` (`id_product`) SELECT 1 FROM DUAL;\n"
+            "UPDATE IGNORE `${DB_PREFIX}configuration` SET `value` = '1' WHERE `name` = 'COURIER_SHIPMENT_TEST_MODE';\n")
+        self.assertEqual(self.problems(), [])
+        (self.root / 'database/after-import/test/027-weakens.sql').write_text(
+            "UPDATE IGNORE `${DB_PREFIX}configuration` SET `value` = 'live' WHERE `name` = 'COURIER_WEB_SERVICE_PASSWORD';\n")
+        self.assertTrue(any('COURIER_WEB_SERVICE_PASSWORD' in problem for problem in self.problems()),
+                        'an IGNORE statement is still checked against the sentinels')
+
     def test_shop_named_folder_beside_shop_ts_is_refused(self):
         (self.root / 'tests/playwright/fixture').mkdir()
         self.assertTrue(any('shop-named folder' in problem for problem in self.problems()))
