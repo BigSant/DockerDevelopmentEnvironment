@@ -11,7 +11,9 @@ Every merge to `master` is released by itself once its CI passed (`.github/workf
 `## Unreleased (minor)` something new with nothing to change in projects, `## Unreleased (major)` projects must
 change (say how). An empty section still releases a patch.
 
-## Unreleased (minor)
+## Unreleased
+
+## 10.2.0
 
 - **Static analysis covers everything except the PrestaShop core.** The defaults seeded into a project's `config/`
   now take every module, third-party and native `ps_*` ones too, plus `override/` (and themes where the tool reads
