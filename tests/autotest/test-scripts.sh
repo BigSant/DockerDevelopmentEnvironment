@@ -164,6 +164,11 @@ stack_refused() { local name="$1" why="$2"; shift 2; prepare "$@"; if [ "$rc" !=
 stack_refused "php-fpm also on the edge network" "php-fpm .* is on networks .*allowed exactly" FAKE_PHP_NETS="alpha-test-network alpha-test-edge"
 stack_refused "php-fpm on a SECOND internal network (round 5 P1)" "php-fpm .* is on networks .*allowed exactly" FAKE_PHP_NETS="alpha-test-network other-internal"
 stack_refused "a foreign container on the project network (P1)" "is not part of compose project alpha-test" FAKE_FOREIGN_MEMBER=ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff
+prepare FAKE_EGRESS_MEMBER=fefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefe
+eq "a Server OPS session's egress proxy on the project network is allowed" "$rc" "0"
+check "... and left out of the attestation" bash -c "! grep -rq fefefefefefe '$P/.generated/test/data/playwright/' 2>/dev/null"
+stack_refused "an egress proxy on a third network" "is not part of compose project alpha-test" FAKE_EGRESS_MEMBER=fefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefe FAKE_EGRESS_EXTRA_NET=1
+stack_refused "a container labelled setup.egress with a wrong value" "is not part of compose project alpha-test" FAKE_EGRESS_MEMBER=fefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefe FAKE_EGRESS_TAG=evil
 stack_refused "a second member of the edge network (P1)" "must hold exactly nginx-proxy" FAKE_EDGE_EXTRA=ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff
 stack_refused "php-fpm created from another configuration (P1)" "php-fpm .* was created from another configuration" FAKE_MODEL_PHP_HASH=9999999999999999999999999999999999999999999999999999999999999999
 stack_refused "an inspect error is not an empty list" "docker inspect failed for php-fpm" FAKE_INSPECT_FAIL=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
