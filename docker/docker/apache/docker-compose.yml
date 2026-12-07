@@ -29,6 +29,7 @@ services:
       PROJECT_NAME: ${PROJECT_NAME}
       DOMAIN: ${DOMAIN}
       HTTP_FORCE_HTTPS: ${HTTP_FORCE_HTTPS:-off}
+      PRODUCT_IMAGE_FALLBACK: ${PRODUCT_IMAGE_FALLBACK:-off}
       CACHE_MODE: ${CACHE_MODE:-off}
     depends_on:
       php-fpm:
