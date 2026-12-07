@@ -442,6 +442,7 @@ def check_after_import(project, hooks, sents, prefix, report):
         sql = render_hook(project, path).decode('utf-8')
         sql = re.sub(r'\bNOW\(\)', 'CURRENT_TIMESTAMP', sql)
         sql = re.sub(r'\s+FROM\s+DUAL\b', '', sql, flags=re.I)
+        sql = re.sub(r'\b(INSERT|UPDATE)\s+IGNORE\b', r'\1 OR IGNORE', sql, flags=re.I)  # MySQL IGNORE = SQLite OR IGNORE
         own = path.resolve().is_relative_to(DOCKER_ROOT)
         touched = sorted(name for name in names if re.search(r'\b%s\b' % re.escape(name), sql))
         if own and not touched and re.search(r'\b(PREPARE|CREATE USER)\b', sql):
