@@ -7,7 +7,8 @@
 #   make autotest-prepare            (in the environment repository)
 # In a Server OPS test session (TEST_SESSION=on, session-autotest-v1) the same steps, with the session's own names and
 # data directories (make autotest-context): the specs and the trusted framework of the session, the shop code it was
-# given for tf facts, no npm step (make e2e-install installed the packages), and the results in .generated/test/autotest/
+# given for tf facts, no npm step (make e2e-install installed the packages), the accounts keep the data set's password
+# (a fresh marker of 010's shape, so session-env.cjs still reads the database), and the results in .generated/test/autotest/
 # (0700), which no container mounts writable; make e2e mounts it read-only for the session's runs (project_autotest).
 # With TEST_HOST_ROUTE=off (a session, or a server's ENV=test) nothing is published: the warm-up runs inside the stack's
 # network, from php-fpm to nginx-proxy's attested address.
@@ -162,13 +163,26 @@ is_dev_email "$FO_EMAIL" || die "refusing: the FO account address '$FO_EMAIL' is
 SUBNET="$(dk network inspect "$NET" --format '{{range .IPAM.Config}}{{.Subnet}} {{end}}' | awk '{print $1}')"
 PREFIXES="$(whitelist_prefixes "$SUBNET")" || die "cannot derive whitelist prefixes from the test network subnet '$SUBNET'"
 
-# Passwords and the tie marker: NEW on every run, never stored outside the container env file. The
+# Passwords and the tie marker: NEW on every developer's run, never stored outside the container env file. The
 # marker becomes the FO customer's lastname (letters only: a valid PrestaShop name); the framework's
 # gate logs in and must see it on the identity page (helpers/isolatedTie.ts).
-BO_PASS="Bo$(rand_chars 24)1" || die "could not generate a password"
-FO_PASS="Fo$(rand_chars 24)1" || die "could not generate a password"
-MARKER="Autotest$(rand_chars 16 a-z)" || die "could not generate the tie marker"
-[[ "$BO_PASS" =~ ^Bo[A-Za-z0-9]{24}1$ && "$FO_PASS" =~ ^Fo[A-Za-z0-9]{24}1$ && "$MARKER" =~ ^Autotest[a-z]{16}$ ]] || die "random values have an unexpected shape"
+# A session: the accounts keep the data set's documented password and the marker gets the shape after-import/test
+# 010-e2e-session-accounts.sql gives it, both as session-env.cjs reads them. The session's database then stays usable
+# by a run without this prepare's results (a later prepare that stopped removed them first): such a run reads the
+# accounts there, and a random password would leave it signing in with one the database no longer has. Fresh
+# passwords protect nothing in a session: the shop is reachable inside its internal network only, and test-prepare
+# already gave both accounts the documented one.
+if [ "$SESSION" = on ]; then
+  BO_PASS="$SESSION_PASSWORD"
+  FO_PASS="$SESSION_PASSWORD"
+  MARKER="Autotest$(rand_chars 16 a-p)" || die "could not generate the tie marker"
+  [[ "$MARKER" =~ ^Autotest[a-p]{16}$ ]] || die "random values have an unexpected shape"
+else
+  BO_PASS="Bo$(rand_chars 24)1" || die "could not generate a password"
+  FO_PASS="Fo$(rand_chars 24)1" || die "could not generate a password"
+  MARKER="Autotest$(rand_chars 16 a-z)" || die "could not generate the tie marker"
+  [[ "$BO_PASS" =~ ^Bo[A-Za-z0-9]{24}1$ && "$FO_PASS" =~ ^Fo[A-Za-z0-9]{24}1$ && "$MARKER" =~ ^Autotest[a-z]{16}$ ]] || die "random values have an unexpected shape"
+fi
 bcrypt() { printf '%s' "$1" | dk exec -i "$PHP_CT" php -r 'echo password_hash(stream_get_contents(STDIN), PASSWORD_BCRYPT);'; }
 BO_HASH="$(bcrypt "$BO_PASS")"
 FO_HASH="$(bcrypt "$FO_PASS")"

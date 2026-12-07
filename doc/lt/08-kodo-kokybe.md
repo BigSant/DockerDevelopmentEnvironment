@@ -261,6 +261,11 @@ make test kind=phpstan report=add          # kodo patikros ir ENV=test patikros 
   (sesija ar serverio `ENV=test` be publikuoto porto) puslapiai „pašildomi“ projekto tinkle: `curl` php-fpm konteineryje
   į patvirtintą nginx-proxy adresą. Rezultatai (paskyros `autotest.env`, faktai, aplinkos patvirtinimas) laikomi
   `.generated/test/autotest/` (0700) – jo joks konteineris nemato rašymui; nepavykęs paruošimas senų rezultatų nepalieka.
+  Sesijoje abi paskyros pasilieka rinkinio slaptažodį (`dev12345`, kaip jas palieka `after-import/test` SQL), o žymeklis
+  gauna tą pačią formą (`Autotest` + 16 raidžių `a-p`): todėl ir paleidimas be paruošimo rezultatų (vėlesnis paruošimas
+  sustojo ir juos išvalė) paskyras perskaito (`session-env.cjs`). Server OPS egress proxy (`setup.egress`) leidžiamas
+  sesijos vidiniuose tinkluose (projekto ir edge – sesijoje abu vidiniai), į patvirtinimą neįrašomas; kūrėjo edge tinkle
+  (ne vidiniame) ar kito projekto tinkle jis atmetamas.
 - **`make e2e`** po `make autotest-prepare` sesijoje: pirmiausia patikrina, ar konteineriai tie patys, kuriuos
   patvirtino paruošimas (kitaip – „the ENV=test containers changed since make autotest-prepare … - run it again“; tada
   paruošimą reikia kartoti), tada patikimo framework'o `tf resolve` hoste parenka bendrus rinkinius pagal faktus, o

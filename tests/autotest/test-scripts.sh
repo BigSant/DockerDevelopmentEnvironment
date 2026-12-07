@@ -93,7 +93,7 @@ ln -s "$FAKES/docker" "$T/bin/docker"; ln -s "$FAKES/curl" "$T/bin/curl"; ln -s 
 write_test_env() { printf 'DATABASE_NAME=alpha_test\nDATABASE_USER=alpha\nDATABASE_PASSWORD=pw-$x\nDOMAIN=alpha.test.local\nLOCALHOST_PORT_SSL=8443\n%s' "${1:-}" > "$P/env/test.env"; }
 # prepare [VAR=value ...]: run with a clean environment; result in $out / $rc, logs in $T/log*
 prepare() {
-  : > "$T/log"; : > "$T/sql"; : > "$T/log.curl"; : > "$T/log.tf"
+  : > "$T/log"; : > "$T/sql"; : > "$T/log.curl"; : > "$T/log.tf"; : > "$T/log.bcrypt"
   out="$(env -i PATH="$T/bin:/usr/bin:/bin" HOME="$T" SETUP_DIRECTORY="$T/setup" FAKE_LOG="$T/log" FAKE_SQL="$T/sql" FAKE_SOCK="$SOCK" AUTOTEST_PROJECT_ROOT="$P" "$@" bash "$LIB/autotest-prepare" 2>&1)"
   rc=$?
 }
@@ -116,6 +116,7 @@ check "no docker call inherits DOCKER_HOST/DOCKER_CONTEXT" test -z "$(grep -v '|
 check "npm packages installed by a one-off container on the bridge network" grep -q 'run --rm --network bridge' "$T/log"
 check "warm-up through the published port, name pinned to loopback" grep -q -- '--resolve alpha.test.local:8443:127.0.0.1 .*https://alpha.test.local:8443/' "$T/log.curl"
 check "no password in any docker argument" test -z "$(grep -E 'Bo[A-Za-z0-9]{24}1|Fo[A-Za-z0-9]{24}1|pw-' "$T/log")"
+check "a developer's prepare: fresh random passwords" test "$(grep -cE '^(Bo|Fo)[A-Za-z0-9]{24}1$' "$T/log.bcrypt")" = 2
 # test-framework-v2: the framework's tf facts measures the test copy read-only - the SELECT-only account autotest_gate
 # (no password), through the verified socket and the containers the checks found, never tf's own container lookup
 DKV="env -u DOCKER_HOST -u DOCKER_CONTEXT docker -H unix://$SOCK"
@@ -169,6 +170,21 @@ eq "a Server OPS session's egress proxy on the project network is allowed" "$rc"
 check "... and left out of the attestation" bash -c "! grep -rq fefefefefefe '$P/.generated/test/data/playwright/' 2>/dev/null"
 stack_refused "an egress proxy on a third network" "is not part of compose project alpha-test" FAKE_EGRESS_MEMBER=fefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefe FAKE_EGRESS_EXTRA_NET=1
 stack_refused "a container labelled setup.egress with a wrong value" "is not part of compose project alpha-test" FAKE_EGRESS_MEMBER=fefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefe FAKE_EGRESS_TAG=evil
+# A real session (ts-3b732d6aee52): every network of the model is internal there, the edge network too, and Server OPS
+# joins the proxy to each internal network of the session's compose project - the project network AND the edge network.
+prepare FAKE_EGRESS_MEMBER=fefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefe FAKE_EGRESS_EDGE=1 FAKE_EDGE_INTERNAL=true
+eq "a session's egress proxy on both internal networks of the compose project (project + edge) is allowed" "$rc" "0"
+[ "$rc" = 0 ] || echo "$out"
+check "... and left out of the attestation" bash -c "! grep -rq fefefefefefe '$P/.generated/test/data/playwright/' 2>/dev/null"
+check "... which still names both networks and nginx-proxy alone on the edge" test "$(grep -c '^network ' "$P/.generated/test/data/playwright/stack.attest")" = 2
+stack_refused "an egress proxy on a developer's edge network (not internal)" "is not part of compose project alpha-test" FAKE_EGRESS_MEMBER=fefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefe FAKE_EGRESS_EDGE=1
+stack_refused "an egress proxy on the internal edge with a wrong label" "is not part of compose project alpha-test" FAKE_EGRESS_MEMBER=fefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefe FAKE_EGRESS_EDGE=1 FAKE_EDGE_INTERNAL=true FAKE_EGRESS_TAG=evil
+stack_refused "an egress proxy also on another project's internal network" "is not part of compose project alpha-test" FAKE_EGRESS_MEMBER=fefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefe FAKE_EGRESS_EDGE=1 FAKE_EDGE_INTERNAL=true FAKE_EGRESS_EXTRA_NET=1
+stack_refused "an egress proxy also on a network of no compose project" "is not part of compose project alpha-test" FAKE_EGRESS_MEMBER=fefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefe FAKE_EGRESS_EXTRA_NET=1 FAKE_EXTRA_NET_PROJECT=
+stack_refused "an egress proxy also on a NON-internal network of the same project" "is not part of compose project alpha-test" FAKE_EGRESS_MEMBER=fefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefe FAKE_EGRESS_EXTRA_NET=1 FAKE_EXTRA_NET_PROJECT=alpha-test FAKE_EXTRA_NET_INTERNAL=false
+prepare FAKE_EGRESS_MEMBER=fefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefefe FAKE_EGRESS_EXTRA_NET=1 FAKE_EXTRA_NET_PROJECT=alpha-test
+eq "an egress proxy on a third INTERNAL network of the same compose project is allowed" "$rc" "0"
+stack_refused "a foreign container on a session's internal edge network" "must hold exactly nginx-proxy" FAKE_EDGE_INTERNAL=true FAKE_EDGE_EXTRA=ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff
 stack_refused "a second member of the edge network (P1)" "must hold exactly nginx-proxy" FAKE_EDGE_EXTRA=ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff
 stack_refused "php-fpm created from another configuration (P1)" "php-fpm .* was created from another configuration" FAKE_MODEL_PHP_HASH=9999999999999999999999999999999999999999999999999999999999999999
 stack_refused "an inspect error is not an empty list" "docker inspect failed for php-fpm" FAKE_INSPECT_FAIL=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
@@ -253,6 +269,14 @@ eq "session: autotest.env in the host-only state directory, 0600" "$(stat -c %a 
 check "session: the attestation and the facts there too" test -s "$ST/stack.attest" -a -s "$ST/facts.json"
 check "session: nothing in the data directory the Playwright container writes" test ! -e "$OUTD/autotest.env" -a ! -e "$OUTD/facts.json" -a ! -e "$OUTD/stack.attest"
 check "session: fresh accounts in the transaction" grep -q "SET email='employee1@example.test', passwd=" "$T/sql"
+# The accounts as session-env.cjs reads them (a run without this prepare's results, after a later prepare stopped and
+# removed them, ts-3b732d6aee52): the data set's password and a marker of after-import/test 010's shape.
+check "session: both accounts keep the data set's password" test "$(sort -u "$T/log.bcrypt")" = dev12345 -a "$(grep -c '' "$T/log.bcrypt")" = 2
+check "session: autotest.env gives the same password" test "$(grep -E '^(BO|FO)_PASSWORD=' "$ST/autotest.env" | sort | tr '\n' ' ')" = "BO_PASSWORD=dev12345 FO_PASSWORD=dev12345 "
+SESSION_MARKER="$(sed -n "s/.*lastname='\(Autotest[a-z]*\)'.*/\1/p" "$T/sql")"
+check "session: a fresh marker of 010's shape (Autotest + 16 of a-p)" grep -qxE 'Autotest[a-p]{16}' <<<"$SESSION_MARKER"
+check "session: autotest.env names that marker" grep -qx "AUTOTEST_TIE_MARKER=$SESSION_MARKER" "$ST/autotest.env"
+SESSION_PREPARED_ENV="$(grep -E '^(BO_USER|BO_PASSWORD|FO_USER|FO_PASSWORD|AUTOTEST_TIE_MARKER)=' "$ST/autotest.env" | sort)"
 check "session: the session's framework measures the session's project view" grep -qx -- "$S/view" "$T/log.tf"
 check "session: no npm container (make e2e-install installed the packages)" test -z "$(grep 'run --rm' "$T/log")"
 check "session: warm-up inside the network, from php-fpm to nginx-proxy's attested address" \
@@ -794,6 +818,12 @@ JS
   check "session-env: a mock outside the private ranges => refused" test "$rc" = 1
   senv "$GOOD"
   check "session-env: no simulator => no mock address" test -z "$(grep AUTOTEST_MOCK <<<"$out")"
+  # The database as a session's make autotest-prepare leaves it (ts-3b732d6aee52: a later prepare stopped and removed
+  # its results, so the next runs read the accounts here): session-env takes it and signs in as the prepare did.
+  senv '{"schemas":["alpha_test"],"bo":"employee1@example.test","fo":"customer2@example.test","lastname":"'"$SESSION_MARKER"'"}'
+  eq "session-env: a test DB a session's make autotest-prepare wrote" "$rc" "0"
+  check "session-env: the same accounts, password and marker as the prepare's autotest.env" \
+    test "$(grep -E '^(BO_USER|BO_PASSWORD|FO_USER|FO_PASSWORD|AUTOTEST_TIE_MARKER)=' <<<"$out" | sort)" = "$SESSION_PREPARED_ENV"
 fi
 
 # ══ the probe's OWN code (config/playwright/e2e-probe.cjs) with the real node, local listeners (item 11) ══

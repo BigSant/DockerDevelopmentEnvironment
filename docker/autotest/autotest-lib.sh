@@ -4,6 +4,11 @@
 # Last KEY=value of an env file, one surrounding pair of quotes removed. Missing file/key => empty.
 get() { [ -f "$2" ] || return 0; { grep -E "^$1=" "$2" || true; } | tail -1 | cut -d= -f2- | sed -e 's/^"\(.*\)"$/\1/' -e "s/^'\(.*\)'$/\1/"; }
 
+# The dev data set's documented login password (setup docker/database_dataset.py DEV_PASSWORD, not a secret): what
+# after-import/test 010-e2e-session-accounts.sql gives a session's two accounts and session-env.cjs signs in with; a
+# session's make autotest-prepare keeps it (tests/test_autotest.py holds the three equal).
+SESSION_PASSWORD=dev12345
+
 # A dev-set account: ONE anchored address at example.test (x@example.test.other.lt is not one).
 is_dev_email() { [[ "$1" =~ ^[A-Za-z0-9._%+-]+@example\.test$ ]]; }
 
@@ -95,26 +100,39 @@ compose_hashes() {
 }
 
 # session_egress ID NET_ID: whether container ID is a Server OPS test session's egress proxy (setup-server's
-# start_egress: label setup.egress, on NET and on its own network of its own name and nothing else). The session's
-# browser reaches the allowlisted hosts only through it; it is the session's, not the project's, so it is allowed on
-# NET but left out of the attestation (it starts after make autotest-prepare and is no container of the stack).
+# start_egress: label setup.egress, its own network of its own name, joined with the alias egress to every INTERNAL
+# network of the session's compose project). The session's browser reaches the allowlisted hosts only through it; it
+# is the session's, not the project's, so it is allowed on the project's networks but left out of the attestation (it
+# starts after make autotest-prepare and is no container of the stack). Its networks: its own and NET, and any other
+# only when it is internal and a network of compose project $COMPOSE - in a session that is the edge network, which
+# the session's overlay makes internal like every network of the model (project_isolation.session_overlay); a
+# developer's edge network (not internal) and a network of another project are refused. Needs `dk`, COMPOSE.
 session_egress() {
-  local id="$1" net_id="$2" tag name own got
+  local id="$1" net_id="$2" tag name own got n on_net=0
   tag="$(dk inspect --format '{{index .Config.Labels "setup.egress"}}' "$id" 2>/dev/null)" || return 1
   [[ "$tag" =~ ^ts-[0-9a-f]{6,32}$ ]] || return 1
   name="$(dk inspect --format '{{.Name}}' "$id" 2>/dev/null)" || return 1
   name="${name#/}"
   [[ "$name" =~ ^[a-z0-9][a-z0-9_.-]*$ ]] || return 1
   own="$(dk network inspect --format '{{.Id}}' "$name" 2>/dev/null)" || return 1
+  [[ "$own" =~ ^[0-9a-f]{12,64}$ ]] || return 1
   got="$(dk inspect --format '{{range $k, $v := .NetworkSettings.Networks}}{{$v.NetworkID}} {{end}}' "$id" 2>/dev/null)" || return 1
-  [ "$(tr ' ' '\n' <<<"$got" | awk 'NF' | sort -u | tr '\n' ' ')" = "$(printf '%s\n%s\n' "$net_id" "$own" | sort -u | tr '\n' ' ')" ]
+  [[ " $got " == *" $own "* ]] || return 1
+  for n in $got; do
+    [[ "$n" =~ ^[0-9a-f]{12,64}$ ]] || return 1
+    [ "$n" = "$own" ] && continue
+    [ "$n" = "$net_id" ] && { on_net=1; continue; }
+    [ "$(dk network inspect --format '{{.Internal}}|{{index .Labels "com.docker.compose.project"}}' "$n" 2>/dev/null)" = "true|$COMPOSE" ] || return 1
+  done
+  [ "$on_net" = 1 ]
 }
 
 # stack_check HASHES (rounds 4-5, P1): the EXACT network layout of compose project $COMPOSE, running
 # containers or not. Needs `dk`, COMPOSE, NET (<project>-test-network), EDGE (<project>-test-edge).
 #   - NET is internal; every container of the project is on exactly {NET}, nginx-proxy on exactly
 #     {NET, EDGE} (by network ID - a second network of the same or another name is refused);
-#   - NET has no member that is not a container of this project; EDGE has exactly nginx-proxy;
+#   - NET has no member that is not a container of this project; EDGE has exactly nginx-proxy (both: but a
+#     Server OPS session's egress proxy, session_egress, which the attestation leaves out);
 #   - every non-one-off container's com.docker.compose.config-hash equals HASHES for its service
 #     (a container created from another configuration is refused);
 #   - database, php-fpm, webserver and nginx-proxy exist, and mock when the model has it (the outside-service
@@ -157,7 +175,13 @@ stack_check() {
     session_egress "$id" "$net_id" && continue
     echo "container $id on $NET is not part of compose project $COMPOSE" >&2; return 1
   done
-  [ -n "$proxy" ] && [ "$(echo $members_edge)" = "$proxy" ] || { echo "$EDGE must hold exactly nginx-proxy (holds: ${members_edge:-nothing})" >&2; return 1; }
+  # EDGE: nginx-proxy, and in a session the egress proxy (on EDGE only when EDGE is internal, session_egress).
+  [ -n "$proxy" ] && [[ " $members_edge " == *" $proxy "* ]] || { echo "$EDGE must hold exactly nginx-proxy (holds: ${members_edge:-nothing})" >&2; return 1; }
+  for id in $members_edge; do
+    [ "$id" = "$proxy" ] && continue
+    session_egress "$id" "$net_id" && continue
+    echo "$EDGE must hold exactly nginx-proxy (holds: ${members_edge:-nothing})" >&2; return 1
+  done
   for svc in database php-fpm webserver nginx-proxy; do
     [[ "$seen" == *" $svc "* ]] || { echo "no $svc container in compose project $COMPOSE" >&2; return 1; }
   done

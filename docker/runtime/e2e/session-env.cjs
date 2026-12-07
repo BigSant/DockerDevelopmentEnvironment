@@ -1,15 +1,17 @@
 // Round 6: the environment a Server OPS test session gives the suite, built INSIDE the container,
 // because no host step (make autotest-prepare) runs there. Run by run-e2e.sh --server-ops-session:
 //   node session-env.cjs <mysql2 module directory ...>
-// Reads the ENV=test database as 'autotest_gate' (database/after-import/test/030-e2e-session.sql: read-only,
+// Reads the ENV=test database as 'autotest_gate' (after-import/test/020-e2e-gate.sql: read-only,
 // SELECT on the test schema only, no password) at the Compose service `database`, and prints KEY=VALUE
 // lines for load_autotest_env:
 //   AUTOTEST_DB_*        the gate account and the ONE *_test schema it can see;
 //   BO_USER / FO_USER    the first active SuperAdmin employee / active customer with an address, both
 //                        dev-set accounts (<x>@example.test); BO_PASSWORD / FO_PASSWORD = the dev data
 //                        set's documented password (setup database_dataset.DEV_PASSWORD, not a secret);
-//   AUTOTEST_TIE_MARKER  that customer's lastname, set to a fresh random marker by 025 on every load (which also
-//                        gives it the gdpr module's mandatory approvals and clears the employee's 2FA token);
+//   AUTOTEST_TIE_MARKER  that customer's lastname, set to a fresh random marker by after-import/test 010 on every
+//                        load (which also gives it the gdpr module's mandatory approvals and clears the employee's
+//                        2FA token); a session's make autotest-prepare sets another of the same shape and keeps the
+//                        password, so a run without its results (a later prepare stopped) still reads the accounts;
 //   AUTOTEST_WEB_ADDRESSES  what the tested host resolves to from here (a measurement in this container,
 //                        NOT a host attestation - in a session the isolation is setup-server's).
 // Any doubt (no or two schemas, a non-dev account, no marker) => exit 1 with the reason; prints no password.
@@ -45,7 +47,7 @@ async function shopAddresses(host) {
       if (Date.now() >= until) {
         throw new Error(`the shop's host ${host} does not resolve in this container (${e.code || e.message}) after ${wait}s: ` +
           'nginx-proxy is not running in the session or not on its network (its alias is the shop\'s DOMAIN); ' +
-          'the test database was read and is as 025/030 leave it');
+          'the test database was read and is as 010/020 leave it');
       }
       await new Promise((resolve) => setTimeout(resolve, 2000));
     }
@@ -71,15 +73,15 @@ async function main(dirs) {
     const foEmail = String(fo[0]?.email ?? '');
     const marker = String(fo[0]?.lastname ?? '');
     if (!DEV_EMAIL.test(boEmail) || !DEV_EMAIL.test(foEmail)) throw new Error('the BO or FO test account is not a dev-set @example.test account');
-    if (!MARKER.test(marker)) throw new Error('the FO test customer carries no tie marker - 025-e2e-session-accounts.sql did not run on this database');
-    // The same accounts 025 made usable (round 8): a 2FA token blocks the BO login; a missing mandatory gdpr
+    if (!MARKER.test(marker)) throw new Error('the FO test customer carries no tie marker - after-import/test 010-e2e-session-accounts.sql did not run on this database');
+    // The same accounts 010 made usable (round 8): a 2FA token blocks the BO login; a missing mandatory gdpr
     // approval redirects every page of the logged-in customer to module/gdpr/privacy (no identity form, no tie).
-    if (String(bo[0]?.gatoken ?? '') !== '') throw new Error('the BO test employee has a Google Authenticator token - 025-e2e-session-accounts.sql did not clear it');
+    if (String(bo[0]?.gatoken ?? '') !== '') throw new Error('the BO test employee has a Google Authenticator token - 010-e2e-session-accounts.sql did not clear it');
     const [{ missing }] = await q(`SELECT COUNT(*) AS missing FROM \`${db}\`.\`ps_gdpr_approval\` ga
       JOIN \`${db}\`.\`ps_gdpr_approval_shop\` gas ON gas.id_gdpr_approval = ga.id_gdpr_approval
       WHERE ga.is_mandatory = 1 AND ga.type = 'default' AND NOT EXISTS (SELECT 1 FROM \`${db}\`.\`ps_gdpr_approval_customer\` x
         WHERE x.id_gdpr_approval = ga.id_gdpr_approval AND x.id_customer = ${Number(fo[0].id_customer)})`);
-    if (Number(missing) !== 0) throw new Error(`the FO test customer lacks ${missing} mandatory gdpr approval(s) - the shop would send it to module/gdpr/privacy (025-e2e-session-accounts.sql)`);
+    if (Number(missing) !== 0) throw new Error(`the FO test customer lacks ${missing} mandatory gdpr approval(s) - the shop would send it to module/gdpr/privacy (010-e2e-session-accounts.sql)`);
     const addrs = await shopAddresses(host);
     // The outside-service simulator (setup's mock service, unless MOCKS=off): its address on the session network,
     // and every mocked host must resolve to exactly that address (a network alias of the mock container, nothing else).

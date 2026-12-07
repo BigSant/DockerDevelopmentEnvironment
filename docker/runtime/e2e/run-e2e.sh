@@ -218,7 +218,7 @@ if [ "$SESSION_PREPARED" = 1 ]; then
   # The fresh accounts and the attested addresses make autotest-prepare wrote on the host (read-only here).
   load_autotest_env "$PREPARED/autotest.env"
 elif [ "$SESSION" = 1 ]; then
-  node "$CONFIG/session-env.cjs" "$MODULES" > "$DATA/session.env" || die "refusing: the session's environment could not be read - session-env says why on the line above (the test database as 025/030 leave it, the shop's host, the mock)" 2
+  node "$CONFIG/session-env.cjs" "$MODULES" > "$DATA/session.env" || die "refusing: the session's environment could not be read - session-env says why on the line above (the test database as 010/020 leave it, the shop's host, the mock)" 2
   load_autotest_env "$DATA/session.env"
 elif [ "$EXTERNAL" = 0 ]; then
   load_autotest_env "$ENV_FILE"
