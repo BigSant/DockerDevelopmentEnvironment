@@ -11,7 +11,9 @@ Every merge to `master` is released by itself once its CI passed (`.github/workf
 `## Unreleased (minor)` something new with nothing to change in projects, `## Unreleased (major)` projects must
 change (say how). An empty section still releases a patch.
 
-## Unreleased (minor)
+## Unreleased
+
+## 10.3.0
 
 - **`PRODUCT_IMAGE_FALLBACK` (PrestaShop profile; `auto` = `on` local/test, `off` stage/prod): a copy without the
   product images.** Apache answers a product image the copy lacks (`img/p`) with the shop's own "no picture" image of
