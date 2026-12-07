@@ -13,7 +13,7 @@ APACHE = os.environ.get('SETUP_APACHE_PRESTASHOP_TEST_IMAGE')  # built with --bu
 CLIENT = os.environ.get('SETUP_NGINX_TEST_IMAGE')  # any image with curl
 
 # The product image rules of a PrestaShop .htaccess (one and two digit ids) and its last rule, which sends every
-# request for a missing file to index.php. No php-fpm runs here, so index.php answers 500 (its host is unknown).
+# request for a missing file to index.php (no php-fpm runs here, so index.php would answer 500).
 HTACCESS = '''RewriteEngine on
 RewriteRule ^(([\\d])(?:\\-[\\w-]*)?)/.+(\\.(?:jpe?g|webp|png|avif))$ img/p/$2/$1$3 [L]
 RewriteRule ^(([\\d])([\\d])(?:\\-[\\w-]*)?)/.+(\\.(?:jpe?g|webp|png|avif))$ img/p/$2/$3/$1$4 [L]
@@ -29,6 +29,15 @@ FILES = {
     'img/p/en-default-home_default.jpg': 'no picture home\n',
     'img/p/en.jpg': 'no picture original\n',
     'img/p/1/2/12-home_default.jpg': 'real 12 home\n',
+    'img/p/5/index.php': '<?php\n',
+    # PrestaShop's img/.htaccess: nothing but image files is served from img/.
+    'img/.htaccess': '''<IfModule mod_authz_core.c>
+    Require all denied
+    <Files ~ "(?i)^.*\\.(jpg|jpeg|gif|png|bmp|tiff|svg|pdf|mov|mpeg|mp4|avi|mpg|wma|flv|webm|ico|webp|avif)$">
+        Require all granted
+    </Files>
+</IfModule>
+''',
 }
 
 
@@ -73,11 +82,17 @@ class ProductImageFallbackIntegrationTest(unittest.TestCase):
         self.assertEqual(self.get(name, '/34-home_default/a-product.webp'), ('200', 'no picture home\n'))
         self.assertEqual(self.get(name, '/img/p/3/4/34.jpg'), ('200', 'no picture original\n'))
         self.assertEqual(self.get(name, '/34-large_default/a-product.jpg')[0], '404')
+        # img/p/5 exists, img/p/5/6 does not: the request maps to img/p/5 with path info, which the shop's
+        # img/.htaccess alone would deny (403) before the rewrite.
+        self.assertEqual(self.get(name, '/56-home_default/a-product.jpg'), ('200', 'no picture home\n'))
+        self.assertEqual(self.get(name, '/img/p/5/notes.txt')[0], '403')
 
     def test_off_leaves_a_missing_image_to_the_shop(self):
         name = self.start('off')
         self.assertEqual(self.get(name, '/12-home_default/a-product.jpg'), ('200', 'real 12 home\n'))
-        self.assertEqual(self.get(name, '/34-home_default/a-product.jpg')[0], '500')
+        # Left to the shop's own rules: its img/.htaccess denies the folder a missing image maps to (403), as on a
+        # server without the fallback; an existing image is served.
+        self.assertEqual(self.get(name, '/34-home_default/a-product.jpg')[0], '403')
 
     def test_an_unknown_value_stops_apache(self):
         result = subprocess.run(['docker', 'run', '--rm', '-e', 'PRODUCT_IMAGE_FALLBACK=yes', APACHE,

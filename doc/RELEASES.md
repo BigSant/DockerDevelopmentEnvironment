@@ -13,6 +13,12 @@ change (say how). An empty section still releases a patch.
 
 ## Unreleased
 
+- **`PRODUCT_IMAGE_FALLBACK` answers a missing image whose id folders do not exist either.** Such a request maps to the
+  deepest folder that exists (`img/p/1/4` with the rest as path info), which the shop's own `img/.htaccess` denies
+  (it serves image files only), so the shop answered 403 before the fallback rule ran: a shop copy without `img/p`
+  showed no product image at all. The fallback now grants image paths under `img/p` as that `.htaccess` grants image
+  files; anything else there stays denied.
+
 ## 10.3.0
 
 - **`PRODUCT_IMAGE_FALLBACK` (PrestaShop profile; `auto` = `on` local/test, `off` stage/prod): a copy without the
