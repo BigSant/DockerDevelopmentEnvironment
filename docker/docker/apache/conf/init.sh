@@ -7,6 +7,9 @@ env="${3:-}"
 sites_conf="/usr/local/apache2/conf/sites.conf"
 export HTTP_FORCE_HTTPS="${HTTP_FORCE_HTTPS:-off}"
 case "$HTTP_FORCE_HTTPS" in on|off) ;; *) echo 'HTTP_FORCE_HTTPS must be on or off' >&2; exit 1 ;; esac
+PRODUCT_IMAGE_FALLBACK="${PRODUCT_IMAGE_FALLBACK:-off}"
+case "$PRODUCT_IMAGE_FALLBACK" in on|off) ;; *) echo 'PRODUCT_IMAGE_FALLBACK must be on or off' >&2; exit 1 ;; esac
+profile_conf="/usr/local/apache2/conf/profile/httpd.custom.conf"
 
 # Apache serves plain HTTP only: nginx-proxy terminates TLS and owns the certificates.
 
@@ -31,6 +34,9 @@ if [[ -n "$document_root" && "$document_root" != "/" ]]; then
   document_root="${document_root#/}"
   document_root="${document_root%/}"
   sed -i "s#/var/www/html#/var/www/html/${document_root}#g" "$sites_conf"
+  if [[ -f "$profile_conf" ]]; then
+    sed -i "s#/var/www/html#/var/www/html/${document_root}#g" "$profile_conf"
+  fi
   echo "[init] Document root set to: /var/www/html/${document_root}"
 fi
 
@@ -41,6 +47,13 @@ if [[ -n "$env" ]]; then
   echo "[init] ENV_PROFILE set to: ${env}"
 fi
 
+# ── Product image fallback (PRODUCT_IMAGE_FALLBACK, the PrestaShop profile's img/p rules) ─────────────────
+defines=()
+if [[ "$PRODUCT_IMAGE_FALLBACK" == on ]]; then
+  defines+=(-D SETUP_PRODUCT_IMAGE_FALLBACK)
+  echo "[init] Product image fallback: on"
+fi
+
 # ── Start Apache ──────────────────────────────────────────────────────────────
 echo "[init] Starting Apache httpd..."
-exec httpd-foreground
+exec httpd-foreground "${defines[@]}"

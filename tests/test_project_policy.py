@@ -39,7 +39,11 @@ class PolicyTest(unittest.TestCase):
             policy=resolve_policy({'PHP_MEMORY':'1g','PHP_CPUS':'1','DATABASE_MEMORY':'2g','DATABASE_CPUS':'1','WEBSERVER_MEMORY':'256m','WEBSERVER_CPUS':'1','PROXY_MEMORY':'128m','PROXY_CPUS':'0.5'} if env in ('stage','prod') else {},env)
             self.assertEqual(policy['CACHE_MODE'], 'off' if env in ('local','test') else 'on')
             self.assertEqual(policy['MAIL_MODE'], 'preserve' if env=='prod' else 'off')
+            self.assertEqual(policy['PRODUCT_IMAGE_FALLBACK'], 'on' if env in ('local','test') else 'off')
         self.assertEqual(resolve_policy({'SERVICES':'pma mailpit'},'local')['MAIL_MODE'],'mailpit')
+        self.assertEqual(resolve_policy({'PRODUCT_IMAGE_FALLBACK':'off'},'test')['PRODUCT_IMAGE_FALLBACK'],'off')
+        with self.assertRaisesRegex(ValueError,'PRODUCT_IMAGE_FALLBACK must be one of'):
+            resolve_policy({'PRODUCT_IMAGE_FALLBACK':'yes'},'local')
         with self.assertRaisesRegex(ValueError,'requires mailpit in SERVICES'):
             resolve_policy({'MAIL_MODE':'mailpit'},'local')
         with self.assertRaisesRegex(ValueError,'INTEGRATIONS_ENABLED'):

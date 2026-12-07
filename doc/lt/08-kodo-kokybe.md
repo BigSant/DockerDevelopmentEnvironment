@@ -46,6 +46,14 @@ MEDIA_SET_PATHS="img/p/ img/c/ img/m/ img/su/ img/st/ img/cms/ img/l/ img/os/"
 MEDIA_SET_MB=3072
 ```
 
+**Be prekių paveikslėlių.** Didelio katalogo `img/p/` (originalai ir visi tipai) į rinkinį netelpa ir testams nereikalingas: `PRODUCT_IMAGE_FALLBACK=on` (local/test numatyta) kiekvieną kopijoje trūkstamą prekės paveikslėlį Apache pakeičia parduotuvės „nėra nuotraukos“ to paties tipo paveikslėliu, be PHP. Rinkinyje lieka tik tie paveikslėliai (`img/p/*.jpg` – kalbų „nėra nuotraukos“ failai šaknyje, be pakatalogių):
+
+```dotenv
+MEDIA_SET_PATHS="img/p/*.jpg img/c/ img/m/ img/su/ img/st/ img/cms/ img/l/ img/os/ img/s/ img/logo*.jpg"
+```
+
+Puslapiai, nuorodos, išdėstymas ir CLS nesikeičia (adresai sudaromi iš `id_image`, paveikslėlis to paties dydžio). Kodas, kuris tikrina patį failą diske (pvz. feed'as praleidžia prekę be failo, grąžinimo forma nerodo paveikslėlio, prekės kopijavimas BO kopijuoja tik esamus failus), be jo elgiasi kitaip: tokį atvejį testas paruošia pats – prekę su įkeltu paveikslėliu.
+
 ```bash
 make media-set ENV=stage set=stage      # .generated/media/stage.tar.gz ir stage.tar.gz.json
 make test-prepare backup=/kelias/worker-stage-….sql.gz media=.generated/media/stage.tar.gz

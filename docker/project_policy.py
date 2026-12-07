@@ -18,6 +18,8 @@ DEFAULTS = {
     'PHP_OPCACHE_MEMORY': '',
     'PS_SMARTY_CACHE': 'auto', 'PS_SMARTY_COMPILE': 'auto', 'PS_ASSET_CACHE': 'auto',
     'PS_OBJECT_CACHE': 'auto', 'MAIL_MODE': 'auto', 'HTTP_FORCE_HTTPS': 'auto',
+    # A product image the copy lacks (img/p): the shop's "no picture" image of that type, served by Apache.
+    'PRODUCT_IMAGE_FALLBACK': 'auto',
     # After a DB import: shop SSL flag, and the external integrations left enabled (local/test/stage).
     'PS_SSL': 'on', 'INTEGRATIONS_ENABLED': '',
     # Schema snapshot, table registry, migrations, data sets and the schema commit hook.
@@ -271,6 +273,8 @@ def resolve_policy(settings, environment):
         raise ValueError('INTEGRATIONS_ENABLED lists integration names (letters, digits, - and _) separated by spaces')
     if choice(values, 'HTTP_FORCE_HTTPS', ('auto', 'off', 'on')) == 'auto':
         values['HTTP_FORCE_HTTPS'] = 'off' if development else 'on'
+    if choice(values, 'PRODUCT_IMAGE_FALLBACK', ('auto', 'off', 'on')) == 'auto':
+        values['PRODUCT_IMAGE_FALLBACK'] = 'on' if development else 'off'
     for name in ('PHP_OPCACHE_REVALIDATE_FREQ', 'MIN_FREE_DISK_MB', 'BACKUP_KEEP_LAST', 'CONTAINER_LOG_MAX_FILES'):
         if not re.fullmatch(r'\d+', values[name]) or int(values[name]) > 1000000:
             raise ValueError(f'{name} must be an integer between 0 and 1000000')

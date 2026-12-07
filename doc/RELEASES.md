@@ -11,7 +11,16 @@ Every merge to `master` is released by itself once its CI passed (`.github/workf
 `## Unreleased (minor)` something new with nothing to change in projects, `## Unreleased (major)` projects must
 change (say how). An empty section still releases a patch.
 
-## Unreleased
+## Unreleased (minor)
+
+- **`PRODUCT_IMAGE_FALLBACK` (PrestaShop profile; `auto` = `on` local/test, `off` stage/prod): a copy without the
+  product images.** Apache answers a product image the copy lacks (`img/p`) with the shop's own "no picture" image of
+  that type (`img/p/en-default-<type>.jpg`; an original with `img/p/en.jpg`) straight away, and a type without one with
+  a plain 404, instead of PrestaShop's `.htaccess` handing every missing image to `index.php` (a page build and a 404
+  each). An existing image, also one uploaded in the copy, is served as it is. So a media set can leave `img/p/` out
+  (`MEDIA_SET_PATHS="img/p/*.jpg …"`, the "no picture" images only): a shop's product images do not fit a media set
+  (hundreds of GB) and the test sessions without them were slow. Nothing to change in projects; a project keeps
+  `img/p/` in its media set until it chooses otherwise (doc/lt/08-kodo-kokybe.md).
 
 ## 10.2.0
 

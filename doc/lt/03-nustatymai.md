@@ -69,6 +69,7 @@ Runner'is skaito tik raktus, išvardytus [project-settings.yaml](../../docker/pr
 | `DOCUMENT_ROOT` | `/` | Poaplankis aplikacijos viduje, kurį aptarnauja Apache, pvz. `public`. |
 | `WEBSERVICE_TIMEOUT` | `90` | Nginx proxy užklausos laikas sekundėmis. |
 | `HTTP_FORCE_HTTPS` | `auto` | `auto` = `off` local/test, `on` stage/prod. `on` peradresuoja HTTP į HTTPS, jei užklausa neatėjo per HTTPS. |
+| `PRODUCT_IMAGE_FALLBACK` | `auto` | PrestaShop profilis. `auto` = `on` local/test, `off` stage/prod. `on`: prekės paveikslėlio, kurio kopijoje nėra (`img/p`), Apache atsako parduotuvės „nėra nuotraukos“ to paties tipo paveikslėliu (`img/p/en-default-<tipas>.jpg`, originalui – `img/p/en.jpg`), be PrestaShop `index.php`; tipo be tokio paveikslėlio – `404`. Esamas paveikslėlis (ir kopijoje įkeltas) atiduodamas koks yra. Žr. [media rinkinys](08-kodo-kokybe.md#a-paruošti-testinę-aplinką). |
 
 ### Keli domenai
 
