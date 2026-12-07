@@ -6,6 +6,9 @@ services:
       - phpstan
     restart: no
     entrypoint: ["tail", "-f", "/dev/null"]
+    # The reports and the result cache belong to the developer, not root: a root-owned cache under the
+    # project's data directory cannot be removed by the user who owns the checkout (a test session's destroy).
+    user: "${HOST_UID}:${HOST_GID}"
     mem_limit: ${PHPSTAN_MEMORY}
     cpus: ${PHPSTAN_CPUS}
     build:
@@ -46,6 +49,9 @@ services:
       - phpstan-prestashop
     restart: no
     entrypoint: ["tail", "-f", "/dev/null"]
+    # The reports and the result cache belong to the developer, not root: a root-owned cache under the
+    # project's data directory cannot be removed by the user who owns the checkout (a test session's destroy).
+    user: "${HOST_UID}:${HOST_GID}"
     mem_limit: ${PHPSTAN_MEMORY}
     cpus: ${PHPSTAN_CPUS}
     build:
