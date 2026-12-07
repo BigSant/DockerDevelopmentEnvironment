@@ -35,13 +35,16 @@ def missing_images(project):
 
 
 def require_images(project):
-    """Stop before up --no-build when an image was never built, saying how to build it."""
+    """Stop at once when an image of the current fingerprint was never built here, saying how to build it: before up
+    --no-build (make up, make test-prepare) and before make autotest-prepare reads the stack. A new setup release changes
+    the fingerprints, so its first command after an update says so here instead of failing later."""
     missing = missing_images(project)
     if missing:
-        hint = ("make build (ENV=local's make build builds the images ENV=test uses)" if project.environment == 'test'
-                else 'make build')
-        raise ValueError(f"ENV={project.environment}: image(s) not built on this machine: {', '.join(missing)}; "
-                         f"run {hint}")
+        hint = f'make build ENV={project.environment}'
+        if project.environment == 'test':
+            hint += " (it builds ENV=local's images, which ENV=test starts)"
+        raise ValueError(f"ENV={project.environment}: image(s) of the current fingerprint not built on this machine: "
+                         f"{', '.join(missing)}; run {hint}")
 
 
 def _docker(*arguments):

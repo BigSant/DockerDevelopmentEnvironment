@@ -241,6 +241,53 @@ make autotest-egress-probe                     # veikiančios aplinkos patikra b
 
 Server OPS testų sesija ir STAGE/LIVE paleidimai (`make e2e url=`) naudoja tą patį `run-e2e.sh`. Scriptų patikros be tinklo: setup'o `tests/autotest/test-scripts.sh`.
 
+#### Server OPS testų sesijoje (`session-autotest-v1`)
+
+Sesijoje (`TEST_SESSION=on`) kviečiančiojo specai, jų konfigūracija ir parduotuvės kodas yra tik duomenų katalogai:
+hoste jų kodas niekada nevykdomas, jis veikia tik apribotuose konteineriuose be kelio į išorę. Tokioje aplinkoje veikia
+tas pats ciklas kaip kūrėjo kompiuteryje:
+
+```bash
+make autotest-prepare                      # sesijoje: faktai, naujos paskyros, „pašildymas“ projekto tinkle
+make e2e json=1 container=<run> projects="candidate project project-alone" report=new files='…' grep='…'
+make e2e json=1 container=<run> grep='CHK-1\b|CHK-7\b' report=add      # nepavykę atvejai dar kartą
+make e2e json=1 container=<run> framework_content=/kelias/turinys report=new   # kito commit'o framework'o specai
+make test kind=phpstan report=add          # kodo patikros ir ENV=test patikros į tą pačią ataskaitą
+```
+
+- **`make autotest-prepare`** sesijoje naudoja sesijos pavadinimus ir katalogus (`make autotest-context`): sesijos
+  specus, patikimą framework'o kopiją (`E2E_FRAMEWORK_DIRECTORY`), `tf facts` skaito sesijos parduotuvės kodą
+  (`TEST_APP_SOURCE`, ne `ENV=test` kopiją). npm žingsnio nėra (`make e2e-install` jau įdiegė). Su `TEST_HOST_ROUTE=off`
+  (sesija ar serverio `ENV=test` be publikuoto porto) puslapiai „pašildomi“ projekto tinkle: `curl` php-fpm konteineryje
+  į patvirtintą nginx-proxy adresą. Rezultatai (paskyros `autotest.env`, faktai, aplinkos patvirtinimas) laikomi
+  `.generated/test/autotest/` (0700) – jo joks konteineris nemato rašymui; nepavykęs paruošimas senų rezultatų nepalieka.
+- **`make e2e`** po `make autotest-prepare` sesijoje: pirmiausia patikrina, ar konteineriai tie patys, kuriuos
+  patvirtino paruošimas (kitaip – „the ENV=test containers changed since make autotest-prepare … - run it again“; tada
+  paruošimą reikia kartoti), tada patikimo framework'o `tf resolve` hoste parenka bendrus rinkinius pagal faktus, o
+  `.generated/test/autotest/` prijungiamas tik skaitymui kaip `/e2e/prepared` (paskyros, faktai, `resolved.json`).
+  Be paruošimo ir be naujų argumentų `make e2e` veikia kaip anksčiau (paskyros iš `session-env.cjs`).
+- **`projects="…"`** – Playwright projektai (`--project` kiekvienam; vardai `a-z0-9_-`, ne daugiau 12, be pasikartojimų).
+- **`report=new|add`** – bendra paleidimo ataskaita `.generated/test/data/playwright/report/` (`tf report`): `new`
+  pradeda ją iš naujo, `add` prideda paleidimą (framework'as laiko ankstesnį atvejo rezultatą istorijoje). Su `json=1`
+  Playwright HTML ataskaita tada rašoma į `data/playwright/html-report/` (ji išvalo savo katalogą). Be `report=` – kaip
+  anksčiau.
+- **`framework_content=<katalogas>`** – kito commit'o framework'o specų katalogai (`modules/`, `core/`, `theme/`,
+  `mocks/`; tik katalogai ir paprasti failai – kitaip atmetama). Paleidimui sudaroma kopija
+  `.generated/e2e/framework-view/`: patikimas framework'as, kurio šie katalogai pakeisti turinio katalogais; ji prijungiama
+  tik skaitymui kaip `/e2e/framework`, o `runner/`, `kit/` ir `tf` lieka patikimo commit'o. `mocks/` pasiekia tik
+  Playwright pusę: imitatorius toliau naudoja `make test-prepare` įkeltus rinkinius.
+- Prieš kiekvieną hosto žingsnį kataloge, į kurį rašė konteineris (`data/playwright`, patikrų rezultatai), pašalinamos
+  nuorodos (symlink'ai) ir specialūs failai, ir tik kai joks sesijos Playwright konteineris neveikia.
+- **`make test kind=<rūšis> report=add`** sesijoje: hoste veikiančios patikros (`leaks`, `exposed-files`, `smarty`
+  šablonų sąrašas, `deps-audit` lock failai) skaito sesijos parduotuvės kodą; `leaks` gauna laikiną jo Git indeksą ir
+  niekada `TF_LEAKS_DENY` sąrašo; `exposed-files` – tik statinė dalis (niekas nepublikuota); PHPStan, Psalm ir php-lint
+  veikia sesijos apribotoje `ENV=test` aplinkoje su `ENV=test` kopija, `config/<įrankis>/` tik skaitymui, ataskaitos
+  `.generated/test/qa/`; `deps-audit` konteineris gauna sesijos apribojimus, composer – `--no-plugins`. `changed=`
+  atmetamas (sesijos kodas be Git istorijos), kopija iš darbinio medžio neatnaujinama (`sync=0`), `kind=e2e` – tai
+  sesijos `make e2e`.
+- **Trūkstamas image'as**: `make up`, `make test-prepare` ir `make autotest-prepare` iškart sustoja ir nurodo
+  `make build ENV=<aplinka>`, jei dabartinio fingerprint'o image'o šiame kompiuteryje nėra (pvz. po setup'o atnaujinimo).
+
 ### Išorės paslaugų imitatorius
 
 `ENV=test` kopija niekur nesikreipia, todėl kodas, kuris kalbasi su išore (mokėjimo šliuzas, kurjerio lipdukas ar
@@ -390,6 +437,8 @@ make test kind=phpunit case=testTotal report=add   # pridėti prie jau esamos at
   Jei rūšis argumento nepalaiko, komanda sustoja ir išvardija, ką palaiko.
 - `report=add` prideda rezultatą prie esamos ataskaitos; be jo pradedama nauja ataskaita.
 - `sync=0` (phpunit, smarty): ENV=test kopija neatnaujinama iš darbinio medžio.
+- `ENV=test` PHPStan, Psalm ir php-lint (testų sesijoje) `config/<įrankis>/` mato tik skaitymui, o Psalm ir php-lint
+  ataskaitas rašo į `.generated/test/qa/<įrankis>/` (kitose aplinkose – kaip anksčiau, `.generated/<įrankis>/`).
 - Leidžiamų radinių sąrašai yra `config/security/`: `exposed-allow.txt`, `leaks-allow.txt`, `audit-allow.txt`. Formatas:
   `[taisyklė:]kelias  # priežastis`. Įrašas be priežasties patikrą sustabdo.
 - `leaks` kitų klientų vardų sąrašą skaito iš failo, kurį nurodo `TF_LEAKS_DENY`. Sąrašas niekada necommit'inamas.

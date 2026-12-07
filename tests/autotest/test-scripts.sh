@@ -230,6 +230,51 @@ write_test_env
 prepare FAKE_HTTP=000
 check "a failing warm-up is reported, not hidden (C6)" test "$rc" = 4 -a -n "$(grep "answered '000'" <<<"$out")"
 
+# ══ make autotest-prepare in a Server OPS test session (session-autotest-v1) ═══════════════════════════
+# setup's reading of ENV=test (make autotest-context) names the session's own specs, trusted framework, state directory
+# and project view; nothing is published (TEST_HOST_ROUTE=off).
+S="$T/session"; ST="$P/.generated/test/autotest"
+mkdir -p "$S/tests" "$S/framework/runner" "$S/view"
+cp "$FIX/tf-contract.json" "$S/framework/runner/contract.json"
+cp "$FAKES/tf" "$S/framework/runner/tf"
+SESSION_VARS=(FAKE_SESSION=on FAKE_HOST_ROUTE=off FAKE_TESTS="$S/tests" FAKE_FRAMEWORK="$S/framework" FAKE_STATE="$ST"
+              FAKE_TF_PROJECT="$S/view")
+write_test_env; sed -i '/LOCALHOST_PORT_SSL/d' "$P/env/test.env"
+rm -f "$OUTD/autotest.env" "$OUTD/facts.json" "$OUTD/stack.attest"
+prepare "${SESSION_VARS[@]}"
+eq "session prepare: exit" "$rc" "0"
+[ "$rc" = 0 ] || echo "$out"
+eq "session: autotest.env in the host-only state directory, 0600" "$(stat -c %a "$ST/autotest.env" 2>/dev/null)" "600"
+check "session: the attestation and the facts there too" test -s "$ST/stack.attest" -a -s "$ST/facts.json"
+check "session: nothing in the data directory the Playwright container writes" test ! -e "$OUTD/autotest.env" -a ! -e "$OUTD/facts.json" -a ! -e "$OUTD/stack.attest"
+check "session: fresh accounts in the transaction" grep -q "SET email='employee1@example.test', passwd=" "$T/sql"
+check "session: the session's framework measures the session's project view" grep -qx -- "$S/view" "$T/log.tf"
+check "session: no npm container (make e2e-install installed the packages)" test -z "$(grep 'run --rm' "$T/log")"
+check "session: warm-up inside the network, from php-fpm to nginx-proxy's attested address" \
+  grep -q -- '--resolve alpha.test.local:443:172.30.0.7 .*https://alpha.test.local/$' "$T/log.curl"
+check "session: the warm-up follows the shop's redirects (/ answers its language page)" grep -q -- '-L --max-redirs 5 --resolve alpha.test.local:443' "$T/log.curl"
+check "session: the BO login page warmed up too" grep -q 'https://alpha.test.local/admintestas/login$' "$T/log.curl"
+check "session: no curl on the host (nothing is published)" test -z "$(grep -v 'resolve alpha.test.local:443:172.30.0.7' "$T/log.curl")"
+prepare "${SESSION_VARS[@]}" FAKE_HTTP=503
+check "session: a failing warm-up inside the network is reported" test "$rc" = 4 -a -n "$(grep "https://alpha.test.local/ answered '503'" <<<"$out")"
+prepare "${SESSION_VARS[@]}"
+printf 'X=1\n' > "$S/tests/.env"
+refused "session: a .env in the session's specs" "$S/tests/.env exists" "${SESSION_VARS[@]}"
+rm "$S/tests/.env"
+check "session: a refused prepare leaves no earlier state a run would take for proven" test ! -e "$ST/autotest.env" -a ! -e "$ST/stack.attest"
+mv "$S/framework/runner/contract.json" "$T/contract.json"
+refused "session: the session's framework without its runner contract" "this project has no tests/test-framework" "${SESSION_VARS[@]}"
+mv "$T/contract.json" "$S/framework/runner/contract.json"
+prepare FAKE_CONTEXT_FAIL='ENV=test: image(s) of the current fingerprint not built on this machine: alpha-php-fpm-local-s1; run make build ENV=test'
+check "a missing image stops at once, naming make build ENV=test" test "$rc" = 2 -a -n "$(grep 'run make build ENV=test' <<<"$out")"
+check "  ... before any docker call" test -z "$(cat "$T/log")"
+write_test_env
+prepare FAKE_HOST_ROUTE=off
+eq "TEST_HOST_ROUTE=off outside a session: prepared" "$rc" "0"
+check "  ... and warmed up inside the network" grep -q -- '--resolve alpha.test.local:443:172.30.0.7' "$T/log.curl"
+prepare
+eq "back to the developer's prepare" "$rc" "0"
+
 # ══ make autotest-e2e: checked right BEFORE and right AFTER the run (rounds 4-5, P1/P2) ═══════════════
 prepare FAKE_ONEOFF=1
 eq "a stopped one-off container with NO config-hash label keeps its columns (round 6 B3)" "$rc" "0"
@@ -531,6 +576,27 @@ check "session: the staged manifest where the kit reads it; no facts (none measu
   test -n "$(grep "^playwright test --config=$CFG" "$T/elog" | grep -F "|TF_FACTS=|MANIFEST=$MANI|")"
 check "session: no resolution either (not the data dir's, not the caller's)" \
   test -n "$(grep "^playwright test --config=$CFG" "$T/elog" | grep -E '[|]TF_RESOLVED=$')"
+# session-autotest-v1: a session prepared by make autotest-prepare - its results read-only at /e2e/prepared (make e2e
+# mounts the host-only .generated/test/autotest): the fresh accounts, the facts and tf resolve's output, never
+# session-env.cjs's dev-set read and never what a run left in the data directory.
+PR="$T/prepared"; mkdir -p "$PR"
+printf 'FO_USER=customer2@example.test\nFO_PASSWORD=FoFresh1\nAUTOTEST_TIE_MARKER=Autotestabcdefghijklmnop\n' > "$PR/autotest.env"
+printf '{"measured": "prepared"}\n' > "$PR/facts.json"; printf '{"schema": 1, "cases": []}\n' > "$PR/resolved.json"
+PLANT_FACTS=1 session AUTOTEST_SESSION=on E2E_PREPARED_DIR="$PR" FAKE_SESSION_FAIL='session-env must not run here'
+eq "prepared session: a run" "$rc" "0"
+[ "$rc" = 0 ] || echo "$out"
+check "prepared session: the fresh accounts make autotest-prepare wrote" grep -q "^playwright test --config=$CFG.*|FO_PASSWORD=FoFresh1|" "$T/elog"
+check "prepared session: its facts and resolution as TF_FACTS / TF_RESOLVED (copies in the work tree)" \
+  test -n "$(grep "^playwright test --config=$CFG" "$T/elog" | grep -F "|TF_FACTS=$D/work/facts.json|" | grep -F "|TF_RESOLVED=$D/work/resolved.json")"
+check "prepared session: still the session's isolation mode (no host attestation)" grep -q "^playwright test --config=$CFG.*|ISOLATION=server-ops-session|ATTEST=|" "$T/elog"
+check "prepared session: without report= the unified reporter's inbox stays in tf-report" grep -q "^playwright test --config=$CFG.*|TF_REPORT=$D/tf-report:0:e2e|" "$T/elog"
+session AUTOTEST_SESSION=on E2E_PREPARED_DIR="$PR" AUTOTEST_SESSION_REPORT=1 --reporter=list,html,json
+check "report=add|new (AUTOTEST_SESSION_REPORT=1): the inbox in report/, which the host adds to the unified report" \
+  grep -q "^playwright test --config=$CFG.*|TF_REPORT=$D/report:0:e2e|" "$T/elog"
+mv "$PR/autotest.env" "$PR/real.env"; ln -s real.env "$PR/autotest.env"
+session AUTOTEST_SESSION=on E2E_PREPARED_DIR="$PR"
+check "prepared session: a linked autotest.env is refused" test "$rc" = 2 -a -n "$(grep 'is not a regular file' <<<"$out")"
+rm "$PR/autotest.env"; mv "$PR/real.env" "$PR/autotest.env"
 # round 10: Server OPS decides the workers per run (AUTOTEST_WORKERS 1..8); the project default is
 # AUTOTEST_WORKERS_DEFAULT; nothing => 1
 session AUTOTEST_SESSION=on AUTOTEST_WORKERS=6 --reporter=list,html,json

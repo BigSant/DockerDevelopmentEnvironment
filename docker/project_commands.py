@@ -84,5 +84,7 @@ def run_qa(project, action, command=None):
     if service in ('php-psalm', 'semgrep'):
         # The reports (and Psalm's cache): the developer's directory, not one Compose creates for root.
         output = {'php-psalm': 'psalm', 'semgrep': 'semgrep'}[service]
-        (Path(project.process_env['PROJECT_DOCKER_DIRECTORY']) / '.generated' / output).mkdir(parents=True, exist_ok=True)
+        generated = Path(project.process_env['PROJECT_DOCKER_DIRECTORY']) / '.generated'
+        base = project.process_env.get('PROJECT_QA_DIRECTORY', generated) if service == 'php-psalm' else generated
+        (Path(base) / output).mkdir(parents=True, exist_ok=True)
     project.run(['run', '--rm', '--no-deps', '--entrypoint', entrypoint, service, *arguments], profiles=profile)

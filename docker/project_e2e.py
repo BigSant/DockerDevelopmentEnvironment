@@ -21,6 +21,13 @@ framework's runner contract (runner/contract.json) is missing. Every run of it s
 data/playwright/resolved.json, TF_RESOLVED in the container: test-framework-v3). A developer's run (make autotest-e2e) gets the unified run report (`tf report`) in
 data/playwright/report; with report=add it is added to the report already there (a re-run of the failed cases), whose
 earlier results the framework keeps (its runner contract's report.rerun).
+
+In a Server OPS test session (session-autotest-v1) make e2e takes the same: projects= (Playwright projects), report=add|new
+(the unified report in data/playwright/report), and, once make autotest-prepare has run in the session, the shared suites
+resolved on the host by the trusted framework's `tf resolve` with its facts and the fresh accounts it wrote, read-only at
+/e2e/prepared (project_autotest). framework_content=<dir> (any ENV=test run of setup's runner): the framework's spec
+directories of another commit (modules/, core/, theme/, mocks/; regular files only) over the trusted framework's, in a
+copy (.generated/e2e/framework-view) whose runner, kit and tf stay the trusted ones.
 """
 
 import contextlib
@@ -29,6 +36,7 @@ import json
 import os
 from pathlib import Path, PurePosixPath
 import re
+import secrets
 import shlex
 import shutil
 import stat
@@ -56,7 +64,17 @@ FRAMEWORK_MOUNT = '/e2e/framework'
 MANIFEST_MOUNT = '/e2e/manifest'
 MANIFEST_FILE = 'project.json'
 RESOLVED_FILE = 'resolved.json'
-REPORT_MODES = ('add',)
+REPORT_MODES = ('add', 'new')
+# Playwright project names a run selects (projects=): the kit's (candidate, project, project-alone, core, ...).
+PLAYWRIGHT_PROJECT = re.compile(r'[a-z][a-z0-9_-]{0,39}')
+PROJECTS_LIMIT = 12
+# framework_content=: the framework's spec directories a run may take from another commit (data only).
+FRAMEWORK_CONTENT = ('modules', 'core', 'theme', 'mocks')
+FRAMEWORK_CONTENT_FILES, FRAMEWORK_CONTENT_BYTES = 20000, 256 * 1024 * 1024
+FRAMEWORK_VIEW = '.generated/e2e/framework-view'
+# Playwright's own HTML report when the unified run report (data/playwright/report) is kept: elsewhere, because the HTML
+# reporter empties its directory first.
+HTML_REPORT = '/e2e/data/html-report'
 NO_FRAMEWORK = ('this project has no tests/test-framework (git submodule update --init tests/test-framework); setup runs '
                 'e2e only through the shared test framework')
 
@@ -116,23 +134,32 @@ def developer_run(arguments):
     return '--run-id' in arguments and any(item.endswith('/run-e2e.sh') for item in arguments)
 
 
-def resolve_shared_suites(project, framework, arguments):
+def resolve_shared_suites(project, framework, arguments, state=None):
     """test-framework-v3: the shared suites the framework runs for this project, as its `tf resolve` decides them from
     the facts make autotest-prepare measured (data/playwright/facts.json) and the project's manifest and specs - on the
     host, before the container (the container has no python3). Written to data/playwright/resolved.json (0600, replaced
     atomically), which run-e2e.sh copies to <work>/resolved.json and names in TF_RESOLVED; the kit runs exactly the
-    shared specs resolved `run` and reports every other case with its status. A developer's run only (make
-    autotest-e2e, the same runs that get the facts): a session and a url= run have none. A failing tf resolve stops
-    the run before Docker."""
-    if framework is None or not developer_run(arguments):
+    shared specs resolved `run` and reports every other case with its status. A developer's run (make autotest-e2e, the
+    same runs that get the facts), and a session's run once make autotest-prepare has run in it (state: its
+    .generated/test/autotest, where the facts are and the output goes; tf reads the session's project view); a url= run
+    has none. framework: the trusted framework, or the run's framework view (framework_content=). A failing tf resolve
+    stops the run before Docker."""
+    if framework is None:
         return None
-    data = Path(project.process_env['PROJECT_DATA_DIRECTORY']) / 'playwright'
-    data.mkdir(parents=True, exist_ok=True)
+    if developer_run(arguments):
+        data = Path(project.process_env['PROJECT_DATA_DIRECTORY']) / 'playwright'
+        data.mkdir(parents=True, exist_ok=True)
+        tf_project = project.directory
+    elif state is not None:
+        from project_autotest import tf_project as session_view
+        data, tf_project = state, session_view(project)
+    else:
+        return None
     target = data / RESOLVED_FILE
     descriptor, name = tempfile.mkstemp(prefix=f'.{RESOLVED_FILE}.', dir=data)
     os.close(descriptor)
     try:
-        command = [sys.executable, str(framework / 'runner' / 'tf'), 'resolve', '--project', str(project.directory),
+        command = [sys.executable, str(framework / 'runner' / 'tf'), 'resolve', '--project', str(tf_project),
                    '--facts', str(data / 'facts.json'), '--out', name]
         result = subprocess.run(command, capture_output=True, text=True, timeout=600)
         if result.returncode:
@@ -386,13 +413,104 @@ def run_env_options(text):
     return options
 
 
-def report_options(json_report):
+def report_options(json_report, unified=False):
     """With json_report: Playwright's JSON report as data/playwright/report.json, next to the HTML report
-    (data/playwright/report/), and the list on the console. Without it the project's own reporters."""
+    (data/playwright/report/; html-report/ when the unified run report keeps report/), and the list on the console.
+    Without it the project's own reporters."""
     if not json_report:
         return [], []
-    return (['--env', f'PLAYWRIGHT_JSON_OUTPUT_FILE={REPORT_FILE}', '--env', 'PLAYWRIGHT_HTML_OUTPUT_DIR=/e2e/data/report',
+    html = HTML_REPORT if unified else '/e2e/data/report'
+    return (['--env', f'PLAYWRIGHT_JSON_OUTPUT_FILE={REPORT_FILE}', '--env', f'PLAYWRIGHT_HTML_OUTPUT_DIR={html}',
              '--env', 'PLAYWRIGHT_HTML_OPEN=never'], ['--reporter=list,html,json'])
+
+
+def project_options(projects):
+    """--project=NAME of each Playwright project projects= names (space-separated, each once)."""
+    names = (projects or '').split()
+    if len(names) > PROJECTS_LIMIT:
+        raise ValueError(f'projects: at most {PROJECTS_LIMIT} Playwright projects')
+    for name in names:
+        if not PLAYWRIGHT_PROJECT.fullmatch(name):
+            raise ValueError(f'projects: {name[:60]!r} is not a Playwright project name (a-z, 0-9, _ -)')
+    if len(set(names)) != len(names):
+        raise ValueError('projects: a Playwright project is named twice')
+    return [f'--project={name}' for name in names]
+
+
+def content_files(content):
+    """{relative path: size} of a framework_content directory: only FRAMEWORK_CONTENT directories at its top, only
+    directories and regular files below (a symlink, device or anything else refuses the directory), bounded."""
+    path = Path(content or '')
+    if not path.is_absolute() or '..' in path.parts or path.is_symlink() or not path.is_dir():
+        raise ValueError('framework_content: an existing absolute directory without .. (not a symlink)')
+    files, total = {}, 0
+    for entry in sorted(os.listdir(path)):
+        if entry not in FRAMEWORK_CONTENT or not stat.S_ISDIR(os.lstat(path / entry).st_mode):
+            raise ValueError(f'framework_content: {entry!r} is not one of the framework\'s spec directories '
+                             f'({", ".join(f"{name}/" for name in FRAMEWORK_CONTENT)})')
+    for current, directories, names in os.walk(path, followlinks=False):
+        for name in [*directories, *names]:
+            mode = os.lstat(Path(current) / name).st_mode
+            relative = (Path(current) / name).relative_to(path).as_posix()
+            if stat.S_ISREG(mode):
+                files[relative] = os.lstat(Path(current) / name).st_size
+                total += files[relative]
+            elif not stat.S_ISDIR(mode):
+                raise ValueError(f'framework_content: {relative} is not a regular file or directory (data only)')
+        if len(files) > FRAMEWORK_CONTENT_FILES or total > FRAMEWORK_CONTENT_BYTES:
+            raise ValueError(f'framework_content: more than {FRAMEWORK_CONTENT_FILES} files or '
+                             f'{FRAMEWORK_CONTENT_BYTES // 1024 // 1024} MB')
+    return files
+
+
+def copy_regular(source, target):
+    """source (opened without following a link) into a new file target."""
+    descriptor = os.open(source, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    with os.fdopen(descriptor, 'rb') as reader:
+        mode = 0o755 if os.fstat(reader.fileno()).st_mode & 0o111 else 0o644
+        out = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, mode)
+        with os.fdopen(out, 'wb') as writer:
+            shutil.copyfileobj(reader, writer)
+
+
+def framework_view(project, framework, content):
+    """framework_content=: .generated/e2e/framework-view, the trusted framework (its regular files, without
+    node_modules and .git) with each spec directory the content holds replaced by the content's. The run mounts it
+    read-only at /e2e/framework and runs its runner/tf (a copy of the trusted one) for tf resolve and tf report: the
+    runner, the kit and tf are the trusted commit's, the specs another commit's (falsify runs)."""
+    files = content_files(content)
+    replaced = {name for name in FRAMEWORK_CONTENT if (Path(content) / name).is_dir()}
+    view = Path(project.directory) / FRAMEWORK_VIEW
+    real_directory(view.parent, '.generated/e2e')
+    fresh = view.parent / f'.framework-view.{secrets.token_hex(4)}'
+    fresh.mkdir(mode=0o755)
+    try:
+        for current, directories, names in os.walk(framework, followlinks=False):
+            relative = Path(current).relative_to(framework)
+            if relative == Path('.'):
+                directories[:] = [name for name in directories if name not in replaced]
+            directories[:] = [name for name in directories if name not in ('node_modules', '.git')
+                              and not (Path(current) / name).is_symlink()]
+            (fresh / relative).mkdir(mode=0o755, exist_ok=True)
+            for name in names:
+                if stat.S_ISREG(os.lstat(Path(current) / name).st_mode):
+                    copy_regular(Path(current) / name, fresh / relative / name)
+        for relative in sorted(files):
+            (fresh / relative).parent.mkdir(mode=0o755, parents=True, exist_ok=True)
+            copy_regular(Path(content) / relative, fresh / relative)
+        for name in replaced:
+            (fresh / name).mkdir(mode=0o755, exist_ok=True)  # an empty spec directory of the content stays empty
+        if view.is_symlink() or view.is_file():
+            view.unlink()
+        elif view.exists():
+            shutil.rmtree(view)
+        os.rename(fresh, view)
+    finally:
+        if fresh.exists():
+            shutil.rmtree(fresh, ignore_errors=True)
+    print(f'==> framework spec directories {", ".join(sorted(replaced))} from {content} ({len(files)} files) over the '
+          'trusted framework', flush=True)
+    return view
 
 
 def command_arguments(project, command):
@@ -403,15 +521,17 @@ def command_arguments(project, command):
 
 
 def run(project, command=None, grep=None, grep_invert=None, files=None, json_report=False, url=None, states=None,
-        data=None, name=None, memory=None, run_env=None, report=None):
-    """make e2e [cmd=] [grep=] [grep_invert=] [files=] [json=1] [storage_states=] [name=] [report=add] in ENV=test, or
-    with url= against that address. Nothing given: exactly the old make e2e."""
+        data=None, name=None, memory=None, run_env=None, report=None, projects=None, framework_content=None):
+    """make e2e [cmd=] [grep=] [grep_invert=] [files=] [json=1] [storage_states=] [name=] [report=add|new] [projects=]
+    [framework_content=] in ENV=test, or with url= against that address. Nothing given: exactly the old make e2e."""
     if report not in (None, '', *REPORT_MODES):
         raise ValueError(f'report: {report[:40]!r} is not one of {", ".join(REPORT_MODES)}')
     if report and url:
-        raise ValueError('report=add goes with a developer\'s ENV=test run (make autotest-e2e report=add), not with url=')
-    extra = selection(grep, grep_invert, files)
-    env_options, reporter = report_options(json_report)
+        raise ValueError('report= goes with an ENV=test run (make autotest-e2e report=add, a session\'s run), not with url=')
+    if framework_content and url:
+        raise ValueError('framework_content= goes with an ENV=test run, not with url=')
+    extra = selection(grep, grep_invert, files) + project_options(projects)
+    env_options, reporter = report_options(json_report, unified=bool(report))
     memory = run_memory(memory)
     env_options += run_env_options(run_env)
     # The run's own values the container is sized by: its memory= and its workers (run_env AUTOTEST_WORKERS); the
@@ -429,10 +549,26 @@ def run(project, command=None, grep=None, grep_invert=None, files=None, json_rep
     # The run's memory limit and workers render into its model (and a session's confinement) like the settings.
     test = test_project(project, overrides) if overrides else test_project(project)
     framework = require_framework(test)
+    if framework_content:
+        if framework is None:
+            raise ValueError('framework_content= goes with setup\'s e2e runner (the shared test framework)')
+        framework = framework_view(test, framework, framework_content)
+        test.process_env['PROJECT_E2E_FRAMEWORK_DIRECTORY'] = str(framework)
     stage_manifest(test, framework)
     mount_points(test)
-    report = run_report(test, arguments, add=bool(report))
-    resolve_shared_suites(test, framework, arguments)
+    from project_autotest import PREPARED_MOUNT, check_attestation, prepared, safe_output, session
+    results = Path(test.process_env['PROJECT_DATA_DIRECTORY']) / 'playwright'
+    # A session: the data directory the last run's specs wrote holds no link the host would follow (project_autotest).
+    safe_output(test, results)
+    # A session prepared by make autotest-prepare: the containers it proved, its accounts and facts, read-only.
+    state = prepared(test)
+    if state is not None:
+        check_attestation(test, state)
+        env_options += ['--volume', f'{state}:{PREPARED_MOUNT}:ro']
+    if report and session(test) and not developer_run(arguments):
+        env_options += ['--env', 'AUTOTEST_SESSION_REPORT=1']  # run-e2e.sh: the reporter's inbox in report/
+    report = run_report(test, arguments, mode=report or None)
+    resolve_shared_suites(test, framework, arguments, state)
     # Playwright joins the running ENV=test containers in the same Docker engine: say so when they may not fit it.
     from project_health import check_engine_memory
     check_engine_memory(test, playwright=True)
@@ -448,11 +584,16 @@ def run(project, command=None, grep=None, grep_invert=None, files=None, json_rep
         code = error.returncode
         raise
     finally:
-        if report:
-            report.end(code)
-        # The outside-service simulator's unmatched requests (project_mock), whatever the run's exit.
-        from project_mock import report as mock_report
-        mock_report(test, Path(test.process_env['PROJECT_DATA_DIRECTORY']) / 'playwright')
+        try:
+            safe_output(test, results)
+        except ValueError as error:
+            print(f'{error}: the run report and the simulator\'s requests are left as they are', flush=True)
+        else:
+            if report:
+                report.end(code)
+            # The outside-service simulator's unmatched requests (project_mock), whatever the run's exit.
+            from project_mock import report as mock_report
+            mock_report(test, results)
 
 
 class RunReport:
@@ -500,24 +641,32 @@ class RunReport:
             print(f'Run report: {self.directory / "index.html"}', flush=True)
 
 
-def run_report(test, arguments, add=False):
+def run_report(test, arguments, mode=None):
     """A RunReport for a developer's run of setup's runner (sh /e2e/config/run-e2e.sh --run-id ID ...) when the project
-    has the shared test framework with its `tf` script, else None. add (report=add) is refused here, before Docker, for
-    any other run, without a report to add to, and with a framework whose runner contract does not say it keeps the
-    earlier results of a re-run (report.rerun): adding to it would overwrite them."""
+    has the shared test framework with its `tf` script, and for a session's run that asks for it (mode add or new: the
+    caller keeps one report per session), else None. add (report=add) is refused here, before Docker, for any other
+    run, without a report to add to, and with a framework whose runner contract does not say it keeps the earlier
+    results of a re-run (report.rerun): adding to it would overwrite them."""
+    from project_autotest import session
     directory = Path(test.process_env['PROJECT_DATA_DIRECTORY']) / 'playwright/report'
+    framework = framework_directory(test)
+    usable = framework is not None and (framework / 'runner/tf').is_file()
     found = None
     if developer_run(arguments):
-        framework = framework_directory(test)
         index = arguments.index('--run-id')
         run_id = arguments[index + 1] if index + 1 < len(arguments) else ''
-        if framework is not None and (framework / 'runner/tf').is_file() and re.fullmatch(r'[0-9a-f]{16,64}', run_id):
+        if usable and re.fullmatch(r'[0-9a-f]{16,64}', run_id):
             found = (framework, run_id)
-    if not add:
+    elif mode and session(test) and usable:
+        found = (framework, secrets.token_hex(16))
+    if mode != 'add':
+        if mode == 'new' and found is None:
+            raise ValueError('report=new starts the unified run report of make autotest-e2e or of a test session\'s run, '
+                             'in a project with the shared test framework')
         return found and RunReport(found[0] / 'runner/tf', directory, found[1], test.settings['PROJECT_NAME'])
     if found is None:
-        raise ValueError('report=add adds a developer\'s run of setup\'s runner to its unified report: run make autotest-e2e '
-                         'report=add in a project with the shared test framework')
+        raise ValueError('report=add adds a run of setup\'s runner to its unified report: run make autotest-e2e '
+                         'report=add (or make e2e report=add in a test session) in a project with the shared test framework')
     if not (directory / 'report.json').is_file():
         raise ValueError(f'report=add: no report to add to ({directory}/report.json is missing) - run make autotest-e2e '
                          'without report=add first')

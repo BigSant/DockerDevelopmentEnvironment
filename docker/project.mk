@@ -12,7 +12,7 @@ PROJECT_RUNNER := $(SETUP_DIRECTORY)/docker/project.py
 #   make -s -f <setup>/docker/project.mk setup-capabilities PROJECT_DOCKER_DIRECTORY=<root>/app ENV=stage
 # The second also says release-hardened-v1 when that environment isolates its deploys (RELEASE_ISOLATION=container,
 # a target on this machine, Docker here); it reads the project's env files as data and runs none of its code.
-SETUP_CAPABILITIES := deploy-attempt-v1 deploy-health-v1 deploy-status-v1 release-build-network-v1 test-session-v1 test-session-v2 test-session-v3 test-session-v4 test-session-v5 test-session-v6 test-session-v7 media-set-v1 media-set-v2 e2e-shop-source-v1 app-build-v1 deploy-scripts-v2 rollback-pipeline-v1 script-migrations-v1 autotest-v1 mock-v1 test-from-backup-v1 test-framework-v3
+SETUP_CAPABILITIES := deploy-attempt-v1 deploy-health-v1 deploy-status-v1 release-build-network-v1 test-session-v1 test-session-v2 test-session-v3 test-session-v4 test-session-v5 test-session-v6 test-session-v7 media-set-v1 media-set-v2 e2e-shop-source-v1 app-build-v1 deploy-scripts-v2 rollback-pipeline-v1 script-migrations-v1 autotest-v1 mock-v1 test-from-backup-v1 test-framework-v3 session-autotest-v1
 setup-capabilities:
 	@$(if $(PROJECT_DOCKER_DIRECTORY),$(RUN_PROJECT) $@,echo '$(SETUP_CAPABILITIES)')
 
@@ -20,7 +20,7 @@ image-prune:
 	@$(RUN_PROJECT) $@ $(if $(filter 1,$(apply)),--apply,) $(if $(filter 1,$(cache)),--cache,)
 
 .PHONY: app-prepare app-build image-prune db-restrict-grants db-monitor-user setup schema-resolve db-migrate db-rollback migration-draft db-dataset db-load test-prepare test-sync phpunit test release deploy-images deploy deploy-health deploy-status cron-reload tool-access pipeline-deploy pipeline-rollback deploy-variables module-pull
-.PHONY: help check config up build down ps logs phpstan phpstan-baseline phpcs php-lint php-lint-baseline psalm psalm-baseline semgrep semgrep-baseline security-sqlmap e2e e2e-install autotest-prepare autotest-e2e autotest-egress-probe autotest-check mock-status mock-reset doctrine doctrine-diff doctrine-build db-import db-import-plan schema-export schema-check schema-hook-install git-hooks restart composer npm cache-clear db-backup-prune runtime-info
+.PHONY: help check config up build down ps logs phpstan phpstan-baseline phpcs php-lint php-lint-baseline psalm psalm-baseline semgrep semgrep-baseline security-sqlmap e2e e2e-install autotest-prepare autotest-context autotest-e2e autotest-egress-probe autotest-check mock-status mock-reset doctrine doctrine-diff doctrine-build db-import db-import-plan schema-export schema-check schema-hook-install git-hooks restart composer npm cache-clear db-backup-prune runtime-info
 
 # Quote each value as one shell argument, including paths with whitespace.
 quote = '$(subst ','"'"',$(1))'
@@ -61,6 +61,7 @@ help:
 	@echo 'php-lint [php=x.y] [paths="modules/mymodule"]: php -l and PHPCompatibility of config/php-lint/scope.txt for PHP_VERSION (or php=); report in .generated/php-lint/'
 	@echo 'php-lint-baseline [php=x.y]: accept the current php-lint findings of that PHP version into config/php-lint/baseline.json, each needing a reason'
 	@echo 'e2e [grep=RE] [grep_invert=RE] [files="a.spec.ts b.spec.ts:12"] [json=1] [storage_states="ROLE=/file.json ..."] [container=NAME] [memory=3072m] [run_env="AUTOTEST_WORKERS=2 ..."]: Playwright in ENV=test; json=1 adds data/playwright/report.json'
+	@echo 'e2e [projects="candidate project project-alone"] [report=add|new] [framework_content=/dir]: Playwright projects; the unified run report (tf report); the framework'"'"'s spec directories from another commit'
 	@echo 'e2e url=https://… [data=DIR] [...]: the same Playwright against a real address (STAGE/LIVE), on its own network'
 	@echo 'e2e-install: npm ci of tests/playwright from its package-lock.json (cached by the lock file; the runs stay read-only)'
 	@echo 'autotest-prepare: after make test-prepare, prove the ENV=test stack has no way out and give the framework fresh BO/FO accounts (setup e2e runner)'
@@ -155,7 +156,7 @@ security-sqlmap:
 	@$(RUN_PROJECT) $@ $(if $(targets),--targets $(call quote,$(targets)),) $(if $(filter 1,$(dry)),--dry,)
 
 e2e:
-	@$(RUN_PROJECT) $@ $(call option,--command,cmd) $(call option,--grep,grep) $(call option,--grep-invert,grep_invert) $(call option,--files,files) $(if $(filter 1,$(call given,json)),--json,) $(call option,--url,url) $(call option,--storage-states,storage_states) $(call option,--data,data) $(call option,--container,container) $(call option,--memory,memory) $(call option,--run-env,run_env) $(call option,--report,report)
+	@$(RUN_PROJECT) $@ $(call option,--command,cmd) $(call option,--grep,grep) $(call option,--grep-invert,grep_invert) $(call option,--files,files) $(if $(filter 1,$(call given,json)),--json,) $(call option,--url,url) $(call option,--storage-states,storage_states) $(call option,--data,data) $(call option,--container,container) $(call option,--memory,memory) $(call option,--run-env,run_env) $(call option,--report,report) $(call option,--projects,projects) $(call option,--framework-content,framework_content)
 
 e2e-install:
 	@$(RUN_PROJECT) $@ $(call option,--container,container)
@@ -174,6 +175,10 @@ autotest-check:
 AUTOTEST_RUN = AUTOTEST_PROJECT_ROOT=$(call quote,$(PROJECT_DOCKER_DIRECTORY)) SETUP_DIRECTORY=$(call quote,$(SETUP_DIRECTORY)) bash
 autotest-prepare:
 	@$(AUTOTEST_RUN) $(call quote,$(SETUP_DIRECTORY)/docker/autotest/autotest-prepare)
+
+# What make autotest-prepare reads of setup's ENV=test (KEY=VALUE lines; a missing image stops it): project_autotest.
+autotest-context:
+	@$(RUN_PROJECT) $@
 
 autotest-e2e:
 	@AUTOTEST_REPORT=$(call quote,$(call given,report)) AUTOTEST_RUN_WORKERS=$(call quote,$(call given,workers)) $(AUTOTEST_RUN) $(call quote,$(SETUP_DIRECTORY)/docker/autotest/autotest-e2e) $(call given,args)

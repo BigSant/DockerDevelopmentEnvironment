@@ -333,6 +333,11 @@ class Project:
         # ENV=test (a developer's or a session's) reads them: only .generated/test is written there.
         self.process_env['SETUP_CRON_CONFIG_ACCESS'] = 'rw' if environment == 'local' else 'ro'
         self.process_env['SETUP_DOCTRINE_CONFIG_ACCESS'] = 'rw' if environment == 'local' else 'ro'
+        # The QA tools' reports (psalm, php-lint) and their configuration (config/<tool>/): ENV=test (make test kind= in a
+        # test session runs them there, confined) keeps the reports in .generated/test/qa and reads the configuration only.
+        self.process_env['PROJECT_QA_DIRECTORY'] = str(self.directory / ('.generated/test/qa' if environment == 'test'
+                                                                         else '.generated'))
+        self.process_env['SETUP_QA_CONFIG_ACCESS'] = 'ro' if environment == 'test' else 'rw'
         # The backup UI edits the table registry the same way: locally, servers through git.
         self.process_env['SETUP_BACKUP_ACCESS'] = self.process_env['SETUP_CRON_CONFIG_ACCESS']
         if self.session:
@@ -453,7 +458,7 @@ def main():
                                            "phpstan", "phpstan-baseline", "phpcs", "php-lint", "php-lint-baseline", "psalm", "psalm-baseline", "semgrep", "semgrep-baseline", "security-sqlmap", "e2e", "e2e-install", "doctrine", "doctrine-diff", "doctrine-build",
                                            "restart", "composer", "npm", "cache-clear", "db-backup-prune", "image-prune", "runtime-info",
                                            "db-import", "db-import-plan", "db-restrict-grants", "db-monitor-user", "db-fixtures-load", "db-fixtures-plan", "schema-export", "schema-check",
-                                           "schema-hook-install", "git-hooks", "schema-commit", "schema-resolve", "db-migrate", "db-rollback", "migration-draft", "db-dataset", "db-load", "test-prepare", "test-sync", "phpunit", "test", "release", "deploy-images", "deploy", "deploy-health", "deploy-status", "setup-capabilities", "cron-reload", "tool-access", "pipeline-deploy", "pipeline-rollback", "deploy-variables", "module-pull", "init", "doctor", "pull", "shell", "app-prepare", "app-build", "setup", "ide-init", "ide-refresh", "db-backup", "files-backup", "media-set", "db-pull", "files-pull", "translations-migration", "translations-migrate", "translations-base", "script-migration", "script-migrate", "script-rollback", "mock-status", "mock-reset", "autotest-check", "ssh", "db-prepare", "bootstrap", "test-init", "setup-info", "db-after-load"])
+                                           "schema-hook-install", "git-hooks", "schema-commit", "schema-resolve", "db-migrate", "db-rollback", "migration-draft", "db-dataset", "db-load", "test-prepare", "test-sync", "phpunit", "test", "release", "deploy-images", "deploy", "deploy-health", "deploy-status", "setup-capabilities", "cron-reload", "tool-access", "pipeline-deploy", "pipeline-rollback", "deploy-variables", "module-pull", "init", "doctor", "pull", "shell", "app-prepare", "app-build", "setup", "ide-init", "ide-refresh", "db-backup", "files-backup", "media-set", "db-pull", "files-pull", "translations-migration", "translations-migrate", "translations-base", "script-migration", "script-migrate", "script-rollback", "mock-status", "mock-reset", "autotest-check", "autotest-context", "ssh", "db-prepare", "bootstrap", "test-init", "setup-info", "db-after-load"])
     parser.add_argument("--docker-server", help="Existing PhpStorm Docker connection name for ide-init")
     parser.add_argument("--ide-config-directory", type=Path, help="PhpStorm configuration directory for Docker connection discovery")
     parser.add_argument("--command", help="QA command override, parsed as arguments (no shell); ssh: the command to run")
@@ -503,7 +508,11 @@ def main():
     parser.add_argument('--container', help='e2e: the Playwright container\'s name (so a caller can stop it)')
     parser.add_argument('--memory', help='e2e: this run\'s Playwright memory limit (e.g. 3072m) instead of PLAYWRIGHT_MEMORY')
     parser.add_argument('--run-env', help='e2e: AUTOTEST_NAME=VALUE ..., given to the Playwright container')
-    parser.add_argument('--report', choices=['add'], help='e2e (make autotest-e2e report=add): add this run to the existing unified run report instead of starting a new one')
+    parser.add_argument('--report', choices=['add', 'new'], help='e2e: add this run to the existing unified run report '
+                        '(make autotest-e2e report=add) or start it again (new; a session\'s run: setup-server)')
+    parser.add_argument('--projects', help='e2e: Playwright projects to run (candidate project project-alone ...), each a --project')
+    parser.add_argument('--framework-content', help='e2e: a directory of the test framework\'s spec directories (modules/, '
+                        'core/, theme/, mocks/) from another commit, used over the framework\'s own for this run')
     parser.add_argument('--module', help='phpunit: run only this module suite (or shop)')
     parser.add_argument('--filter', dest='test_filter', help='phpunit: --filter pattern')
     parser.add_argument('--no-sync', action='store_true', help='phpunit, test kind=phpunit|smarty: do not refresh the test application copy first')
@@ -830,7 +839,8 @@ def main():
             from project_e2e import run as run_e2e
             run_e2e(project, args.command, grep=args.grep, grep_invert=args.grep_invert, files=args.files,
                     json_report=args.json, url=args.url, states=args.storage_states, data=args.data, name=args.container,
-                    memory=args.memory, run_env=args.run_env, report=args.report)
+                    memory=args.memory, run_env=args.run_env, report=args.report, projects=args.projects,
+                    framework_content=args.framework_content)
         elif args.action in ("php-lint", "php-lint-baseline"):
             from project_upgrade import php_lint
             php_lint(project, args.php, args.paths, baseline=args.action == "php-lint-baseline")
@@ -843,6 +853,9 @@ def main():
         elif args.action == "autotest-check":
             from project_autotest_check import autotest_check
             autotest_check(project)
+        elif args.action == "autotest-context":
+            from project_autotest import context_lines
+            print('\n'.join(context_lines(project)), flush=True)
         elif args.action == "mock-status":
             from project_mock import status as mock_status
             mock_status(project)
@@ -855,7 +868,7 @@ def main():
         else:
             from project_commands import run_qa
             run_qa(project, args.action, args.command)
-        if args.action not in ('ide-init', 'ide-refresh', 'test-init', 'setup-info') and (project.directory / '.idea/php.xml').is_file():
+        if args.action not in ('ide-init', 'ide-refresh', 'test-init', 'setup-info', 'autotest-context') and (project.directory / '.idea/php.xml').is_file():
             refresh_ide(project)
         return 0
     except (ValueError, OSError, EOFError, subprocess.CalledProcessError) as error:

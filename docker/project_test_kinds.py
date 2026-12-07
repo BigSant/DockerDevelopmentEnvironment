@@ -15,6 +15,18 @@ selection never silently widens to the whole shop):
   changed=B  what changed since Git revision B: the tests covering it (e2e), the changed files (static kinds)
   suite=S    a framework suite (PHPUnit: the suite name - shop, project or a module; integrity: module.M)
   case=C     one case: its code (e2e), a PHPUnit --filter, a check id (integrity)
+
+In a Server OPS test session (TEST_SESSION=on, session-autotest-v1) every kind but e2e (the session's make e2e) runs, and
+nothing of the caller's runs on this machine or with a way out:
+  - the host-side checks (leaks, exposed-files, smarty's template list, deps-audit's lock files) read the session's shop
+    code (TEST_APP_SOURCE: the regular files setup-server wrote, which no container writes), never ENV=test's copy;
+    leaks gets a throwaway Git index of it (it checks what Git tracks) and never the private deny list (TF_LEAKS_DENY);
+  - the tools that load the shop's code (phpstan, psalm, php-lint) run in the session's confined ENV=test (internal
+    network or none, its limits and labels) on ENV=test's copy, with config/<tool>/ read-only and their reports in
+    .generated/test; deps-audit's composer/npm container gets the session's confinement and composer --no-plugins;
+  - exposed-files has no HEAD half (TEST_HOST_ROUTE=off publishes nothing); changed= is refused (the session's code has
+    no Git history); the copy is never refreshed from a working tree (sync=0: test-prepare made it);
+  - what a container wrote is read only after symlinks and special files are removed from it (project_autotest).
 """
 from __future__ import annotations
 
@@ -23,6 +35,8 @@ import os
 import re
 import secrets
 import shlex
+import shutil
+import stat
 import subprocess
 import sys
 from pathlib import Path
@@ -74,9 +88,23 @@ def check_selection(kind, selection):
     return given
 
 
+def in_session(project):
+    from project_autotest import session
+    return session(project)
+
+
+def shop_code(project):
+    """The shop code the host-side checks read: the working tree's (PROJECT_WEB_DIRECTORY), or a session's own
+    (TEST_APP_SOURCE), which no container writes."""
+    found = in_session(project)
+    return str(found['app']) if found else project.process_env['PROJECT_WEB_DIRECTORY']
+
+
 def framework(project):
-    """app/tests/test-framework with its tf script, or a ValueError naming what is missing."""
-    directory = Path(project.process_env['PROJECT_APP_DIRECTORY']) / FRAMEWORK
+    """app/tests/test-framework (a session's trusted copy of it) with its tf script, or a ValueError naming what is
+    missing."""
+    found = in_session(project)
+    directory = found['framework'] if found else Path(project.process_env['PROJECT_APP_DIRECTORY']) / FRAMEWORK
     tf = directory / 'runner' / 'tf'
     if not tf.is_file():
         raise ValueError(f'make test needs the shared test framework: {directory} has no runner/tf '
@@ -204,15 +232,51 @@ def container_name(project, service):
 
 # ---------------------------------------------------------------- kinds
 
+GIT_SAFE = ['-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false', '-c', 'core.autocrlf=false',
+            '-c', 'core.symlinks=false']
+
+
+def session_git_tree(project, work):
+    """A session's shop code as a Git work tree (leaks checks what Git tracks; setup-server's copy has no .git):
+    .generated/test/kinds/leaks/shop, every regular file of TEST_APP_SOURCE hard-linked (copied across file systems)
+    and added to a fresh index. Git runs with no hooks, no user or system configuration and no filters."""
+    source = in_session(project)['app']
+    tree = work / 'shop'
+    if tree.exists() or tree.is_symlink():
+        shutil.rmtree(tree) if tree.is_dir() and not tree.is_symlink() else tree.unlink()
+    tree.mkdir(mode=0o700)
+    for current, directories, names in os.walk(source, followlinks=False):
+        relative = Path(current).relative_to(source)
+        directories[:] = [name for name in directories if name != '.git' and not (Path(current) / name).is_symlink()]
+        (tree / relative).mkdir(mode=0o700, exist_ok=True)
+        for name in names:
+            path = Path(current) / name
+            if not stat.S_ISREG(os.lstat(path).st_mode):
+                continue
+            try:
+                os.link(path, tree / relative / name, follow_symlinks=False)
+            except OSError:
+                shutil.copyfile(path, tree / relative / name, follow_symlinks=False)
+    environment = {'PATH': os.environ.get('PATH', '/usr/bin:/bin'), 'HOME': str(work), 'GIT_CONFIG_NOSYSTEM': '1',
+                   'GIT_CONFIG_GLOBAL': '/dev/null', 'GIT_TERMINAL_PROMPT': '0'}
+    for arguments in (['init', '-q'], ['add', '-A', '--', '.']):
+        subprocess.run(['git', *GIT_SAFE, '-C', str(tree), *arguments], env=environment, check=True,
+                       capture_output=True)
+    return tree
+
+
 def kind_leaks(project, given, work, tf):
     out = work / 'cases.json'
-    arguments = ['--shop', project.process_env['PROJECT_WEB_DIRECTORY'], '--env-repo', project.process_env['PROJECT_APP_DIRECTORY'],
+    shop = session_git_tree(project, work) if in_session(project) else project.process_env['PROJECT_WEB_DIRECTORY']
+    arguments = ['--shop', str(shop), '--env-repo', project.process_env['PROJECT_APP_DIRECTORY'],
                  *allow_file(project, 'leaks-allow.txt'), *selected(given, 'module', 'changed')]
     for name in {project.settings.get('PROJECT_NAME'), project.settings.get('E2E_SHOP')} - {None, ''}:
         arguments += ['--self', name]
     deny = os.environ.get(LEAKS_DENY)
-    if deny:
-        arguments += ['--deny-file', deny]  # the private cross-client list: mounted at run time, never committed
+    # The private cross-client list: mounted at run time, never committed - and never in a session, whose report the
+    # caller reads (its findings would name other clients).
+    if deny and not in_session(project):
+        arguments += ['--deny-file', deny]
     return tf_check(tf, 'leaks', arguments, out), [('cases', out, None)]
 
 
@@ -220,9 +284,11 @@ def kind_exposed_files(project, given, work, tf):
     """The static half on the code the ENV=test shop serves (its copy) when ENV=test is prepared, else on the
     working tree; the HEAD half against the ENV=test shop."""
     out = work / 'cases.json'
-    shop = project.process_env['PROJECT_WEB_DIRECTORY']
+    shop = shop_code(project)
     head = []
-    if (Path(project.process_env['PROJECT_APP_DIRECTORY']) / 'env/test.env').is_file():
+    if in_session(project):
+        pass  # the session's own code; nothing is published (TEST_HOST_ROUTE=off): no HEAD half
+    elif (Path(project.process_env['PROJECT_APP_DIRECTORY']) / 'env/test.env').is_file():
         test = test_environment(project)
         if not given.get('changed'):
             shop = str(test.web_directory)
@@ -244,7 +310,7 @@ def kind_smarty(project, given, work, tf):
         initialize_test(project, refresh=True)
     out = work / 'cases.json'
     php = f'docker exec -i {container_name(test, "php-fpm")} php'
-    arguments = ['--shop', project.process_env['PROJECT_WEB_DIRECTORY'], '--php-command', php,
+    arguments = ['--shop', shop_code(project), '--php-command', php,
                  *allow_file(project, 'smarty-allow.txt'), *selected(given, 'module', 'changed')]
     return tf_check(tf, 'smarty', arguments, out), [('cases', out, None)]
 
@@ -252,6 +318,11 @@ def kind_smarty(project, given, work, tf):
 def kind_integrity(project, given, work, tf):
     out = work / 'cases.json'
     arguments = ['--project', project.process_env['PROJECT_APP_DIRECTORY'], *selected(given, 'module')]
+    if in_session(project):
+        # The session's own database container (its stack has its own name), read as the SELECT-only account.
+        test = test_environment(project)
+        arguments += ['--db-command', f'docker exec -i {container_name(test, "database")} mysql --batch '
+                      f'--default-character-set=utf8mb4 --user=autotest_gate {test.settings["DATABASE_NAME"]}']
     if given.get('suite'):
         if not given['suite'].startswith('module.'):
             raise ValueError('kind=integrity suite= takes module.<module> (the suite of its checks)')
@@ -261,24 +332,63 @@ def kind_integrity(project, given, work, tf):
     return tf_check(tf, 'integrity', arguments, out), [('cases', out, None)]
 
 
+# A session's deps-audit container: on the bridge network (the advisory databases are on the internet) with the session's
+# confinement; composer never loads a plugin of the shop's vendor/ (--no-plugins), npm audits the lock file only.
+NO_PLUGINS = 'if [ "$1" = composer ]; then exec "$@" --no-plugins; fi; exec "$@"'
+
+
+def session_confinement(project, memory='1g'):
+    """docker run options of a one-off container of a session's kind: what its ENV=test services get."""
+    options = ['--cap-drop', 'ALL', '--security-opt', 'no-new-privileges:true', '--read-only',
+               '--tmpfs', '/tmp:size=512m,mode=1777', '--memory', memory, '--memory-swap', memory, '--cpus', '1',
+               '--pids-limit', '512']
+    owner = str(project.settings.get('TEST_SESSION_ID') or '')
+    parent = str(project.settings.get('TEST_CGROUP_PARENT') or '')
+    return options + (['--label', f'setup.session={owner}'] if owner else []) + \
+        (['--cgroup-parent', parent] if parent else [])
+
+
 def kind_deps_audit(project, given, work, tf):
     out = work / 'cases.json'
-    web = project.process_env['PROJECT_WEB_DIRECTORY']
+    web = shop_code(project)
     image = project.model()['services']['php-fpm']['image']
     found = subprocess.run(['docker', 'image', 'inspect', image], capture_output=True, env=project.child_env())
     if found.returncode:
         raise ValueError(f'kind=deps-audit runs composer and npm in the php-fpm image {image}, which is not built: make build')
     # The shop read-only on Docker's default network (the advisory databases are on the internet), as this account.
-    run = (f'docker run --rm -i --network bridge --user {os.getuid()}:{os.getgid()} -e HOME=/tmp -e COMPOSER_HOME=/tmp/composer '
-           f'-e npm_config_cache=/tmp/npm -e npm_config_update_notifier=false -v {shlex.quote(web)}:/var/www/html:ro '
-           f"--entrypoint '' {shlex.quote(image)}")
+    if in_session(project):
+        confined = ' '.join(shlex.quote(option) for option in session_confinement(project))
+        run = (f'docker run --rm -i --network bridge --user {os.getuid()}:{os.getgid()} {confined} -e HOME=/tmp '
+               f'-e COMPOSER_HOME=/tmp/composer -e npm_config_cache=/tmp/npm -e npm_config_update_notifier=false '
+               f'-v {shlex.quote(web)}:/var/www/html:ro --label setup.managed=1 --label setup.service=deps-audit '
+               f'--entrypoint sh {shlex.quote(image)} -c {shlex.quote(NO_PLUGINS)} sh')
+    else:
+        run = (f'docker run --rm -i --network bridge --user {os.getuid()}:{os.getgid()} -e HOME=/tmp -e COMPOSER_HOME=/tmp/composer '
+               f'-e npm_config_cache=/tmp/npm -e npm_config_update_notifier=false -v {shlex.quote(web)}:/var/www/html:ro '
+               f"--entrypoint '' {shlex.quote(image)}")
     arguments = ['--shop', web, '--run-command', run, *allow_file(project, 'audit-allow.txt'), *selected(given, 'module')]
     return tf_check(tf, 'deps-audit', arguments, out), [('cases', out, None)]
 
 
+def tool_project(project, service):
+    """The project a QA tool runs in: the working tree's ENV=local, or a session's confined ENV=test (its copy of the
+    shop, read-only), with the tool's service for this run."""
+    return with_tool(test_environment(project) if in_session(project) else project, service)
+
+
+def qa_output(project, tool):
+    """A QA tool's report directory (.generated/<tool>, ENV=test's .generated/test/qa/<tool>), its links removed in a
+    session before the host reads it."""
+    directory = Path(project.process_env['PROJECT_QA_DIRECTORY']) / tool
+    if in_session(project):
+        from project_autotest import safe_output
+        safe_output(project, directory)
+    return directory
+
+
 def kind_php_compat(project, given, work, tf):
     from project_upgrade import php_lint
-    project = with_tool(project, 'php-lint')
+    project = tool_project(project, 'php-lint')
     paths = changed_paths(project, given, '.php')
     if paths == []:
         return 0, [('cases', write_cases(work, 'php-compat', [na_case('php-compat', 'syntax', 'n/a: no PHP file selected')]), None)]
@@ -288,7 +398,7 @@ def kind_php_compat(project, given, work, tf):
     except subprocess.CalledProcessError as error:
         code = error.returncode or 1
     version = str(project.settings.get('PHP_VERSION') or '')
-    report = Path(project.process_env['PROJECT_DOCKER_DIRECTORY']) / '.generated/php-lint' / f'php-lint-{version}.json'
+    report = qa_output(project, 'php-lint') / f'php-lint-{version}.json'
     baseline = Path(project.process_env['PROJECT_CONFIG_DIRECTORY']) / 'php-lint/baseline.json'
     out = work / 'cases.json'
     converted = tf_check(tf, 'php-compat', ['--report', str(report), '--baseline', str(baseline),
@@ -299,6 +409,8 @@ def kind_php_compat(project, given, work, tf):
 def changed_paths(project, given, suffix):
     """module= / changed=: the shop paths to check (None = the kind's whole scope, [] = nothing selected)."""
     web = Path(project.process_env['PROJECT_WEB_DIRECTORY'])
+    if given.get('changed') and in_session(project):
+        raise ValueError('changed= needs the shop\'s Git history, which a test session\'s code does not have: use module=')
     if given.get('module'):
         if not (web / 'modules' / given['module']).is_dir():
             raise ValueError(f'module={given["module"]}: no modules/{given["module"]}/ in the shop')
@@ -313,7 +425,7 @@ def changed_paths(project, given, suffix):
 
 
 def kind_phpstan(project, given, work, tf):
-    project = with_tool(project, 'php-phpstan')
+    project = tool_project(project, 'php-phpstan')
     paths = changed_paths(project, given, '.php')
     data = Path(project.process_env['PROJECT_DATA_DIRECTORY']) / 'phpstan'
     data.mkdir(parents=True, exist_ok=True)
@@ -328,6 +440,9 @@ def kind_phpstan(project, given, work, tf):
         project.run(['run', '--rm', '--no-deps', '--entrypoint', 'sh', 'php-phpstan', '-c', script], profiles='phpstan')
     except subprocess.CalledProcessError as error:
         code = error.returncode or 1
+    if in_session(project):
+        from project_autotest import safe_output
+        safe_output(project, data)
     if code and target.is_file():
         try:
             json.loads(target.read_text() or 'x')
@@ -338,14 +453,15 @@ def kind_phpstan(project, given, work, tf):
 
 def kind_psalm(project, given, work, tf):
     from project_commands import run_qa
-    project = with_tool(project, 'php-psalm')
-    report = Path(project.process_env['PROJECT_DOCKER_DIRECTORY']) / '.generated/psalm/taint-report.json'
+    project = tool_project(project, 'php-psalm')
+    report = Path(project.process_env['PROJECT_QA_DIRECTORY']) / 'psalm/taint-report.json'
     report.unlink(missing_ok=True)
     code = 0
     try:
         run_qa(project, 'psalm')
     except subprocess.CalledProcessError as error:
         code = error.returncode or 1
+    qa_output(project, 'psalm')
     paths = changed_paths(project, given, '.php')
     if paths is None or not report.is_file():
         return code, [('psalm', report, None)]
@@ -402,6 +518,7 @@ def kind_unit_ts(project, given, work, tf):
     if given.get('case'):
         command += ['--grep', re.escape(given['case'].split('#')[-1])]
     docker = ['docker', 'run', '--rm', '--network', 'none', '--user', f'{os.getuid()}:{os.getgid()}',
+              *(session_confinement(project, '2g') if in_session(project) else []),
               '--label', 'setup.managed=1', '--label', 'setup.service=playwright-unit',
               '--env', 'HOME=/tmp', '--env', 'NODE_PATH=/e2e/tests/node_modules:/e2e/node_modules',
               '--env', 'TF_REPORT_DIR=/e2e/data/report', '--env', 'TF_REPORT_LIVE=0', '--env', 'TF_REPORT_KIND=unit-ts',
@@ -409,6 +526,9 @@ def kind_unit_ts(project, given, work, tf):
               '--volume', f'{work}:/e2e/data', '--workdir', FRAMEWORK_MOUNT, '--entrypoint', command[0], image, *command[1:]]
     print('==> unit-ts: ' + ' '.join(command), flush=True)
     code = subprocess.run(docker, env=project.child_env()).returncode
+    if in_session(project):
+        from project_autotest import sanitize
+        sanitize(work)
     return code, [('playwright-inbox', report / 'inbox' / 'unit-ts', None)]
 
 
@@ -488,6 +608,13 @@ def run_test_kind(project, kind, selection=None, report=None, report_dir=None, s
     if project.environment != 'local':
         raise ValueError('make test runs from ENV=local (kinds that need ENV=test use it themselves)')
     directory = framework(project)
+    if in_session(project):
+        if kind == 'e2e':
+            raise ValueError('kind=e2e in a test session is the session\'s make e2e (projects=, report=add): make autotest-e2e '
+                             'writes a grant into the specs directory, which a session reads only')
+        if report_dir:
+            raise ValueError('report_dir= is not taken in a test session: its runs share data/playwright/report of ENV=test')
+        sync = False  # ENV=test's copy is what make test-prepare made of the session's code (release layer, build)
     if kind == 'e2e':
         if report_dir:
             raise ValueError('kind=e2e writes the report make autotest-e2e writes: leave out report_dir=')
@@ -496,7 +623,12 @@ def run_test_kind(project, kind, selection=None, report=None, report_dir=None, s
             raise ValueError(f'make test kind=e2e failed (exit {code})')
         return 0
     tf = directory / 'runner' / 'tf'
-    rep = KindReport(tf, report_directory(project, report_dir), kind, project.settings['PROJECT_NAME'], add=report == 'add')
+    report_path = report_directory(project, report_dir)
+    if in_session(project):
+        # The report directory is the session's Playwright data: no link a test left there is followed (project_autotest).
+        from project_autotest import safe_output
+        safe_output(test_environment(project), report_path)
+    rep = KindReport(tf, report_path, kind, project.settings['PROJECT_NAME'], add=report == 'add')
     rep.begin()
     work = work_directory(project, kind)
     if kind in ('phpunit', 'smarty'):

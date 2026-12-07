@@ -25,9 +25,11 @@ services:
       HOST_PROJECT_PATH: ${PROJECT_WEB_DIRECTORY}
     networks:
       - network_app
+    # The configuration is read-only in ENV=test (SETUP_QA_CONFIG_ACCESS: make test kind= in a test session); it seeds
+    # config/phpstan/ in the other environments.
     volumes:
       - ${PROJECT_WEB_DIRECTORY}:/var/www/html/:ro
-      - ${PROJECT_CONFIG_DIRECTORY}/phpstan/:/tmp/phpstan/config/
+      - ${PROJECT_CONFIG_DIRECTORY}/phpstan/:/tmp/phpstan/config/:${SETUP_QA_CONFIG_ACCESS:-rw}
       - ${PROJECT_DATA_DIRECTORY}/phpstan/:/tmp/phpstan/cache/
     # The shop is read-only, but a module that boots the PrestaShop kernel while it is analysed (autoupgrade) writes
     # var/cache: a throwaway tmpfs keeps the analysis complete without touching the shop.

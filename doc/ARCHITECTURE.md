@@ -588,7 +588,9 @@ removing the build hook's temporary file (relative to a held descriptor of their
 `deploy-status-v1`, `release-build-network-v1`, `test-from-backup-v1`: `test-prepare backup=` (a server backup, `TEST_ANONYMIZE`), `media-set-v1`: `media-set` from a data set, `media-set-v2`: `media-set` without a data set of that name (the named paths alone), `test-session-v1`: `test-prepare dump=`, `e2e-install`, the e2e
 selection, JSON report, storage states and `url=`, `TEST_TLS` and `TEST_HOST_ROUTE`, which setup-server's test sessions use;
 `test-session-v2`: the specs' dependencies outside them (`.generated/e2e`, read-only), bounded non-root Playwright
-containers, no published port and an internal network with `TEST_HOST_ROUTE=off`, `--OPTION=VALUE` arguments); with `PROJECT_DOCKER_DIRECTORY=… ENV=…` it reads the settings that
+containers, no published port and an internal network with `TEST_HOST_ROUTE=off`, `--OPTION=VALUE` arguments;
+`session-autotest-v1`: in a session `make autotest-prepare`, `make e2e projects= report=add|new framework_content=` and
+`make test kind=` (§8 "A test session's autotest"), and the early missing-image stop); with `PROJECT_DOCKER_DIRECTORY=… ENV=…` it reads the settings that
 environment's make deploy reads (`env/<env>.env` when present, else its example, and setup-server's target file) and
 adds `release-hardened-v1` when setup isolates that deploy on request: a target on this machine, no host network for
 the build and Docker here. The capability means: within the threat model above, which make deploy checks and refuses
@@ -915,14 +917,56 @@ writes, read-only (the SELECT-only `autotest_gate` account in the database conta
 through the verified Docker endpoint and the containers its checks found, given as `--db-command` / `--php-command`);
 the output stays in `.generated/test/facts.json` (where `tf resolve` reads it) and a 0600 copy goes to the data
 directory; a developer's run copies that to `<work>/facts.json` and sets `TF_FACTS` (a caller's value is dropped). A
-session and a stage/live run get no facts. `test-framework-v3` (the only capability of this setup's runner): before
+session gets them only after its own `make autotest-prepare` (below), a stage/live run none. `test-framework-v3` (the only capability of this setup's runner): before
 the container of a developer's run (`--run-id`), `project_e2e.resolve_shared_suites` runs the framework's `runner/tf
 resolve` on the host with those facts and writes `data/playwright/resolved.json` (0600, replaced atomically; a failing
 `tf resolve` stops the run before Docker); `run-e2e.sh` copies it to `<work>/resolved.json` and sets `TF_RESOLVED`, from
-which the kit runs exactly the shared suites resolved `run` (a caller's value is dropped; a session and a stage/live run
-have none). An ENV=test image build
+which the kit runs exactly the shared suites resolved `run` (a caller's value is dropped; a session's run has one only
+after `make autotest-prepare`, a stage/live run none). An ENV=test image build
 stage (profile `build_only`: `php-fpm-base`, `php-fpm-core`, `mock`) is exempt from the test container-name rule
 (`validate_test_model`): it is built, never started.
+
+**A test session's autotest** (`session-autotest-v1`, `project_autotest`): in a session (`TEST_SESSION=on`) the caller's
+specs, their configuration and shop code are data directories; nothing of them runs on this machine, only in the
+session's confined containers. On that model:
+- `make autotest-prepare` asks the runner first (`make autotest-context ENV=test`, KEY=VALUE lines): `require_images`
+  (a missing image of the current fingerprint stops it, naming `make build ENV=test`), the stack's `PROJECT_NAME` (a
+  session's own), its specs and trusted framework (`E2E_FRAMEWORK_DIRECTORY`), where its results go and the project
+  `tf` reads. A session's results (`autotest.env`, `facts.json`, `stack.attest`) go to `.generated/test/autotest/` (0700,
+  `STATE`), which no container mounts writable; they are removed first, so a prepare that stops leaves none. `tf facts`
+  reads a view of the project (`STATE/project/`: the trusted `env/` and `tests/project.json`, the session's
+  `tests/playwright` and its shop code `TEST_APP_SOURCE` as `public`), never ENV=test's copy, which the shop's code
+  writes. No npm step (the session's `make e2e-install`). With `TEST_HOST_ROUTE=off` the warm-up runs inside the network:
+  `curl` in php-fpm, the shop's name pinned to nginx-proxy's attested address.
+- `make e2e` in a prepared session (`prepared`: every result a regular file): the containers are compared with
+  `stack.attest` first (`docker/autotest/autotest-attest`, the same `stack_check`; a difference refuses with "containers
+  changed since make autotest-prepare", setup-server prepares again and retries), the trusted framework's `tf resolve`
+  runs on the view with the session's facts into `STATE/resolved.json`, and `STATE` is mounted read-only at
+  `/e2e/prepared`; `run-e2e.sh --server-ops-session` then takes the accounts from its `autotest.env` (instead of
+  `session-env.cjs`) and the facts and resolution as a developer's run does. Without a prepare a session's run is as
+  before. `projects=` adds one `--project` per validated name (any ENV=test run). `report=add|new` (a session's run, or
+  `make autotest-e2e`): `RunReport` around the run in `data/playwright/report` (`AUTOTEST_SESSION_REPORT=1`: the
+  reporter's inbox there, not `tf-report/`; Playwright's HTML report of `json=1` moves to `html-report/`, as its reporter
+  empties its directory). `framework_content=<dir>` (any ENV=test run of setup's runner): only `modules/`, `core/`,
+  `theme/`, `mocks/` at its top and only directories and regular files below (bounded), else refused; the run's
+  framework becomes `.generated/e2e/framework-view/`, a copy of the trusted framework's regular files (without
+  `node_modules`, `.git`) with those directories replaced, so `PROJECT_E2E_FRAMEWORK_DIRECTORY`, `tf resolve` and `tf
+  report` use the trusted runner, kit and `tf`; the mock service keeps the stub sets `test-prepare` loaded.
+- Host steps in a directory a session's container wrote (`data/playwright` before and after the run, a kind's report
+  directory and outputs): `safe_output` refuses while a Playwright container of the stack runs, refuses a linked
+  directory between the project and it, and removes every symlink and special file below it (`sanitize`, never
+  followed); ENV=test's copy is read through `tools_directory` / `O_NOFOLLOW` only (PHPUnit's `.setup-tools`, its JUnit
+  logs).
+- `make test kind=` in a session: `kind=e2e` and `report_dir=` refused, no sync; the host-side checks read
+  `TEST_APP_SOURCE` (`leaks` through a hard-linked throwaway Git index, `.generated/test/kinds/leaks/shop`, git without
+  hooks or user/system configuration; never `TF_LEAKS_DENY`), `exposed-files` has no HEAD half, `integrity` reads the
+  session's database container as `autotest_gate`, `changed=` is refused (no Git history); phpstan, psalm and php-lint
+  run in the confined ENV=test (`tool_project`), where `SETUP_QA_CONFIG_ACCESS` mounts `config/<tool>/` read-only and
+  `PROJECT_QA_DIRECTORY` keeps psalm's and php-lint's reports in `.generated/test/qa/`; deps-audit's and unit-ts's
+  one-off containers get the session's confinement (capabilities dropped, read-only root, limits, `setup.session` label,
+  `TEST_CGROUP_PARENT`), composer runs `--no-plugins`.
+`start_project` checks the images before the PHP preflight, `test-prepare` before anything (and again after test-init on
+the first prepare).
 
 ## 9. Rules — do not break these
 

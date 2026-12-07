@@ -26,7 +26,7 @@ services:
     network_mode: none
     volumes:
       - ${PROJECT_WEB_DIRECTORY}:/var/www/html/:ro
-      - ${PROJECT_DOCKER_DIRECTORY}/.generated/php-lint/:/tmp/php-lint/out/
+      - ${PROJECT_QA_DIRECTORY}/php-lint/:/tmp/php-lint/out/
 
   php-lint-compat:
     image: php-lint-compat-${PHPCOMPATIBILITY_VERSION}${SETUP_IMAGE_SUFFIX_PHP_LINT_COMPAT:-}
@@ -59,5 +59,6 @@ services:
     network_mode: none
     volumes:
       - ${PROJECT_WEB_DIRECTORY}:/var/www/html/:ro
-      - ${PROJECT_CONFIG_DIRECTORY}/php-lint/:/tmp/php-lint/config/
-      - ${PROJECT_DOCKER_DIRECTORY}/.generated/php-lint/:/tmp/php-lint/out/
+      # ENV=test (make test kind= in a test session): the configuration read-only, the report in .generated/test/qa.
+      - ${PROJECT_CONFIG_DIRECTORY}/php-lint/:/tmp/php-lint/config/:${SETUP_QA_CONFIG_ACCESS:-rw}
+      - ${PROJECT_QA_DIRECTORY}/php-lint/:/tmp/php-lint/out/

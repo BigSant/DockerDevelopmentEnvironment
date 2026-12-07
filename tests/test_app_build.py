@@ -333,6 +333,7 @@ class SessionBuildTest(unittest.TestCase):
                 patch.object(project_build, 'docker', record), \
                 patch('database_load.plan_load'), patch('database_load.run_load', lambda *a: steps.append(('load', None))), \
                 patch('project_health.start_project', lambda *a: steps.append(('start', None))), \
+                patch('project_images.require_images', lambda project: None), \
                 contextlib.redirect_stdout(io.StringIO()):
             prepare_tests(Project(self.app))
         return steps

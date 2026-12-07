@@ -11,7 +11,26 @@ Every merge to `master` is released by itself once its CI passed (`.github/workf
 `## Unreleased (minor)` something new with nothing to change in projects, `## Unreleased (major)` projects must
 change (say how). An empty section still releases a patch.
 
-## Unreleased
+## Unreleased (minor)
+
+- **`session-autotest-v1`: a Server OPS test session runs what a developer's `make autotest-prepare` + `make autotest-e2e`
+  + `make test kind=` run, without anything of the caller's on the host.** `make autotest-prepare` works in a session
+  (`TEST_SESSION=on`): the session's specs, trusted framework and stack name (`make autotest-context`), `tf facts` on the
+  session's shop code, no npm step, its results in the host-only `.generated/test/autotest/`; with `TEST_HOST_ROUTE=off`
+  (a session, or a server's ENV=test) it warms the shop up inside the network (curl in php-fpm to nginx-proxy's attested
+  address) instead of failing with "the shop is not serving". `make e2e` takes `projects="…"` (Playwright projects),
+  `report=add|new` (the unified `tf report` in `data/playwright/report`; Playwright's HTML report moves to
+  `html-report/` then) and `framework_content=<dir>` (the framework's `modules/`, `core/`, `theme/`, `mocks/` of another
+  commit, data only, in a copy of the trusted framework whose runner, kit and `tf` stay trusted); after
+  `make autotest-prepare` a session's run checks the containers it proved ("containers changed since make
+  autotest-prepare"), resolves the shared suites with the trusted `tf resolve` and mounts the prepared accounts, facts and
+  resolution read-only at `/e2e/prepared`. `make test kind=` works in a session: host-side checks read the session's code,
+  phpstan/psalm/php-lint run in the confined ENV=test, leaks never gets the private deny list. Before the host reads or
+  writes a directory a session's container wrote, its links and special files are removed. `make up`, `make test-prepare`
+  and `make autotest-prepare` stop at once naming `make build ENV=<env>` when an image of the current fingerprint is
+  missing. Without the new arguments and without `make autotest-prepare` a session's `make e2e` is today's. ENV=test's
+  psalm and php-lint reports move to `.generated/test/qa/` and its QA tools read `config/<tool>/` only. Nothing to change
+  in projects (doc/lt/08-kodo-kokybe.md).
 
 - **`PRODUCT_IMAGE_FALLBACK` answers a missing image whose id folders do not exist either.** Such a request maps to the
   deepest folder that exists (`img/p/1/4` with the rest as path info), which the shop's own `img/.htaccess` denies

@@ -276,7 +276,7 @@ class E2eTest(unittest.TestCase):
                 f"report add --dir {report} --kind e2e --format playwright-inbox {report}/inbox/e2e --end --exit-code 0",
                 f"report close --dir {report}"], "no init: the run is the kind's next pass in the same report")
             self.assertEqual(len(calls), 1)
-            for keywords, message in (({"command": developer, "report": "new"}, "is not one of add"),
+            for keywords, message in (({"command": developer, "report": "old"}, "is not one of add, new"),
                                       ({"report": "add"}, "make autotest-e2e report=add"),
                                       ({"command": developer, "report": "add", "url": "https://stage.example.com/"}, "not with url=")):
                 with self.subTest(**keywords), self.assertRaisesRegex(ValueError, message):
@@ -290,6 +290,173 @@ class E2eTest(unittest.TestCase):
             project_e2e.run(local, command=developer)  # without report=add: a new report, as before
             self.assertEqual(self.tf_calls("report")[3],
                              f"report init --dir {report} --run {run_id} --project alpha --target test --kinds e2e --force")
+
+    def session(self, test):
+        """test as a Server OPS test session's ENV=test: its own specs, shop code and trusted framework copy outside
+        the tree (setup-server's data directories), a stack named after the session."""
+        content = self.root / "content"
+        found = {name: content / name for name in ("tests", "config", "public", "framework")}
+        for path in found.values():
+            path.mkdir(parents=True, exist_ok=True)
+        test.session = {"tests": found["tests"], "config": found["config"], "app": found["public"],
+                        "framework": found["framework"]}
+        test.name = "alpha-1234-test"
+        test.render = lambda: None
+        (self.root / "app/env").mkdir(parents=True, exist_ok=True)
+        return found
+
+    def prepare_state(self, test, attestation="network n 1\nphp-fpm b 6 172.30.0.4\n"):
+        """What make autotest-prepare leaves in a session: .generated/test/autotest (host-only)."""
+        state = self.root / "app/.generated/test/autotest"
+        state.mkdir(parents=True, exist_ok=True)
+        (state / "autotest.env").write_text("FO_PASSWORD=x\n")
+        (state / "facts.json").write_text("{}\n")
+        (state / "stack.attest").write_text(attestation)
+        return state
+
+    def test_projects_become_one_playwright_project_argument_each(self):
+        local, _ = self.project()
+        test, calls = self.project("test")
+        with patch("project_testing.test_project", lambda given: test):
+            project_e2e.run(local, projects="candidate project project-alone", grep="@x")
+            self.assertEqual(calls[-1][0][-4:], ["--grep=@x", "--project=candidate", "--project=project",
+                                                 "--project=project-alone"])
+            for projects, message in (("Candidate", "not a Playwright project name"), ("a a", "named twice"),
+                                      ("--x", "not a Playwright project name"), (" ".join(f"p{i}" for i in range(13)), "at most 12")):
+                with self.subTest(projects=projects), self.assertRaisesRegex(ValueError, message):
+                    project_e2e.run(local, projects=projects)
+        self.assertEqual(len(calls), 1, "refused before Docker")
+
+    def test_a_sessions_run_without_the_new_arguments_is_todays_run(self):
+        """No make autotest-prepare in the session and no report=: no resolution, no report, no prepared mount."""
+        local, _ = self.project(command="sh /e2e/config/run-e2e.sh --server-ops-session")
+        test, calls = self.project("test", command="sh /e2e/config/run-e2e.sh --server-ops-session")
+        self.framework(test)
+        self.session(test)
+        with patch("project_testing.test_project", lambda given: test), \
+                patch("project_autotest.running_playwright", lambda project: []):
+            project_e2e.run(local, json_report=True)
+        self.assertEqual(self.tf_calls(), [])
+        self.assertEqual(calls, [(["run", "--rm", "--entrypoint", "sh",
+                                   "--env", "PLAYWRIGHT_JSON_OUTPUT_FILE=/e2e/data/report.json",
+                                   "--env", "PLAYWRIGHT_HTML_OUTPUT_DIR=/e2e/data/report", "--env", "PLAYWRIGHT_HTML_OPEN=never",
+                                   "playwright", "/e2e/config/run-e2e.sh", "--server-ops-session",
+                                   "--reporter=list,html,json"], "playwright")])
+
+    def test_a_prepared_sessions_run_resolves_reports_and_mounts_the_prepared_state(self):
+        """session-autotest-v1: after make autotest-prepare in a session, make e2e checks the containers it proved,
+        resolves the shared suites with the trusted framework on the session's project view, mounts the state read-only
+        at /e2e/prepared, and with report=new|add keeps the unified report in data/playwright/report (Playwright's HTML
+        report moves to html-report/)."""
+        local, _ = self.project(command="sh /e2e/config/run-e2e.sh --server-ops-session")
+        test, calls = self.project("test", command="sh /e2e/config/run-e2e.sh --server-ops-session")
+        found = self.session(test)
+        framework = self.framework(test)
+        test.session["framework"] = framework
+        state = self.prepare_state(test)
+        report = self.root / "data/playwright/report"
+        attestation = ["network n 1\nphp-fpm b 6 172.30.0.4\n"]
+        with patch("project_testing.test_project", lambda given: test), \
+                patch("project_autotest.running_playwright", lambda project: []), \
+                patch("project_autotest.current_attestation", lambda project: attestation[0]):
+            project_e2e.run(local, json_report=True, report="new", projects="candidate")
+            [resolve] = self.tf_calls("resolve")
+            view = self.root / "app/.generated/test/autotest/project"
+            self.assertRegex(resolve, rf"^resolve --project {view} --facts {state / 'facts.json'} --out {state}/\.resolved\.json\.\w+$")
+            self.assertEqual(os.readlink(view / "tests/playwright"), str(found["tests"]), "the session's specs")
+            self.assertEqual(os.readlink(view / "public"), str(found["public"]), "the session's shop code, not ENV=test's copy")
+            self.assertTrue((state / "resolved.json").is_file())
+            self.assertRegex(self.tf_calls("report")[0],
+                             rf"^report init --dir {report} --run [0-9a-f]{{32}} --project alpha --target test --kinds e2e --force$")
+            args = calls[-1][0]
+            self.assertIn(f"{state}:/e2e/prepared:ro", args)
+            self.assertIn("AUTOTEST_SESSION_REPORT=1", args)
+            self.assertIn("PLAYWRIGHT_HTML_OUTPUT_DIR=/e2e/data/html-report", args, "the HTML reporter empties its directory")
+            self.assertEqual(args[-2:], ["--project=candidate", "--reporter=list,html,json"])
+            report.mkdir(parents=True, exist_ok=True)
+            (report / "report.json").write_text("{}")
+            project_e2e.run(local, report="add")
+            self.assertEqual(self.tf_calls("report")[3], f"report add --dir {report} --kind e2e --begin")
+            count = len(calls)
+            attestation[0] = "network n 1\nphp-fpm e 6 172.30.0.9\n"
+            with self.assertRaisesRegex(ValueError, "containers changed since make autotest-prepare"):
+                project_e2e.run(local, report="add")
+            self.assertEqual(len(calls), count, "refused before Docker")
+            with patch("project_autotest.running_playwright", lambda project: ["abc"]), \
+                    self.assertRaisesRegex(ValueError, "a Playwright container of this session still runs"):
+                project_e2e.run(local)
+            self.assertEqual(len(calls), count)
+
+    def test_a_sessions_data_directory_loses_the_links_a_run_left_before_the_host_uses_it(self):
+        local, _ = self.project(command="sh /e2e/config/run-e2e.sh --server-ops-session")
+        test, calls = self.project("test", command="sh /e2e/config/run-e2e.sh --server-ops-session")
+        self.session(test)
+        framework = self.framework(test)
+        test.session["framework"] = framework
+        data = self.root / "data/playwright"
+        (data / "report/inbox/e2e").mkdir(parents=True)
+        secret = self.root / "secret.txt"
+        secret.write_text("host secret")
+        (data / "report/inbox/e2e/case.json").symlink_to(secret)
+        (data / "report/index.html").symlink_to(self.root / "elsewhere.html")
+        os.mkfifo(data / "report/fifo")
+
+        def planting(args, profiles=None):
+            calls.append(args)
+            (data / "mock-unmatched.json").symlink_to(self.root / "written-through-a-link.json")
+        test.run = planting
+        with patch("project_testing.test_project", lambda given: test), \
+                patch("project_autotest.running_playwright", lambda project: []), \
+                patch("project_mock.report", lambda project, directory: (directory / "mock-unmatched.json").write_text("[]")):
+            project_e2e.run(local, report="new")
+        self.assertEqual(sorted(os.listdir(data / "report/inbox/e2e")), [])
+        self.assertFalse((data / "report/fifo").exists())
+        self.assertFalse((self.root / "elsewhere.html").exists() or (self.root / "written-through-a-link.json").exists(),
+                         "nothing written through a link the run planted")
+        self.assertEqual(secret.read_text(), "host secret")
+        self.assertFalse((data / "mock-unmatched.json").is_symlink())
+
+    def test_framework_content_replaces_the_spec_directories_and_keeps_the_trusted_runner(self):
+        local, _ = self.project()
+        test, calls = self.project("test", command="sh /e2e/config/run-e2e.sh --server-ops-session")
+        framework = self.framework(test)
+        (framework / "modules/old").mkdir(parents=True)
+        (framework / "modules/old/suite.json").write_text("{}")
+        (framework / "core/a").mkdir(parents=True)
+        (framework / "core/a/a.spec.ts").write_text("trusted core")
+        (framework / "kit").mkdir()
+        (framework / "kit/playwright.config.ts").write_text("trusted kit")
+        (framework / "node_modules/x").mkdir(parents=True)
+        content = self.root / "falsify"
+        (content / "modules/m1").mkdir(parents=True)
+        (content / "modules/m1/m1.spec.ts").write_text("mutated")
+        developer = "sh /e2e/config/run-e2e.sh --run-id 0123456789abcdef0123456789abcdef --owner 1000:1000"
+        with patch("project_testing.test_project", lambda given: test):
+            project_e2e.run(local, command=developer, framework_content=str(content))
+            view = self.root / "app/.generated/e2e/framework-view"
+            self.assertEqual(test.process_env["PROJECT_E2E_FRAMEWORK_DIRECTORY"], str(view), "the run mounts the view")
+            self.assertEqual((view / "modules/m1/m1.spec.ts").read_text(), "mutated")
+            self.assertFalse((view / "modules/old").exists(), "modules/ is the content's as a whole")
+            self.assertEqual((view / "core/a/a.spec.ts").read_text(), "trusted core", "core/ not in the content: trusted")
+            self.assertEqual((view / "runner/tf").read_bytes(), (framework / "runner/tf").read_bytes())
+            self.assertEqual((view / "kit/playwright.config.ts").read_text(), "trusted kit")
+            self.assertFalse((view / "node_modules").exists())
+            self.assertRegex(self.tf_calls("resolve")[0], rf"^resolve --project {self.root / 'app'} ",
+                             "the view's tf (a copy of the trusted one) resolves")
+            count = len(calls)
+            (content / "modules/m1/link.ts").symlink_to("/etc/passwd")
+            with self.assertRaisesRegex(ValueError, "modules/m1/link.ts is not a regular file or directory"):
+                project_e2e.run(local, command=developer, framework_content=str(content))
+            (content / "modules/m1/link.ts").unlink()
+            (content / "runner").mkdir()
+            with self.assertRaisesRegex(ValueError, "'runner' is not one of the framework's spec directories"):
+                project_e2e.run(local, command=developer, framework_content=str(content))
+            for given in ("relative/dir", str(self.root / "missing")):
+                with self.subTest(given=given), self.assertRaisesRegex(ValueError, "an existing absolute directory"):
+                    project_e2e.run(local, command=developer, framework_content=given)
+            with self.assertRaisesRegex(ValueError, "not with url="):
+                project_e2e.run(local, url="https://stage.example.com/", framework_content=str(content))
+            self.assertEqual(len(calls), count, "every refusal comes before Docker")
 
     def test_bad_selections_are_refused_before_anything_runs(self):
         local, calls = self.project()
@@ -472,17 +639,25 @@ class TestPrepareDumpTest(unittest.TestCase):
                                 settings={"PROJECT_NAME": "alpha", "PROFILE": "generic"})
         test = SimpleNamespace(settings={"DATABASE_NAME": "alpha_test", "DOMAIN": "alpha.test.local", "LOCALHOST_PORT_SSL": "3"},
                                run=lambda args: None, directory=Path("/nonexistent"), environment="test")
-        planned = []
-        with patch("project_bootstrap.initialize_test", lambda *a, **k: None), \
+        planned, events = [], []
+        with patch("project_bootstrap.initialize_test", lambda *a, **k: events.append("copy")), \
                 patch("project_testing.test_project", lambda project: test), \
+                patch("project_images.require_images", lambda project: events.append(("images", project.environment))), \
                 patch("database_load.plan_load", lambda project, **keywords: planned.append(keywords) or "plan"), \
-                patch("database_load.run_load", lambda project, plan: None), \
+                patch("database_load.run_load", lambda project, plan: events.append("load")), \
                 patch("project_health.start_project", lambda project, timeout: None), \
                 contextlib.redirect_stdout(io.StringIO()):
             project_testing.prepare_tests(local, "dev", dump=str(dump))
+            self.assertEqual(events, ["copy", ("images", "test"), "load"], "the first prepare: right after test-init")
+            (directory / ".generated/test").mkdir(parents=True, exist_ok=True)
+            (directory / ".generated/test/initialized").write_text("")  # test-init has run
+            events.clear()
+            project_testing.prepare_tests(local, "dev", dump=str(dump))
+            self.assertEqual(events, [("images", "test"), "copy", ("images", "test"), "load"],
+                             "a missing image stops before the copy, the build step and the database")
             self.assertEqual(json.loads((directory / project_testing.SOURCE_FILE).read_text())["file"], "prod.sql.gz")
             project_testing.prepare_tests(local, "demo")
-        self.assertEqual(planned, [{"dump": str(dump), "interactive": False}, {"dataset": "demo", "replace": True}])
+        self.assertEqual(planned, [{"dump": str(dump), "interactive": False}] * 2 + [{"dataset": "demo", "replace": True}])
         self.assertEqual(json.loads((directory / project_testing.SOURCE_FILE).read_text())["name"], "demo")
         with self.assertRaisesRegex(ValueError, "dump= needs"):
             project_testing.prepare_tests(local, "dev", dump="")

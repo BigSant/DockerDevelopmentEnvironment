@@ -5,6 +5,12 @@
 # facts with the framework's `tf facts` (read-only), and write what the Playwright container needs to
 # .generated/test/data/playwright/autotest.env and facts.json (gitignored, mode 0600).
 #   make autotest-prepare            (in the environment repository)
+# In a Server OPS test session (TEST_SESSION=on, session-autotest-v1) the same steps, with the session's own names and
+# data directories (make autotest-context): the specs and the trusted framework of the session, the shop code it was
+# given for tf facts, no npm step (make e2e-install installed the packages), and the results in .generated/test/autotest/
+# (0700), which no container mounts writable; make e2e mounts it read-only for the session's runs (project_autotest).
+# With TEST_HOST_ROUTE=off (a session, or a server's ENV=test) nothing is published: the warm-up runs inside the stack's
+# network, from php-fpm to nginx-proxy's attested address.
 #
 # Order matters: EVERY check runs before the first database write; the writes are one transaction.
 # Secrets never travel in a command line (`ps`): passwords go to mysql/php on stdin.
@@ -23,7 +29,26 @@ cd "$ROOT"
 . "$HERE/autotest-lib.sh"
 
 [ -f env/test.env ] || die "env/test.env missing - run make test-prepare first" 2
-PROJECT="$(get PROJECT_NAME env/common.env)"
+# setup's own reading of ENV=test (make autotest-context, KEY=VALUE lines): an image of the current fingerprint that is
+# missing stops here, naming make build ENV=test; the stack's PROJECT_NAME (a session's own), its specs, the framework,
+# where the results go and the project view tf reads (a session's: its specs and shop code, project_autotest).
+CONTEXT="$(make -s autotest-context ENV=test)" || die "setup could not read ENV=test (see above)" 2
+ctx() { awk -v k="$1" 'index($0, k "=") == 1 { print substr($0, length(k) + 2); exit }' <<<"$CONTEXT"; }
+SESSION="$(ctx session)"
+HOST_ROUTE="$(ctx host_route)"
+PROJECT="$(ctx project)"
+FRAMEWORK="$(ctx framework)"
+TESTS="$(ctx tests)"
+STATE="$(ctx state)"
+TF_PROJECT="$(ctx tf_project)"
+[[ "$SESSION" =~ ^(on|off)$ && "$HOST_ROUTE" =~ ^(on|off)$ ]] || die "make autotest-context did not say session= and host_route=" 2
+for v in "$FRAMEWORK" "$TESTS" "$STATE" "$TF_PROJECT"; do
+  [[ "$v" == /* ]] || die "make autotest-context gave '$v', not an absolute path" 2
+done
+# A session's earlier results go first: a prepare that stops half-way leaves no state a run would take for proven.
+if [ "$SESSION" = on ]; then
+  rm -f "$STATE/autotest.env" "$STATE/stack.attest" "$STATE/facts.json" "$STATE/resolved.json"
+fi
 DB_NAME="$(get DATABASE_NAME env/test.env)"
 DB_USER="$(get DATABASE_USER env/test.env)"
 DB_PASS="$(get DATABASE_PASSWORD env/test.env)"
@@ -39,7 +64,7 @@ PW_VERSION="$(get PLAYWRIGHT_VERSION "$SETUP_DIR/docker/.env" | sed -E 's/[[:spa
 [[ "$DB_NAME" =~ ^[A-Za-z0-9_]+_test$ ]] || die "refusing: '$DB_NAME' is not a *_test database"
 [[ "$DB_USER" =~ ^[A-Za-z0-9_.-]+$ ]] || die "DATABASE_USER has unexpected characters"
 [[ "$DOMAIN" =~ ^[a-z0-9-]+(\.[a-z0-9-]+)*\.test\.local$ ]] || die "refusing: '$DOMAIN' is not a *.test.local domain"
-[[ "$PORT_SSL" =~ ^[1-9][0-9]{0,4}$ ]] || die "LOCALHOST_PORT_SSL '$PORT_SSL' in env/test.env is not a port"
+[ "$HOST_ROUTE" = off ] || [[ "$PORT_SSL" =~ ^[1-9][0-9]{0,4}$ ]] || die "LOCALHOST_PORT_SSL '$PORT_SSL' in env/test.env is not a port"
 [[ "$ADMIN_DIR" =~ ^[A-Za-z0-9_-]+$ ]] || die "PS_ADMIN_DIR '$ADMIN_DIR' has unexpected characters"
 [[ "$PREFIX" =~ ^[A-Za-z0-9_]*$ ]] || die "DB_PREFIX '$PREFIX' has unexpected characters"
 [[ "$PW_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "PLAYWRIGHT_VERSION not found in $SETUP_DIR/docker/.env (set SETUP_DIRECTORY)"
@@ -51,13 +76,14 @@ where="$(integrations_enabled_in env/common.env env/test.env)" \
   || die "refusing: $where - e2e needs every integration switched off (remove it and re-run make test-prepare)"
 [ -z "${INTEGRATIONS_ENABLED:-}" ] || die "refusing: INTEGRATIONS_ENABLED is set in the environment"
 
-# setup runs e2e only through the shared test framework (tests/test-framework with its runner contract).
-[ -f tests/test-framework/runner/contract.json ] \
+# setup runs e2e only through the shared test framework (tests/test-framework with its runner contract; a session's
+# trusted copy of it).
+[ -f "$FRAMEWORK/runner/contract.json" ] \
   || die "this project has no tests/test-framework (git submodule update --init tests/test-framework); setup runs e2e only through the shared test framework" 2
 # Round 5 P7: setup mounts tests/playwright and tests/test-framework READ-ONLY into the Playwright container, so a
 # developer's .env (STAGE/LIVE credentials) or cached sessions there would be readable in the run.
-why="$(dev_credentials_in tests/playwright)" || die "refusing: $why"
-why="$(dev_credentials_in tests/test-framework)" || die "refusing: $why"
+why="$(dev_credentials_in "$TESTS")" || die "refusing: $why"
+why="$(dev_credentials_in "$FRAMEWORK")" || die "refusing: $why"
 
 # ── 2. Locality: ONE verified local Docker endpoint, THIS compose project's containers ─────────────
 ENDPOINT="$(docker_endpoint)" || die "refusing: no verified local Docker endpoint (see above)"
@@ -155,7 +181,9 @@ done
 
 # ── 5. The runner's npm packages (dotenv + mysql2, exact versions, no install scripts) ──────────────
 # The Playwright container has no way out, so they are installed HERE, by a one-off container of the
-# same image on Docker's ordinary bridge network, into the data directory the service mounts.
+# same image on Docker's ordinary bridge network, into the data directory the service mounts. A session's runs use
+# what make e2e-install installed from the trusted commit's lock file (mounted read-only): nothing to do here.
+if [ "$SESSION" = off ]; then
 OUT=".generated/test/data/playwright"   # setup mounts it as /e2e/data in the ENV=test Playwright service
 mkdir -p "$OUT"
 WANT="$(sha256sum tests/playwright/package-lock.json | cut -d' ' -f1)"
@@ -169,25 +197,27 @@ if [ "$(cat "$OUT/node_modules/.autotest-lock.sha256" 2>/dev/null || true)" != "
     || die "npm ci of tests/playwright/package-lock.json failed"
   echo "$WANT" > "$OUT/node_modules/.autotest-lock.sha256"
 fi
+fi
 # ── 6. The shop's facts (test-framework-v2), read-only ──────────────────────────────────────────────
 # The framework's `tf facts` measures what the test copy really is (PrestaShop, PHP, the modules' versions and shops,
 # themes, contexts): the selector and page registries choose version variants from it, `tf resolve` reads it. The
 # database through the SELECT-only account autotest_gate (after-import/test/020-e2e-gate.sql; tf runs each query in a
 # read-only transaction and sends nothing but a SELECT), PHP_VERSION from php-fpm: through the verified endpoint and the
 # containers checked above, never tf's own container lookup. Output: tf's default .generated/test/facts.json (where
-# tf resolve reads it) and a 0600 copy in $OUT, which run-e2e.sh hands to the kit as TF_FACTS. A failing tf stops here.
-TF="tests/test-framework/runner/tf"
+# tf resolve reads it) and a 0600 copy in $STATE, which run-e2e.sh hands to the kit as TF_FACTS. A failing tf stops here.
+# A session: the trusted framework's tf on the session's project view ($TF_PROJECT: its shop code, the trusted env/).
+TF="$FRAMEWORK/runner/tf"
 [ -f "$TF" ] || die "tests/test-framework has no runner/tf - update the submodule to a framework that needs test-framework-v2" 2
 for v in "$ENDPOINT" "$DB_CT" "$PHP_CT"; do
   [[ "$v" =~ ^[A-Za-z0-9_./:@-]+$ ]] || die "'$v' (the Docker endpoint or a container name) has unexpected characters"
 done
 DK="env -u DOCKER_HOST -u DOCKER_CONTEXT docker -H $ENDPOINT"
-python3 "$TF" facts --project "$ROOT" \
+python3 "$TF" facts --project "$TF_PROJECT" \
     --db-command "$DK exec -i $DB_CT mysql --batch --default-character-set=utf8mb4 --user=autotest_gate $DB_NAME" \
     --php-command "$DK exec $PHP_CT php -r 'echo PHP_VERSION;'" \
   || die "tf facts could not measure the test copy (see above)"
-(umask 077; cp .generated/test/facts.json "$OUT/facts.json.tmp" && mv -f "$OUT/facts.json.tmp" "$OUT/facts.json") \
-  || die "could not write $OUT/facts.json"
+(umask 077; cp "$TF_PROJECT/.generated/test/facts.json" "$STATE/facts.json.tmp" && mv -f "$STATE/facts.json.tmp" "$STATE/facts.json") \
+  || die "could not write $STATE/facts.json"
 # ── 7. Writes: ENV=test database only, one transaction ───────────────────────────────────────────
 #  - the two accounts get their @example.test addresses and the fresh hashes, the FO customer the fresh marker as lastname;
 #  - the dev data set keeps the shop in maintenance (PS_SHOP_ENABLE empty => 503); e2e needs it open;
@@ -213,19 +243,27 @@ for key in AUTOTEST_MAIL_CHECK_URL AUTOTEST_MAIL_CHECK_KEY; do
   [[ "$value" != *$'\n'* && "$value" != *$'\r'* ]] || die "$key contains a line break"
   PASS_ENV+=("$key" "$value")
 done
-write_env_atomic "$OUT/autotest.env" \
+write_env_atomic "$STATE/autotest.env" \
   BO_PATH "$ADMIN_DIR" BO_USER "$BO_EMAIL" BO_PASSWORD "$BO_PASS" FO_USER "$FO_EMAIL" FO_PASSWORD "$FO_PASS" \
   AUTOTEST_DB_HOST database AUTOTEST_DB_NAME "$DB_NAME" AUTOTEST_DB_USER "$DB_USER" AUTOTEST_DB_PASSWORD "$DB_PASS" \
   AUTOTEST_DB_PREFIX "$PREFIX" AUTOTEST_WEB_ADDRESSES "$WEB_IP" AUTOTEST_TIE_MARKER "$MARKER" "${MOCK_ENV[@]}" "${MAIL_ENV[@]}" \
-  "${PASS_ENV[@]}" || die "could not write $OUT/autotest.env"
-# The container state these checks proved; make autotest-e2e compares it right before every run.
-(umask 077; printf '%s\n' "$STACK" > "$OUT/stack.attest.tmp" && mv -f "$OUT/stack.attest.tmp" "$OUT/stack.attest") || die "could not write $OUT/stack.attest"
+  "${PASS_ENV[@]}" || die "could not write $STATE/autotest.env"
+# The container state these checks proved; make autotest-e2e (a session's make e2e) compares it right before every run.
+(umask 077; printf '%s\n' "$STACK" > "$STATE/stack.attest.tmp" && mv -f "$STATE/stack.attest.tmp" "$STATE/stack.attest") || die "could not write $STATE/stack.attest"
 
 # ── 9. Warm the cold Symfony/Smarty caches (the first requests after test-prepare take ~45 s each and
 # would time out the first tests). Through the published port (LOCALHOST_PORT_SSL), the name pinned to
-# loopback; a failure is reported, not hidden.
+# loopback; with TEST_HOST_ROUTE=off (nothing published) inside the stack's network: curl in php-fpm, the name pinned to
+# nginx-proxy's attested address, following the shop's redirects (/ -> its language page). A failure is reported, not hidden.
 for path in / "$ADMIN_DIR/login"; do
-  code="$(curl -sk --resolve "$DOMAIN:$PORT_SSL:127.0.0.1" -o /dev/null -w '%{http_code}' --max-time 180 "https://$DOMAIN:$PORT_SSL/${path#/}" || true)"
-  [[ "$code" =~ ^[23][0-9][0-9]$ ]] || die "warm-up of https://$DOMAIN:$PORT_SSL/${path#/} answered '${code:-nothing}' - the database is prepared, but the shop is not serving" 4
+  if [ "$HOST_ROUTE" = off ]; then
+    url="https://$DOMAIN/${path#/}"
+    # -L: the shop's / answers a redirect to its language page, which is the page to warm (same host, pinned).
+    code="$(dk exec "$PHP_CT" curl -sk -L --max-redirs 5 --resolve "$DOMAIN:443:$WEB_IP" -o /dev/null -w '%{http_code}' --max-time 180 "$url" 2>/dev/null || true)"
+  else
+    url="https://$DOMAIN:$PORT_SSL/${path#/}"
+    code="$(curl -sk --resolve "$DOMAIN:$PORT_SSL:127.0.0.1" -o /dev/null -w '%{http_code}' --max-time 180 "$url" || true)"
+  fi
+  [[ "$code" =~ ^[23][0-9][0-9]$ ]] || die "warm-up of $url answered '${code:-nothing}' - the database is prepared, but the shop is not serving" 4
 done
-echo "autotest: BO employee #$BO_ID, FO customer #$FO_ID in $DB_NAME; web $WEB_IP; container env -> $OUT/autotest.env"
+echo "autotest: BO employee #$BO_ID, FO customer #$FO_ID in $DB_NAME; web $WEB_IP; container env -> $STATE/autotest.env"

@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -164,6 +165,120 @@ class Dispatch(unittest.TestCase):
         project.environment = 'test'
         with self.assertRaisesRegex(ValueError, 'runs from ENV=local'):
             kinds.run_test_kind(project, 'leaks', {})
+
+
+class Session(unittest.TestCase):
+    """make test kind= in a Server OPS test session (session-autotest-v1): the host-side checks read the session's shop
+    code, the tools run confined, nothing of the caller's is followed or run on this machine."""
+
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.root, True)
+        self.app = self.root / 'app'
+        content = self.root / 'content'
+        self.shop = content / 'public'
+        (self.shop / 'modules/prdemo').mkdir(parents=True)
+        (self.shop / 'modules/prdemo/prdemo.php').write_text('<?php // the caller\'s code\n')
+        framework = content / 'framework'
+        (framework / 'runner').mkdir(parents=True)
+        (framework / 'checks').mkdir()
+        (framework / 'runner/tf').write_text(FAKE_TF)
+        (framework / 'runner/tf').chmod(0o755)
+        self.session = {'tests': content / 'tests', 'config': content / 'config', 'app': self.shop, 'framework': framework}
+        self.log = self.root / 'calls.jsonl'
+        os.environ['FAKE_TF_LOG'] = str(self.log)
+        self.addCleanup(os.environ.pop, 'FAKE_TF_LOG', None)
+        self.work = self.root / 'work'
+        self.work.mkdir()
+
+    def project(self):
+        project = mock.Mock()
+        project.environment = 'local'
+        project.directory = self.app
+        project.session = self.session
+        project.settings = {'PROJECT_NAME': 'demo-1234', 'TEST_SESSION_ID': 'ts-1234', 'TEST_CGROUP_PARENT': 'tests.slice'}
+        project.process_env = {'PROJECT_APP_DIRECTORY': str(self.app), 'PROJECT_WEB_DIRECTORY': str(self.app / 'public'),
+                               'PROJECT_CONFIG_DIRECTORY': str(self.app / 'config')}
+        project.model.return_value = {'services': {'php-fpm': {'image': 'demo-php-fpm-local-s1'}}}
+        project.child_env.return_value = dict(os.environ)
+        return project
+
+    def calls(self):
+        return [json.loads(line) for line in self.log.read_text().splitlines()]
+
+    def test_e2e_and_report_dir_are_refused(self):
+        with self.assertRaisesRegex(ValueError, 'is the session\'s make e2e'):
+            kinds.run_test_kind(self.project(), 'e2e', {})
+        with self.assertRaisesRegex(ValueError, 'report_dir= is not taken in a test session'):
+            kinds.run_test_kind(self.project(), 'leaks', {}, report_dir='/tmp/x')
+
+    def test_the_framework_is_the_sessions_trusted_copy(self):
+        self.assertEqual(kinds.framework(self.project()), self.session['framework'])
+
+    def test_leaks_checks_a_git_index_of_the_sessions_code_without_the_private_deny_list(self):
+        with mock.patch.dict(os.environ, {kinds.LEAKS_DENY: '/secret/deny.txt'}):
+            self.assertEqual(kinds.kind_leaks(self.project(), {}, self.work, self.session['framework'] / 'runner/tf')[0], 0)
+        [call] = self.calls()
+        self.assertNotIn('--deny-file', call)
+        tree = Path(call[call.index('--shop') + 1])
+        self.assertEqual(tree, self.work / 'shop')
+        listed = subprocess.run(['git', '-C', str(tree), 'ls-files'], capture_output=True, text=True, check=True).stdout
+        self.assertEqual(listed.split(), ['modules/prdemo/prdemo.php'])
+        self.assertEqual(os.stat(tree / 'modules/prdemo/prdemo.php').st_ino,
+                         os.stat(self.shop / 'modules/prdemo/prdemo.php').st_ino, 'hard-linked, not copied')
+
+    def test_exposed_files_reads_the_sessions_code_and_sends_no_request(self):
+        (self.app / 'env').mkdir(parents=True)
+        (self.app / 'env/test.env').write_text('DOMAIN=demo.test.local\n')
+        kinds.kind_exposed_files(self.project(), {}, self.work, self.session['framework'] / 'runner/tf')
+        [call] = self.calls()
+        self.assertEqual(call[call.index('--shop') + 1], str(self.shop))
+        self.assertNotIn('--base-url', call)
+
+    def test_deps_audit_runs_confined_and_composer_loads_no_plugin(self):
+        with mock.patch.object(kinds.subprocess, 'run', side_effect=[subprocess.CompletedProcess([], 0)] +
+                               [subprocess.CompletedProcess([], 0)]) as run:
+            kinds.kind_deps_audit(self.project(), {}, self.work, Path('/tf'))
+        command = run.call_args_list[-1][0][0]
+        self.assertEqual(command[command.index('--shop') + 1], str(self.shop))
+        container = command[command.index('--run-command') + 1]
+        for part in ('--cap-drop ALL', '--read-only', 'no-new-privileges:true', '--label setup.session=ts-1234',
+                     '--cgroup-parent tests.slice', f'{self.shop}:/var/www/html:ro', '--no-plugins'):
+            self.assertIn(part, container)
+
+    def test_changed_is_refused_the_sessions_code_has_no_history(self):
+        project = self.project()
+        with self.assertRaisesRegex(ValueError, 'changed= needs the shop\'s Git history'):
+            kinds.changed_paths(project, {'changed': 'HEAD~1'}, '.php')
+
+    def test_the_report_directory_loses_the_links_a_run_left(self):
+        report = self.app / '.generated/test/data/playwright/report'
+        report.mkdir(parents=True)
+        (report / 'index.html').symlink_to(self.root / 'written-through.html')
+        test = mock.Mock()
+        test.directory = self.app
+        test.session = self.session
+        with mock.patch.dict(kinds.RUNNERS, {'leaks': lambda *a: (0, [])}), \
+                mock.patch.object(kinds, 'test_environment', return_value=test), \
+                mock.patch('project_autotest.running_playwright', return_value=[]):
+            kinds.run_test_kind(self.project(), 'leaks', {})
+        self.assertFalse((report / 'index.html').is_symlink())
+        with mock.patch.dict(kinds.RUNNERS, {'leaks': lambda *a: (0, [])}), \
+                mock.patch.object(kinds, 'test_environment', return_value=test), \
+                mock.patch('project_autotest.running_playwright', return_value=['abc']), \
+                self.assertRaisesRegex(ValueError, 'a Playwright container of this session still runs'):
+            kinds.run_test_kind(self.project(), 'leaks', {})
+
+    def test_phpunit_never_writes_or_reads_through_a_link_in_the_test_copy(self):
+        web = self.root / 'copy'
+        web.mkdir()
+        elsewhere = self.root / 'elsewhere'
+        elsewhere.mkdir()
+        (web / '.setup-tools').symlink_to(elsewhere)
+        tools = project_testing.tools_directory(web, 'junit')
+        self.assertEqual(tools, web / '.setup-tools/junit')
+        self.assertFalse((web / '.setup-tools').is_symlink())
+        self.assertEqual(os.listdir(elsewhere), [])
 
 
 class MakeTarget(unittest.TestCase):

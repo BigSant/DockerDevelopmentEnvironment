@@ -16,6 +16,11 @@
 #   TRUSTED commit with setup's default PLAYWRIGHT_COMMAND:
 #     -> sh /e2e/config/run-e2e.sh --server-ops-session [--grep=.. --grep-invert=.. files.. --reporter=list,html,json]
 #     Only when AUTOTEST_SESSION=on, which setup's autotest overlay (docker/playwright/autotest.yml) sets from setup's TEST_SESSION.
+#     After make autotest-prepare in the session (session-autotest-v1) make e2e mounts its results read-only at
+#     /e2e/prepared: the fresh accounts (autotest.env), the facts and the shared suites tf resolve chose (resolved.json)
+#     are taken from there as a developer's run takes them from its data directory; without it, session-env.cjs as before.
+#     AUTOTEST_SESSION_REPORT=1 (make e2e report=add|new): the unified reporter's inbox goes to /e2e/data/report, the
+#     report the host adds it to.
 #     No host step runs there: the isolation is setup-server's validated session model; this script
 #     keeps the in-container checks as defence in depth (egress probe, the read-only gate account, the
 #     database marker, the sentinels and the framework's gate) and leaves the report where Server OPS
@@ -31,13 +36,14 @@
 #
 # A bare `make e2e` is refused: on a developer machine it has no --run-id and no grant; its default
 # PLAYWRIGHT_COMMAND (--server-ops-session) is refused outside a session (AUTOTEST_SESSION is off).
-# E2E_CONFIG_DIR / E2E_TESTS_DIR / E2E_FRAMEWORK_DIR / E2E_MANIFEST_DIR exist only so tests/autotest/test-scripts.sh can
-# run this with fakes.
+# E2E_CONFIG_DIR / E2E_TESTS_DIR / E2E_FRAMEWORK_DIR / E2E_MANIFEST_DIR / E2E_PREPARED_DIR exist only so
+# tests/autotest/test-scripts.sh can run this with fakes.
 set -eu
 CONFIG="${E2E_CONFIG_DIR:-/e2e/config}"
 TESTS="${E2E_TESTS_DIR:-/e2e/tests}"
 FRAMEWORK="${E2E_FRAMEWORK_DIR:-/e2e/framework}"
 MANIFEST="${E2E_MANIFEST_DIR:-/e2e/manifest}"
+PREPARED="${E2E_PREPARED_DIR:-/e2e/prepared}"
 . "$CONFIG/e2e-lib.sh"
 die() { echo "run-e2e: $1" >&2; exit "${2:-3}"; }
 # What this setup offers the framework (docker/project.mk SETUP_CAPABILITIES says the same).
@@ -176,6 +182,14 @@ copy_input() {
 copy_input "$MANIFEST/project.json" "$WORK/project.json"
 [ "$SESSION" = 1 ] || [ "$EXTERNAL" = 1 ] || copy_input "$DATA/facts.json" "$WORK/facts.json"
 [ "$SESSION" = 1 ] || [ "$EXTERNAL" = 1 ] || copy_input "$DATA/resolved.json" "$WORK/resolved.json"
+# A session prepared by make autotest-prepare (session-autotest-v1): its facts and resolution, read-only at $PREPARED.
+SESSION_PREPARED=0
+if [ "$SESSION" = 1 ] && [ -e "$PREPARED/autotest.env" ]; then
+  [ ! -L "$PREPARED/autotest.env" ] && [ -f "$PREPARED/autotest.env" ] || die "$PREPARED/autotest.env is not a regular file - refusing" 2
+  SESSION_PREPARED=1
+  copy_input "$PREPARED/facts.json" "$WORK/facts.json"
+  copy_input "$PREPARED/resolved.json" "$WORK/resolved.json"
+fi
 # Browser profiles and other temporary files go to the data directory, not the 256 MB /tmp.
 export TMPDIR="$DATA/tmp"
 
@@ -200,7 +214,10 @@ export NODE_PATH="$MODULES"
 # 4. Credentials and test-DB access. Developer machine: written by make autotest-prepare. Session:
 # read inside the container through the read-only gate account (session-env.cjs). Both PARSED as
 # KEY=VALUE lines, never sourced; only known keys are accepted.
-if [ "$SESSION" = 1 ]; then
+if [ "$SESSION_PREPARED" = 1 ]; then
+  # The fresh accounts and the attested addresses make autotest-prepare wrote on the host (read-only here).
+  load_autotest_env "$PREPARED/autotest.env"
+elif [ "$SESSION" = 1 ]; then
   node "$CONFIG/session-env.cjs" "$MODULES" > "$DATA/session.env" || die "refusing: the session's environment could not be read - session-env says why on the line above (the test database as 025/030 leave it, the shop's host, the mock)" 2
   load_autotest_env "$DATA/session.env"
 elif [ "$EXTERNAL" = 0 ]; then
@@ -335,7 +352,12 @@ done
 [ -z "$inv" ] || ENV_RULE="(?:$inv)|$ENV_RULE"
 if [ -n "$TF_ADD_REPORTER" ]; then
   [ "$seen_reporter" = 1 ] || set -- "$@" "--reporter=list,$TF_ADD_REPORTER"
-  export TF_REPORT_DIR="$DATA/tf-report" TF_REPORT_LIVE=0 TF_REPORT_KIND=e2e
+  # make e2e report=add|new: the unified run report the host keeps (data/playwright/report) takes the inbox.
+  if [ "${AUTOTEST_SESSION_REPORT:-}" = 1 ]; then
+    export TF_REPORT_DIR="$DATA/report" TF_REPORT_LIVE=0 TF_REPORT_KIND=e2e
+  else
+    export TF_REPORT_DIR="$DATA/tf-report" TF_REPORT_LIVE=0 TF_REPORT_KIND=e2e
+  fi
 fi
 
 if [ "$SESSION" = 1 ]; then

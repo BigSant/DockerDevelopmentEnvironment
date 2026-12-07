@@ -28,5 +28,6 @@ services:
     network_mode: none
     volumes:
       - ${PROJECT_WEB_DIRECTORY}:/var/www/html/:ro
-      - ${PROJECT_CONFIG_DIRECTORY}/psalm/:/tmp/psalm/config/
-      - ${PROJECT_DOCKER_DIRECTORY}/.generated/psalm/:/tmp/psalm/cache/
+      # ENV=test (make test kind= in a test session): the configuration read-only, the reports in .generated/test/qa.
+      - ${PROJECT_CONFIG_DIRECTORY}/psalm/:/tmp/psalm/config/:${SETUP_QA_CONFIG_ACCESS:-rw}
+      - ${PROJECT_QA_DIRECTORY}/psalm/:/tmp/psalm/cache/

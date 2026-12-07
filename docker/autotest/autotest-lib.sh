@@ -80,10 +80,13 @@ docker_endpoint() {
 
 # compose_hashes (round 5 P1): "<service> <config hash>" per service of the ENV=test compose model, as
 # `docker compose config --hash` computes it from setup's rendered model (make config ENV=test ->
-# .generated/compose.test.yaml). Needs `dk`, COMPOSE. Failure => reason on stderr, return 1.
+# .generated/compose.test.yaml; AUTOTEST_RENDERED=1: the caller rendered it just now). Needs `dk`, COMPOSE. Failure =>
+# reason on stderr, return 1.
 compose_hashes() {
   local f=.generated/compose.test.yaml out
-  make -s config ENV=test >/dev/null 2>&1 || { echo "could not render the ENV=test compose model (make config ENV=test)" >&2; return 1; }
+  if [ "${AUTOTEST_RENDERED:-}" != 1 ]; then
+    make -s config ENV=test >/dev/null 2>&1 || { echo "could not render the ENV=test compose model (make config ENV=test)" >&2; return 1; }
+  fi
   [ -f "$f" ] || { echo "make config ENV=test wrote no $f" >&2; return 1; }
   out="$(COMPOSE_PROFILES='*' dk compose -p "$COMPOSE" -f "$f" config --hash '*' 2>/dev/null)" || { echo "docker compose config --hash failed" >&2; return 1; }
   out="$(awk 'NF == 2 && $2 ~ /^[0-9a-f]{64}$/ { print $1, $2 }' <<<"$out" | sort)"

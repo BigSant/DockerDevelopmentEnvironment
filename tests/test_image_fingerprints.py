@@ -178,9 +178,19 @@ class RequiredImagesTest(unittest.TestCase):
             inspected.append(args[-1])
             return SimpleNamespace(returncode=1 if args[-1] == 'mock-local-x' else 0)
         with patch('project_images.subprocess.run', run):
-            with self.assertRaisesRegex(ValueError, r'mock-local-x.*make build'):
+            with self.assertRaisesRegex(ValueError, r'mock-local-x.*run make build ENV=test '):
                 require_images(self.project('test'))
         self.assertEqual(sorted(inspected), ['mock-local-x', 'p-php-fpm-local'], 'pulled images are not checked')
+
+    def test_make_up_checks_the_images_before_anything_runs_them(self):
+        import project_health
+        events = []
+        with patch('project_images.require_images', lambda project: events.append('images') or (_ for _ in ()).throw(
+                ValueError('run make build ENV=test'))), \
+                patch('project_policy.preflight_php', lambda project: events.append('preflight')):
+            with self.assertRaisesRegex(ValueError, 'make build ENV=test'):
+                project_health.start_project(self.project('test'))
+        self.assertEqual(events, ['images'], 'the PHP preflight (which runs the PHP image) never starts')
 
     def test_remote_targets_are_not_checked_here(self):
         from project_images import missing_images
