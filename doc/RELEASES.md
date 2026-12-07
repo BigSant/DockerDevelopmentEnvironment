@@ -13,6 +13,9 @@ change (say how). An empty section still releases a patch.
 
 ## Unreleased (minor)
 
+- **PHPStan runs as the host user, like Psalm.** `php-phpstan` and `php-phpstan-ps` wrote their result cache and reports
+  into the project's `data/phpstan/` as root, so the checkout's owner could not remove them: a Server OPS test session
+  that had run `kind=phpstan` could not be destroyed (`rm: cannot remove ... Permission denied` every minute).
 - **A Server OPS session's runs work again after its egress proxy started.** Server OPS joins the proxy to every
   internal network of the session's compose project, and in a session that is the edge network too (the overlay makes
   every network internal), so the stack check refused it ("container … is not part of compose project …"), the
