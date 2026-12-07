@@ -6,7 +6,8 @@ services:
       - psalm
     restart: no
     entrypoint: ["tail", "-f", "/dev/null"]
-    mem_limit: 4g
+    mem_limit: ${PSALM_MEMORY}
+    cpus: ${PSALM_CPUS}
     # The reports and the cache belong to the developer, not root.
     user: "${HOST_UID}:${HOST_GID}"
     build:

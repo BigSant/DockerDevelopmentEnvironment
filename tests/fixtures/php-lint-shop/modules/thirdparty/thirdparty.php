@@ -1,3 +1,6 @@
 <?php
-// Not the project's module (scope modules/pr*): never checked.
-function thirdparty( {
+// A third-party module: in scope like every module (only the PrestaShop core and vendors are left out).
+function thirdparty()
+{
+    return true;
+}

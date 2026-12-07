@@ -1,6 +1,20 @@
+# Everything except the PrestaShop core: every module (third-party and native too) and override. The core is only
+# read for classes and signatures (scanDirectories), never reported on.
 parameters:
     level: 6
     paths:
-        - /var/www/html/
+        - /var/www/html/modules
+        - /var/www/html/override
+    excludePaths:
+        analyseAndScan:
+            - '*/vendor/*'
+            - '*/node_modules/*'
+            - '*/_dev/*'
+            - '*/tests/*'
+            - '*/translations/*'
+            - '*/upgrade/*'
+    scanDirectories:
+        - /var/www/html/classes
+        - /var/www/html/controllers
     tmpDir: /tmp/phpstan/cache
     errorFormat: table

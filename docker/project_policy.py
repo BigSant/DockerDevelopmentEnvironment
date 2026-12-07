@@ -59,6 +59,9 @@ RESOURCES = {
     'CRON': ('512m', '1'), 'MEMCACHED': ('256m', '0.5'), 'REDIS': ('256m', '0.5'), 'PMA': ('256m', '0.5'),
     'MAILPIT': ('256m', '0.5'), 'DBMONITOR': ('128m', '0.25'), 'METRICS': ('128m', '0.25'),
     'BACKUP': ('128m', '0.25'),
+    # Static analysis (make psalm / make phpstan): every module and override of a shop is analysed (only the core is
+    # left out); Psalm's taint run over ~150 modules needs more than the 4g it was fixed at.
+    'PSALM': ('6g', '2'), 'PHPSTAN': ('4g', '2'),
     # ENV=test's outside-service simulator (WireMock, a JVM; MOCKS=off leaves it out).
     'MOCK': ('384m', '0.5'),
     # Playwright (make e2e): its test runner and one Chromium per worker, bounded wherever it runs (ENV=test or url=).

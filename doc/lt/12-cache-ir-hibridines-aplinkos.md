@@ -161,6 +161,8 @@ Kiekvienas servisas turi savo atminties ir CPU ribą: `<SERVISAS>_MEMORY` ir `<S
 | dbmonitor | `DBMONITOR_MEMORY`, `DBMONITOR_CPUS` | `128m`, `0.25` |
 | backup | `BACKUP_MEMORY`, `BACKUP_CPUS` | `128m`, `0.25` |
 | metrics | `METRICS_MEMORY`, `METRICS_CPUS` | `128m`, `0.25` |
+| php-psalm | `PSALM_MEMORY`, `PSALM_CPUS` | `6g`, `2` |
+| php-phpstan | `PHPSTAN_MEMORY`, `PHPSTAN_CPUS` | `4g`, `2` |
 
 Atmintis rašoma `k`, `m` arba `g` (pvz. `512m`, `2g`), CPU – skaičius iki 1024, galima trupmena (`1.5`).
 

@@ -11,7 +11,20 @@ Every merge to `master` is released by itself once its CI passed (`.github/workf
 `## Unreleased (minor)` something new with nothing to change in projects, `## Unreleased (major)` projects must
 change (say how). An empty section still releases a patch.
 
-## Unreleased
+## Unreleased (minor)
+
+- **Static analysis covers everything except the PrestaShop core.** The defaults seeded into a project's `config/`
+  now take every module, third-party and native `ps_*` ones too, plus `override/` (and themes where the tool reads
+  them), leaving out only the core and `vendor/`, `node_modules/`, `_dev/`, `tests/`, `translations/`:
+  `config/psalm/psalm.xml` (`projectFiles` `modules`), `config/php-lint/scope.txt` and `config/semgrep/scope.txt`
+  (`modules`), and `config/phpstan/phpstan.neon` (paths `modules` and `override`, the core only scanned; it used to
+  analyse the whole application, core included). Before, psalm, php-lint and semgrep defaulted to the shop's own
+  `modules/pr*`, so security flaws in third-party modules went unreported. A project whose `config/` was seeded
+  earlier keeps its files: widen them the same way (doc/lt/08-kodo-kokybe.md).
+- **Psalm and PHPStan containers take `PSALM_MEMORY`/`PSALM_CPUS` (default `6g`, `2`) and `PHPSTAN_MEMORY`/
+  `PHPSTAN_CPUS` (`4g`, `2`)** like every other service, instead of a fixed `4g`: Psalm's taint run over every module
+  needs more. PHPStan's container gets a throwaway `var/cache` (tmpfs): analysing every module includes
+  `autoupgrade`, which boots the kernel and stopped the read-only analysis with "Result is incomplete".
 
 ## 10.1.0
 
