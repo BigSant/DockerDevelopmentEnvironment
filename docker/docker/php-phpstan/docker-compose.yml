@@ -6,7 +6,8 @@ services:
       - phpstan
     restart: no
     entrypoint: ["tail", "-f", "/dev/null"]
-    mem_limit: 4g
+    mem_limit: ${PHPSTAN_MEMORY}
+    cpus: ${PHPSTAN_CPUS}
     build:
       labels:
         setup.managed: "1"
@@ -28,6 +29,10 @@ services:
       - ${PROJECT_WEB_DIRECTORY}:/var/www/html/:ro
       - ${PROJECT_CONFIG_DIRECTORY}/phpstan/:/tmp/phpstan/config/
       - ${PROJECT_DATA_DIRECTORY}/phpstan/:/tmp/phpstan/cache/
+    # The shop is read-only, but a module that boots the PrestaShop kernel while it is analysed (autoupgrade) writes
+    # var/cache: a throwaway tmpfs keeps the analysis complete without touching the shop.
+    tmpfs:
+      - /var/www/html/var/cache
 
   # make phpstan ps=<version>: the same PHPStan and configuration with PrestaShop <version> as /var/www/html. Built
   # per release (the runner sets PHPSTAN_PS_VERSION and PHPSTAN_PS_IMAGE) and mounts the shop's modules/, override/
@@ -39,7 +44,8 @@ services:
       - phpstan-prestashop
     restart: no
     entrypoint: ["tail", "-f", "/dev/null"]
-    mem_limit: 4g
+    mem_limit: ${PHPSTAN_MEMORY}
+    cpus: ${PHPSTAN_CPUS}
     build:
       labels:
         setup.managed: "1"

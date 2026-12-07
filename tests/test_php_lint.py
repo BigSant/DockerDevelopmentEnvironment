@@ -247,10 +247,10 @@ class PhpLintImageTest(unittest.TestCase):
         result = self.check()
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
         self.assertTrue((self.work / 'config/scope.txt').is_file())  # seeded
-        # vendor/, _dev/, the non-pr module and the template are out of scope.
+        # vendor/ and _dev/ are out of scope; every module (the third-party one too) is in.
         self.assertEqual((self.work / 'out/targets.txt').read_text().split(),
                          ['modules/prdemo/classes/Legacy.php', 'modules/prdemo/controllers/front/broken.php',
-                          'modules/prdemo/prdemo.php', 'override/classes/Tools.php'])
+                          'modules/prdemo/prdemo.php', 'modules/thirdparty/thirdparty.php', 'override/classes/Tools.php'])
         found = {(f['path'], f['check'], f['severity'], f['rule'].rsplit('.', 1)[-1])
                  for f in json.loads((self.work / f'out/php-lint-{self.version}.json').read_text())}
         self.assertEqual(found, {

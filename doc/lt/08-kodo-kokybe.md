@@ -392,7 +392,7 @@ make test kind=phpunit case=testTotal report=add   # pridėti prie jau esamos at
 PHPStan analizuoja kodą ir nieko nekeičia, todėl jis vykdomas įprastoje aplinkoje.
 
 1. `SERVICES` pridėk `php-phpstan`.
-2. Sukurk aplinkos repozitorijoje katalogą `config/phpstan/` (konteineryje `/tmp/phpstan/config/`). Jei jame nėra `phpstan.neon`, pirmas `make phpstan` įrašo numatytąjį (visa aplikacija, `level: 6`), toliau failas tavo.
+2. Sukurk aplinkos repozitorijoje katalogą `config/phpstan/` (konteineryje `/tmp/phpstan/config/`). Jei jame nėra `phpstan.neon`, pirmas `make phpstan` įrašo numatytąjį (`level: 6`; visi `modules/` ir `override/`, be `vendor/`, `node_modules/`, `_dev/`, `tests/`, `translations/`; branduolys `classes/` ir `controllers/` tik skaitomas, apie jį nepranešama), toliau failas tavo. Netikrinamas tik PrestaShop branduolys: ir trečiųjų šalių, ir `ps_*` moduliai tikrinami.
 3. Baseline'ui `env/common.env`: `PHPSTAN_BASELINE_FILE=/tmp/phpstan/config/baseline.neon` (numatytoji reikšmė tuščia, be jos `make phpstan-baseline` sustoja). Failas atsiras `config/phpstan/baseline.neon`.
 
 Prieš pirmą baseline sukurk tuščią `config/phpstan/baseline.neon`, nes `includes` reikalauja esamo failo:
@@ -402,7 +402,7 @@ parameters:
 	ignoreErrors: []
 ```
 
-`config/phpstan/phpstan.neon`, kai tikrini tik savo modulį:
+`config/phpstan/phpstan.neon`, kai laikinai tikrini tik vieną modulį (pvz. jį taisydamas; projekto konfigūracija lieka visa):
 
 ```neon
 includes:
@@ -513,7 +513,7 @@ parduotuvės šaknies (shell glob), `!` eilutės – išimtys bet kuriame lygyje
 
 ```text
 override
-modules/pr*
+modules
 themes/*
 !vendor
 !node_modules
@@ -521,7 +521,8 @@ themes/*
 !tests
 ```
 
-Tikrinami `.php` failai. Kai modulių priešdėlis kitas, išvardink juos po vieną.
+Tikrinami `.php` failai. Apimtis – viskas, išskyrus PrestaShop branduolį: visi moduliai (ir trečiųjų šalių, ir
+PrestaShop `ps_*`), `override/`, temos. Branduolys ir `vendor/` netikrinami.
 
 **Ataskaita** – aplinkos repozitorijos `.generated/php-lint/` (ne Git): `php-lint-<x.y>.txt` (nauji, priimti be
 priežasties, įspėjimai, nebesantys), `php-lint-<x.y>.json` (visi radiniai), `syntax-<x.y>.txt` (`php -l` išvestis),
@@ -583,9 +584,10 @@ Kodas analizuojamas projekto `PHP_VERSION` versijai (`--php-version`); pats Psal
 todėl vienas image'as tinka visiems projektams.
 
 **Ką analizuoja.** `psalm.xml` keliai – nuo parduotuvės šaknies. `projectFiles` – tavo kodas, jį Psalm analizuoja ir
-apie jį praneša: numatyta `override/` ir `modules/pr*` (be modulių `vendor/`, `node_modules/`, `_dev/`, `tests/`,
-`translations/`). `extraFiles` – branduolys (`classes/`, `controllers/`), jį Psalm tik skaito klasėms ir parašams. Kai
-modulių priešdėlis kitas, išvardink juos po vieną. Analizė visada eina per visus `projectFiles`: srautas kerta failus ir
+apie jį praneša: numatyta `override/` ir visi `modules/` – ir trečiųjų šalių, ir PrestaShop `ps_*` (be modulių
+`vendor/`, `node_modules/`, `_dev/`, `tests/`, `translations/`). `extraFiles` – branduolys (`classes/`, `controllers/`),
+jį Psalm tik skaito klasėms ir parašams, bet apie jį nepraneša. Netikrinamas tik PrestaShop branduolys: saugumo spragų
+dažnai būna būtent trečiųjų šalių moduliuose. Analizė visada eina per visus `projectFiles`: srautas kerta failus ir
 klases, todėl siaurink `psalm.xml`, o ne komandą.
 
 `config/psalm/psalm.xml`, kai tikrini kelis modulius ir override'us:
@@ -700,8 +702,7 @@ bet kuriame lygyje:
 
 ```text
 override
-modules/pr*
-modules/gdprexample
+modules
 themes/*/templates
 themes/*/modules
 !vendor

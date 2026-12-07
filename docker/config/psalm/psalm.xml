@@ -15,8 +15,8 @@
 >
     <projectFiles>
         <directory name="override"/>
-        <!-- The project's own modules: list them one by one when the prefix does not fit. -->
-        <directory name="modules/pr*"/>
+        <!-- Every module, third-party and native ones too: only the PrestaShop core is left out (extraFiles). -->
+        <directory name="modules"/>
         <ignoreFiles allowMissingFiles="true">
             <directory name="modules/*/vendor"/>
             <directory name="modules/*/node_modules"/>

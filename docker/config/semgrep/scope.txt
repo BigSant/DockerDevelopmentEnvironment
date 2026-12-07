@@ -1,7 +1,7 @@
-# What make semgrep scans, relative to the shop root: one shell glob per line (the project's own code, not the core
-# or vendors). Lines starting with ! are left out wherever they match (semgrep --exclude).
+# What make semgrep scans, relative to the shop root: one shell glob per line (everything except the PrestaShop core:
+# every module, third-party and native too, override, themes; never the core or vendors). Lines starting with ! are left out wherever they match (semgrep --exclude).
 override
-modules/pr*
+modules
 themes/*/templates
 themes/*/modules
 !vendor
