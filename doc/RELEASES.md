@@ -13,6 +13,17 @@ change (say how). An empty section still releases a patch.
 
 ## Unreleased (minor)
 
+- **A Server OPS session's runs work again after its egress proxy started.** Server OPS joins the proxy to every
+  internal network of the session's compose project, and in a session that is the edge network too (the overlay makes
+  every network internal), so the stack check refused it ("container … is not part of compose project …"), the
+  re-prepare refused as well ("not proven to have no way out") and removed the prepare's results. The check now allows
+  the proxy (`setup.egress`, its own network, the project network) on further networks only when they are internal and
+  of the same compose project; a developer's edge network (not internal) and another project's network are still
+  refused, and the attestation still leaves the proxy out. A session's `make autotest-prepare` keeps the data set's
+  password on the two accounts and writes a marker of `after-import/test` 010's shape: a run without its results (a later
+  prepare stopped) read the database through `session-env.cjs` and stopped with "the FO test customer carries no tie
+  marker". session-env's messages name setup's `010`/`020` SQL instead of the old `025`/`030`.
+
 - **`session-autotest-v1`: a Server OPS test session runs what a developer's `make autotest-prepare` + `make autotest-e2e`
   + `make test kind=` run, without anything of the caller's on the host.** `make autotest-prepare` works in a session
   (`TEST_SESSION=on`): the session's specs, trusted framework and stack name (`make autotest-context`), `tf facts` on the

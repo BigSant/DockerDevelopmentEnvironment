@@ -9,7 +9,10 @@
 #   FAKE_FOREIGN_MEMBER (a foreign container on the project network), FAKE_EDGE_EXTRA (a second member
 #   of the edge network), FAKE_APP_DB (the shop's parameters.php answer, "k=v" lines with \n),
 #   FAKE_EGRESS_MEMBER (a Server OPS session egress proxy on the project network), FAKE_EGRESS_TAG (its setup.egress
-#   label, default ts-abcdef123456), FAKE_EGRESS_EXTRA_NET (a third network it is also on).
+#   label, default ts-abcdef123456), FAKE_EGRESS_EXTRA_NET (a third network it is also on: FAKE_EXTRA_NET_INTERNAL,
+#   default true, FAKE_EXTRA_NET_PROJECT, its compose project, default other-test), FAKE_EGRESS_EDGE (it is on the edge
+#   network too, as Server OPS joins every internal network of a session), FAKE_EDGE_INTERNAL (false; a session's: true).
+# password_hash reads the password on stdin: it is appended to "$FAKE_LOG.bcrypt".
 # A state file "$FAKE_LOG.state" (written by the fake `make e2e`) can override any of these mid-test.
 set -u
 [ -f "$FAKE_LOG.state" ] && . "$FAKE_LOG.state"
@@ -30,6 +33,16 @@ model_hash() { case "$1" in php-fpm) echo "${FAKE_MODEL_PHP_HASH:-$(h 6)}" ;; *)
 id_ip() { case "$1" in "$PHP_ID") echo "${FAKE_PHP_IP:-172.30.0.4}" ;; "$DB_ID") echo 172.30.0.3 ;; "$WEB_ID") echo 172.30.0.5 ;; "$PROXY_ID") echo "${FAKE_WEB_IP:-172.30.0.7}" ;; "$MOCK_ID") echo "${FAKE_MOCK_IP:-172.30.0.9}" ;; esac; }
 net_id() { case "$1" in alpha-test-network) echo "$NET_ID" ;; alpha-test-edge) echo "$EDGE_ID" ;; *) h e ;; esac; }
 case "$1 ${2:-}" in
+  "network inspect")
+    if [[ "$*" == *com.docker.compose.project* ]]; then
+      case "${*: -1}" in
+        "$NET_ID") echo "${FAKE_INTERNAL:-true}|alpha-test" ;;
+        "$EDGE_ID") echo "${FAKE_EDGE_INTERNAL:-false}|alpha-test" ;;
+        "$(h c)") echo "${FAKE_EXTRA_NET_INTERNAL:-true}|${FAKE_EXTRA_NET_PROJECT-other-test}" ;;
+        *) echo "false|" ;;
+      esac
+      exit 0
+    fi ;;&
   "ps -a")
     [[ "$*" == *'{{.ID}}|'* ]] || { echo "fake docker: ps -a must use the | separator" >&2; exit 64; }
     echo "$DB_ID|database|$(hash_of database)|False|running"
@@ -59,8 +72,8 @@ case "$1 ${2:-}" in
       *".Containers"*alpha-test-network*)
         m="$DB_ID $WEB_ID $PROXY_ID "; [ -n "${FAKE_NO_PHP:-}" ] || m+="$PHP_ID "; [ -z "${FAKE_MOCK_CT:-}" ] || m+="$MOCK_ID "
         echo "$m${FAKE_FOREIGN_MEMBER:-} ${FAKE_EGRESS_MEMBER:-}" ;;
-      *".Containers"*alpha-test-edge*) echo "$PROXY_ID ${FAKE_EDGE_EXTRA:-}" ;;
-      *alpha-test-edge*) echo false ;;
+      *".Containers"*alpha-test-edge*) echo "$PROXY_ID ${FAKE_EDGE_EXTRA:-} ${FAKE_EGRESS_EDGE:+${FAKE_EGRESS_MEMBER:-}}" ;;
+      *alpha-test-edge*) echo "${FAKE_EDGE_INTERNAL:-false}" ;;
       *alpha-test-network*) echo "${FAKE_INTERNAL:-true}" ;;
       *) echo true ;;
     esac ;;
@@ -71,7 +84,7 @@ case "$1 ${2:-}" in
       case "$*" in
         *setup.egress*) echo "${FAKE_EGRESS_TAG-ts-abcdef123456}" ;;
         *".Name}}"*) echo "/ts-egress-net" ;;
-        *NetworkID*) echo "$NET_ID $(h f) ${FAKE_EGRESS_EXTRA_NET:+$(h c)}" ;;
+        *NetworkID*) echo "$NET_ID $(h f) ${FAKE_EGRESS_EXTRA_NET:+$(h c)} ${FAKE_EGRESS_EDGE:+$EDGE_ID}" ;;
         *) echo "" ;;
       esac
       exit 0
@@ -91,7 +104,7 @@ case "$1 ${2:-}" in
     if [[ "$*" == *"config --hash"* ]]; then for s in database php-fpm webserver nginx-proxy ${FAKE_MODEL_MOCK:+mock}; do echo "$s $(model_hash "$s")"; done; else exit 64; fi ;;
   "exec -i")
     if [[ "$*" == *fsockopen* ]]; then echo "${FAKE_EGRESS:-CLOSED}"; exit 0; fi
-    if [[ "$*" == *password_hash* ]]; then cat > /dev/null; printf '$2y$10$%s' "$(printf 'a%.0s' $(seq 53))"; exit 0; fi
+    if [[ "$*" == *password_hash* ]]; then { cat; echo; } >> "$FAKE_LOG.bcrypt"; printf '$2y$10$%s' "$(printf 'a%.0s' $(seq 53))"; exit 0; fi
     if [[ "$*" == *parameters.php* ]]; then printf "${FAKE_APP_DB:-database_host=database\ndatabase_port=\ndatabase_name=alpha_test\ndatabase_prefix=ps_\n}"; exit 0; fi
     { IFS= read -r _pw; sql="$(cat)"; }
     printf '%s\n---\n' "$sql" >> "$FAKE_SQL"

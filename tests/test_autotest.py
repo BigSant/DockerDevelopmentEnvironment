@@ -24,6 +24,18 @@ class AutotestScriptsTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout[-4000:] + result.stderr[-2000:])
         self.assertRegex(result.stdout, r'autotest scripts: \d+ passed, 0 failed')
 
+    def test_a_sessions_prepare_keeps_the_password_session_env_signs_in_with(self):
+        # A session's make autotest-prepare keeps the data set's password, after-import/test 010 gives it (as its hash)
+        # and session-env.cjs signs in with it: the three must not drift apart (ts-3b732d6aee52).
+        import re
+        from database_dataset import DEV_PASSWORD, DEV_PASSWORD_BCRYPT
+        library = (ROOT / 'docker/autotest/autotest-lib.sh').read_text()
+        session_env = (ROOT / 'docker/runtime/e2e/session-env.cjs').read_text()
+        accounts = (ROOT / 'docker/database-profile/prestashop/after-import/test/010-e2e-session-accounts.sql').read_text()
+        self.assertEqual(re.search(r'^SESSION_PASSWORD=(\S+)$', library, re.M).group(1), DEV_PASSWORD)
+        self.assertEqual(re.search(r"^const DEV_PASSWORD = '([^']+)';$", session_env, re.M).group(1), DEV_PASSWORD)
+        self.assertEqual(accounts.count(f"`passwd` = '{DEV_PASSWORD_BCRYPT}'"), 2)
+
 
 class AutotestRunnerTest(unittest.TestCase):
     def setUp(self):

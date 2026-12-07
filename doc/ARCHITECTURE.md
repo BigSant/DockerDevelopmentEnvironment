@@ -936,8 +936,17 @@ session's confined containers. On that model:
   `STATE`), which no container mounts writable; they are removed first, so a prepare that stops leaves none. `tf facts`
   reads a view of the project (`STATE/project/`: the trusted `env/` and `tests/project.json`, the session's
   `tests/playwright` and its shop code `TEST_APP_SOURCE` as `public`), never ENV=test's copy, which the shop's code
-  writes. No npm step (the session's `make e2e-install`). With `TEST_HOST_ROUTE=off` the warm-up runs inside the network:
-  `curl` in php-fpm, the shop's name pinned to nginx-proxy's attested address.
+  writes. No npm step (the session's `make e2e-install`). The two accounts keep the data set's documented password
+  (`SESSION_PASSWORD` = `database_dataset.DEV_PASSWORD`, as `after-import/test/010-e2e-session-accounts.sql` gives them) and
+  the marker gets 010's shape (`Autotest` + 16 of `a-p`): the database stays as `session-env.cjs` reads it, so a run
+  without the results (a later prepare that stopped removed them) still signs in. With `TEST_HOST_ROUTE=off` the warm-up
+  runs inside the network: `curl` in php-fpm, the shop's name pinned to nginx-proxy's attested address.
+- The stack check (`stack_check`) allows one container that is not the stack's: the session's egress proxy of Server OPS
+  (`session_egress`: label `setup.egress=ts-…`, its own network of its own name, and on `<project>-test-network`; any
+  other network of it must be internal and of the same compose project). In a session the overlay makes every network
+  internal, the edge network too, and Server OPS joins the proxy to each internal one, so it sits on the project and the
+  edge network; a developer's edge network (not internal) or another project's network is refused. The attestation
+  leaves it out (it starts after the prepare).
 - `make e2e` in a prepared session (`prepared`: every result a regular file): the containers are compared with
   `stack.attest` first (`docker/autotest/autotest-attest`, the same `stack_check`; a difference refuses with "containers
   changed since make autotest-prepare", setup-server prepares again and retries), the trusted framework's `tf resolve`
