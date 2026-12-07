@@ -94,7 +94,8 @@ compose_hashes() {
   fi
   [ -f "$f" ] || { echo "make config ENV=test wrote no $f" >&2; return 1; }
   out="$(COMPOSE_PROFILES='*' dk compose -p "$COMPOSE" -f "$f" config --hash '*' 2>/dev/null)" || { echo "docker compose config --hash failed" >&2; return 1; }
-  out="$(awk 'NF == 2 && $2 ~ /^[0-9a-f]{64}$/ { print $1, $2 }' <<<"$out" | sort)"
+  # No regex interval ({64}): mawk 1.3.4 20200120 (Debian 12, Ubuntu 22.04 awk) does not support it and matched nothing.
+  out="$(awk 'NF == 2 && length($2) == 64 && $2 !~ /[^0-9a-f]/ { print $1, $2 }' <<<"$out" | sort)"
   [ -n "$out" ] || { echo "docker compose config --hash returned no service hash" >&2; return 1; }
   printf '%s\n' "$out"
 }
