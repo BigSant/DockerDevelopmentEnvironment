@@ -169,3 +169,9 @@ class FakeDatabaseTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ImportCharsetTest(unittest.TestCase):
+    def test_import_connects_with_utf8mb4(self):
+        # seeds and after-import SQL carry no SET NAMES; a MySQL 5.7 client would default to latin1
+        self.assertIn("--default-character-set=utf8mb4", IMPORT)
