@@ -431,10 +431,10 @@ e2e AUTOTEST_READ_ONLY=1 PROJECT_TEST_DIR=/x
 eq "run-e2e: full run exit" "$rc" "0"
 [ "$rc" = 0 ] || echo "$out"
 check "isolated gate 1 from the contract: hygiene with its grep, the kit's unit config" \
-  grep -qF -- "playwright test --config=$UCFG --reporter=line networkHygiene.unit.spec.ts mailSafety.unit.spec.ts --grep=network hygiene|route.continue|imports a value from @playwright/test|AUTOTEST_TARGET=" "$T/elog"
+  grep -qF -- "playwright test --config=$UCFG --reporter=line,json networkHygiene.unit.spec.ts mailSafety.unit.spec.ts --grep=network hygiene|route.continue|imports a value from @playwright/test|AUTOTEST_TARGET=" "$T/elog"
 check "isolated gate 2: the image's own confinement + private-field suites (items 8, F11), the contract's specs in order" \
-  grep -qF -- "playwright test --config=$UCFG --reporter=line confinementProxy.unit.spec.ts confinement.browser.unit.spec.ts isolatedWiring.unit.spec.ts isolatedBypass.unit.spec.ts runTarget.unit.spec.ts targetGrant.unit.spec.ts|" "$T/elog"
-order="$(grep -E '^playwright test' "$T/elog" | sed -E 's/^playwright test --config=[^ ]* --reporter=line ([^ |]+).*/\1/; s/^playwright test --config=[^ ]*kit\/playwright\.config\.ts .*/SUITE/' | tr '\n' ' ')"
+  grep -qF -- "playwright test --config=$UCFG --reporter=line,json confinementProxy.unit.spec.ts confinement.browser.unit.spec.ts isolatedWiring.unit.spec.ts isolatedBypass.unit.spec.ts runTarget.unit.spec.ts targetGrant.unit.spec.ts|" "$T/elog"
+order="$(grep -E '^playwright test' "$T/elog" | sed -E 's/^playwright test --config=[^ ]* --reporter=line,json ([^ |]+).*/\1/; s/^playwright test --config=[^ ]*kit\/playwright\.config\.ts .*/SUITE/' | tr '\n' ' ')"
 eq "the gates in the contract's order, before the suite" "$order" "networkHygiene.unit.spec.ts confinementProxy.unit.spec.ts SUITE "
 check "the gates write no unified report (their report goes to the console)" test -z "$(grep 'unit.config.ts' "$T/elog" | grep -v '|TF_REPORT=::|')"
 check "the run grant is recorded as consumed" test -e "$D/.consumed-runs/$RUNID"
@@ -557,6 +557,44 @@ e2e FAKE_PW_FAIL=confinement.browser
 check "the image's confinement tests failing stop the run (item 8)" test "$rc" = 3 -a -z "$(grep -- "--config=$CFG" "$T/elog")" -a -n "$(grep 'confinement does not hold' <<<"$out")"
 e2e FAKE_PW_FAIL=networkHygiene
 check "a failing first gate stops the run before the second" test "$rc" = 3 -a "$(grep -c 'unit.config.ts' "$T/elog")" = 1
+# Plan 4.3: a spec that breaks the kit's hygiene rules is left out, not the run. The gate's JSON report names a shared
+# spec (relative to kit/, as the route.continue rule lists it) and a project spec (with its line, as networkHygiene does).
+mkdir -p "$F/modules/zz" "$E/tests/specs/x"
+for f in "$F/modules/zz/w.spec.ts" "$E/tests/specs/x/bad.spec.ts" "$E/tests/specs/x/good.spec.ts"; do printf 'export {};\n' > "$f"; done
+OFFENDERS=$'../modules/zz/w.spec.ts\n../../playwright/specs/x/bad.spec.ts:2 a bare Node fetch() (use outboundFetch)'
+rm -rf "$D/report"
+e2e FAKE_GATE_OFFENDERS="$OFFENDERS"
+eq "hygiene offenders: the run goes on without them" "$rc" "0"
+[ "$rc" = 0 ] || echo "$out"
+check "  ... the gate ran again without them, then the second gate and the suite" \
+  test "$(grep -c 'networkHygiene.unit.spec.ts' "$T/elog")" = 2 -a -n "$(grep -- "confinementProxy.unit.spec.ts" "$T/elog")" -a -n "$(grep -- "^playwright test --config=$CFG" "$T/elog")"
+check "  ... only the two specs left the work copy; the read-only trees keep them" \
+  test ! -e "$TFW/modules/zz/w.spec.ts" -a ! -e "$WP/specs/x/bad.spec.ts" -a -e "$WP/specs/x/good.spec.ts" -a -e "$F/modules/zz/w.spec.ts" -a -e "$E/tests/specs/x/bad.spec.ts"
+check "  ... each named in the output with its rule" \
+  test -n "$(grep -F 'left out of this run: test-framework/modules/zz/w.spec.ts - network hygiene: no browser' <<<"$out")" \
+    -a -n "$(grep -F 'left out of this run: playwright/specs/x/bad.spec.ts - network hygiene: no browser, API context or Node request outside the confined wrappers (line 2: a bare Node fetch() (use outboundFetch))' <<<"$out")"
+check "  ... and summed up before the suite" grep -qF "run-e2e: 2 spec file(s) break the kit's hygiene rules and are left out of this run (fix them; the rest runs):" <<<"$out"
+check "  ... and in the unified report's inbox as excluded, with the reason (0600)" \
+  test "$(stat -c %a "$D/report/inbox/e2e/excluded-1.json" "$D/report/inbox/e2e/excluded-2.json" 2>/dev/null | tr '\n' ' ')" = "600 600 "
+check "  ... the framework's playwright-test record: file, outcome excluded, reason" \
+  python3 -c 'import json, sys
+r = [json.load(open(f)) for f in sys.argv[1:]]
+assert [x["file"] for x in r] == ["test-framework/modules/zz/w.spec.ts", "playwright/specs/x/bad.spec.ts"], r
+assert all(x["results"][0]["status"] == "skipped" and x["annotations"][0]["type"] == "excluded" for x in r), r
+assert r[1]["annotations"][0]["description"].startswith("left out of this run by the kit hygiene gate: network hygiene"), r' \
+    "$D/report/inbox/e2e/excluded-1.json" "$D/report/inbox/e2e/excluded-2.json"
+rm -rf "$D/report"
+e2e FAKE_GATE_OFFENDERS="$OFFENDERS" FAKE_GATE_STICKY=1
+check "a gate that still fails without the specs it named stops the run" test "$rc" = 3 -a -z "$(grep -- "--config=$CFG" "$T/elog")" -a ! -e "$D/report/inbox"
+# Not a spec of the work copy's suites: a kit helper, the shop config, a file that is not there, a spec outside them.
+mkdir -p "$F/kit/helpers"; printf 'export {};\n' > "$F/kit/helpers/zz.ts"; printf 'export {};\n' > "$D/outside.spec.ts"
+for named in 'helpers/zz.ts:1 a bare Node fetch()' '../../playwright/shop.ts:1 a bare Node fetch()' '../modules/zz/missing.spec.ts' \
+             "$OFFENDERS"$'\n../../playwright/specs/x/../../../../outside.spec.ts'; do
+  e2e FAKE_GATE_OFFENDERS="$named" FAKE_GATE_STICKY=1
+  if [ "$rc" = 3 ] && [ -z "$(grep -- "--config=$CFG" "$T/elog")" ] && [ -e "$WP/specs/x/bad.spec.ts" ] && grep -q 'not a spec file of the shared suites or the project' <<<"$out"; then ok
+  else no "a gate naming [$named] did not stop the run (rc=$rc): $out"; fi
+done
+rm -r "$F/modules/zz" "$F/kit/helpers/zz.ts" "$E/tests/specs" "$D/outside.spec.ts"
 # a consumed grant cannot be used again (same run id, grant still present)
 printf 'run %s\ncreated %s\nattestation %s\n' "$RUNID" "$(date +%s)" "$ASHA" > "$E/tests/.autotest-run/$RUNID"
 out="$(env -i PATH="$E/bin:/usr/bin:/bin" HOME="$T" "${ENVIRON[@]}" sh "$RT/run-e2e.sh" --run-id "$RUNID" 2>&1)"; rc=$?
@@ -618,8 +656,16 @@ check "session: the caller's reporters + the unified one, its report in \$DATA/t
   grep -q "^playwright test --config=$CFG.*|SHOP_CONFIG_DIR=$WP|.*|TF_REPORT=$D/tf-report:0:e2e|" "$T/elog"
 check "session: the contract's isolated gates run" test "$(grep -c "unit.config.ts" "$T/elog")" = 2
 check "session: the egress probe still runs (defence in depth)" grep -qx 'probe egress 1.1.1.1:443 8.8.8.8:53 --name example.com' "$T/elog.probe"
-check "session: the unit checks do not write the session's report.json" grep -q "^playwright test --config=$UCFG --reporter=line confinementProxy.*|JSONFILE=|" "$T/elog"
+check "session: the unit checks do not write the session's report.json (their JSON report is the gate's own)" \
+  grep -q "^playwright test --config=$UCFG --reporter=line,json confinementProxy.*|JSONFILE=$D/tmp/.tf-gate.json|" "$T/elog"
 check "session: only the report stays in /e2e/data (work copy, tmp and session.env removed)" test ! -e "$D/work" -a ! -e "$D/tmp" -a ! -e "$D/session.env"
+mkdir -p "$F/modules/zz"; printf 'export {};\n' > "$F/modules/zz/w.spec.ts"
+session AUTOTEST_SESSION=on FAKE_GATE_OFFENDERS='../modules/zz/w.spec.ts'
+check "session: a hygiene offender is left out, the suite runs, the session's unified report inbox lists it" \
+  test "$rc" = 0 -a -s "$D/tf-report/inbox/e2e/excluded-1.json" -a -n "$(grep -- "^playwright test --config=$CFG" "$T/elog")"
+session AUTOTEST_SESSION=on AUTOTEST_SESSION_REPORT=1 FAKE_GATE_OFFENDERS='../modules/zz/w.spec.ts'
+check "session report=add|new: in data/report's inbox, which the host adds to the run report" test "$rc" = 0 -a -s "$D/report/inbox/e2e/excluded-1.json"
+rm -r "$F/modules/zz"
 PLANT_FACTS=1 session AUTOTEST_SESSION=on TF_FACTS=/elsewhere/facts.json TF_RESOLVED=/elsewhere/resolved.json
 check "session: no caller reporter => list + the unified reporter" grep -qF " --reporter=list,$REP|" "$T/elog"
 check "session: the staged manifest where the kit reads it; no facts (none measured there; not the data dir's, not the caller's)" \
@@ -740,8 +786,13 @@ check "external stage: run-target @stage, read-only, not @stage-write, with setu
 check "external: no egress probe and no session read (the target is outside)" test ! -s "$T/elog.probe"
 check "external: no direct full-suite playwright run (only run-target starts the suite)" test -z "$(grep '^playwright test --config=$CFG' "$T/elog")"
 check "external: the contract's external gate (hygiene + target/grant/base-URL rules) runs first, without writing report.json" \
-  grep -q "^playwright test --config=$UCFG --reporter=line networkHygiene.unit.spec.ts mailSafety.unit.spec.ts runTarget.unit.spec.ts targetGrant.unit.spec.ts externalTarget.unit.spec.ts|.*|JSONFILE=|" "$T/elog"
+  grep -q "^playwright test --config=$UCFG --reporter=line,json networkHygiene.unit.spec.ts mailSafety.unit.spec.ts runTarget.unit.spec.ts targetGrant.unit.spec.ts externalTarget.unit.spec.ts|.*|JSONFILE=$D/tmp/.tf-gate.json|" "$T/elog"
 check "external: only the external gate" test "$(grep -c "unit.config.ts" "$T/elog")" = 1
+mkdir -p "$F/modules/zz"; printf 'export {};\n' > "$F/modules/zz/w.spec.ts"
+external "$SEL" FAKE_GATE_OFFENDERS='../modules/zz/w.spec.ts'
+check "external: a hygiene offender is left out (named in the output), run-target runs the rest" \
+  test "$rc" = 0 -a -n "$(grep -F 'left out of this run: test-framework/modules/zz/w.spec.ts' <<<"$out")" -a -n "$(grep "^node $RUNTARGET" "$T/elog")"
+rm -r "$F/modules/zz"
 check "external: no credentials reach the run" test -z "$(grep -v '|FO_PASSWORD=|' "$T/elog" | grep '^playwright')"
 check "external: work copy and tmp removed afterwards" test ! -e "$D/work" -a ! -e "$D/tmp"
 PLANT_FACTS=1 external TF_FACTS=/elsewhere/facts.json TF_RESOLVED=/elsewhere/resolved.json

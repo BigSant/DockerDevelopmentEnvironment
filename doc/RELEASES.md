@@ -13,6 +13,13 @@ change (say how). An empty section still releases a patch.
 
 ## Unreleased (minor)
 
+- **One spec that breaks the kit's hygiene rules no longer stops the whole run.** `run-e2e.sh` stopped every run
+  ("refusing: the framework's hygiene or confinement does not hold") when the framework's hygiene gate found one bad
+  spec (a `route.continue()`, a value import from `@playwright/test`, a bare `fetch`), even one the run had not
+  selected. When the gate's failures name only spec files of the shared suites or the project's `specs/`, those files
+  are left out of the work copy, the gate runs again and the rest runs; each is named in the output and added to the
+  unified report as `excluded` with its rule. Anything else the gates refuse (kit files, the shop config, the
+  confinement tests) still stops the run.
 - **setup is never moved back by a deploy's self-update.** `setup_self_update` took the newest fitting release tag
   without asking whether it contained the commit checked out, so a checkout ahead of the tags could drop to an older
   one and lose a capability Server OPS relied on (a drift back to v10.3.0 lost `session-autotest-v1`). It now refuses a

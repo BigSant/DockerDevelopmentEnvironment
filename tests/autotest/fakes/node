@@ -9,9 +9,9 @@ if [[ "${1:-}" == */e2e-probe.cjs ]]; then
   if [ "$2" = dns ]; then if [[ " ${FAKE_DNS_MISMATCH:-} " == *" $3 "* ]]; then echo "MISMATCH:10.9.9.9"; exit 1; fi; echo MATCH; exit 0; fi
   exit 2
 fi
-# `node <...>/tf-contract.cjs ...` (the shared test framework's contract) runs with the REAL node: test-scripts.sh
+# `node <...>/tf-contract.cjs ...` (the shared test framework's contract) and gate-offenders.cjs run with the REAL node: test-scripts.sh
 # links it as realbin/node next to the fakes' bin/.
-if [[ "${1:-}" == */tf-contract.cjs ]]; then exec "$(dirname "$0")/../realbin/node" "$@"; fi
+if [[ "${1:-}" == */tf-contract.cjs || "${1:-}" == */gate-offenders.cjs ]]; then exec "$(dirname "$0")/../realbin/node" "$@"; fi
 # `node <...>/session-env.cjs ...` (a Server OPS session) prints FAKE_SESSION_ENV, or fails with FAKE_SESSION_FAIL.
 if [[ "${1:-}" == */session-env.cjs ]]; then
   if [ -n "${FAKE_SESSION_FAIL:-}" ]; then echo "session-env: $FAKE_SESSION_FAIL" >&2; exit 1; fi

@@ -906,7 +906,16 @@ e2e-install`, `make autotest-prepare`). `run-e2e.sh` reads the contract with nod
 without control characters; anything else is exit 2), copies `<work>/playwright` and `<work>/test-framework` side by
 side, and takes the config (the project's `e2e.projectConfig`, else `e2e.config`), `e2e.cwd`, `e2e.runTarget`, the
 unit gates (`e2e.unitGates.external` / `.isolated`, `<name>.unit.spec.ts` filters with the gate's `--grep`) and the
-reporter (`e2e.reporter`, `TF_REPORT_LIVE=0`: the image has no python3) from it. A developer's run (`--run-id`) gets
+reporter (`e2e.reporter`, `TF_REPORT_LIVE=0`: the image has no python3) from it. A failing gate stops the run, except when every
+failure names only spec files of the work copy's shared suites (`core/`, `theme/`, `modules/`, `archetypes/`) or the
+project's `specs/` (`gate-offenders.cjs` reads the gate's own Playwright JSON report in `$TMPDIR`: the `+ "<file>"` lines
+of its `toEqual([])` diffs, resolved against the kit, the unit tests' root and the work copy, regular `*.spec.*` files
+only, at most 20): those specs are removed from the work copy (never from the read-only trees), the gate runs once
+more and must pass, and the rest of the run goes on. Each one is named in the output with its rule and written to the
+unified reporter's inbox as `excluded-<n>.json`, a `playwright-test` record with outcome `excluded` and the reason (a
+stage/live run has no unified report: the output only). A kit helper, the shop config, a spec helper, a failure that
+names no file (the confinement gate), an error outside a test or a gate that still fails stops the run as before; the
+run's exit stays the suite's. A developer's run (`--run-id`) gets
 the unified run report from the host (`project_e2e.RunReport`: the framework's `runner/tf report init` / `add
 --format playwright-inbox` / `close` around the container run, never changing its exit code). The framework's inputs
 (`test-framework-v2` and later): every run of it stages the project's manifest

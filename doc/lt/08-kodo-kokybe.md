@@ -200,6 +200,12 @@ Kaip paleidžiama:
 - konfigūracija – projekto `tests/playwright/tf.config.ts`, jei jis yra, kitaip framework'o `kit/playwright.config.ts`;
   vienetiniai vartai (unit gates), `run-target` ir ataskaitų reporteris imami iš sutarties; nežinomos versijos sutartis
   atmetama (išeities kodas 2);
+- jei kit'o higienos vartai (`networkHygiene`, `mailSafety`) krenta tik dėl spec failų (bendrų rinkinių `core/`,
+  `theme/`, `modules/`, `archetypes/` ar projekto `specs/`), sustabdomas ne visas paleidimas: tie failai išimami iš
+  darbinės kopijos, vartai paleidžiami dar kartą, o likę testai vykdomi. Kiekvienas išimtas failas su pažeista taisykle
+  parašomas išvestyje („left out of this run: …“) ir bendroje ataskaitoje (būsena `excluded`, su priežastimi). Kit'o
+  failas, `shop.ts`, spec'ų pagalbinis failas ar kitokia vartų klaida (pvz. izoliacijos testai) paleidimą stabdo kaip
+  anksčiau;
 - `SHOP_CONFIG_DIR` visada `<work>/playwright` – ir STAGE/LIVE (`url=`) paleidimuose;
 - `make autotest-e2e` sukuria bendrą paleidimo ataskaitą `.generated/test/data/playwright/report/` (`tf report`, hoste
   reikia `python3`); ataskaitos klaida paleidimo rezultato nekeičia;
@@ -239,17 +245,17 @@ make autotest-e2e args=tests/sanity            # paleidimas; konteineriai tikrin
 make autotest-egress-probe                     # veikiančios aplinkos patikra be rašymo
 ```
 
+Paskutinis `make autotest-prepare` žingsnis „pašildo“ parduotuvę (`/` ir BO prisijungimo puslapį). Jei ji atsako ne
+2xx/3xx, prieš klaidą (exit 4) išspausdinama, ką parduotuvė pasakė: atsakymo išimties pranešimas ir paskutinės
+ERROR/CRITICAL eilutės, kurias pašildymo metu gavo jos `var/logs` (sutrumpintos; slaptažodžiai ir į juos panašios
+reikšmės pakeistos `[redacted]`).
+
 Server OPS testų sesija ir STAGE/LIVE paleidimai (`make e2e url=`) naudoja tą patį `run-e2e.sh`. Scriptų patikros be tinklo: setup'o `tests/autotest/test-scripts.sh`.
 
 #### Server OPS testų sesijoje (`session-autotest-v1`)
 
 Sesijoje (`TEST_SESSION=on`) kviečiančiojo specai, jų konfigūracija ir parduotuvės kodas yra tik duomenų katalogai:
 hoste jų kodas niekada nevykdomas, jis veikia tik apribotuose konteineriuose be kelio į išorę. Tokioje aplinkoje veikia
-Paskutinis `make autotest-prepare` žingsnis „pašildo“ parduotuvę (`/` ir BO prisijungimo puslapį). Jei ji atsako ne
-2xx/3xx, prieš klaidą (exit 4) išspausdinama, ką parduotuvė pasakė: atsakymo išimties pranešimas ir paskutinės
-ERROR/CRITICAL eilutės, kurias pašildymo metu gavo jos `var/logs` (sutrumpintos; slaptažodžiai ir į juos panašios
-reikšmės pakeistos `[redacted]`).
-
 tas pats ciklas kaip kūrėjo kompiuteryje:
 
 ```bash

@@ -297,13 +297,32 @@ fi
 RUN_TARGET="$TFW/$TF_RUN_TARGET"
 REPORTER="$TFW/$TF_REPORTER"
 UNIT_CONFIG="$TFW/$TF_UNIT_CONFIG"
+# A spec that breaks the kit's hygiene rules (a gate's failure naming spec files of the shared suites or the project's
+# specs, and nothing else) is left out of the run, not the run itself: tf_unit_gates removes it from the work copy and
+# runs the gate again, report_excluded adds it to the unified report as excluded, with the reason. A kit file, the shop
+# config, a spec helper or any other failure still stops the run.
+GATE_JS="$CONFIG/gate-offenders.cjs"
+SPEC_DIRS="$TFW/core $TFW/theme $TFW/modules $TFW/archetypes $PW/specs"
+TF_EXCLUDED=""
+excluded_summary() {
+  [ -n "$TF_EXCLUDED" ] || return 0
+  echo "run-e2e: $(printf '%s' "$TF_EXCLUDED" | grep -c .) spec file(s) break the kit's hygiene rules and are left out of this run (fix them; the rest runs):" >&2
+  printf '%s' "$TF_EXCLUDED" | awk -F '\t' 'NF { print "  " $1 " - " $2 }' >&2
+}
+report_excluded() {
+  [ -n "$TF_EXCLUDED" ] || return 0
+  printf '%s' "$TF_EXCLUDED" | node "$GATE_JS" records "$1/inbox/$TF_REPORT_KIND" "$WORK" \
+    || echo "run-e2e: the left-out specs could not be added to the run report (the lines above name them)" >&2
+}
 cd "$TFW/$TF_CWD"
 if [ "$EXTERNAL" = 1 ]; then
   # 5e. External run: the hygiene the mail guard leans on, and the target/grant/base-URL rules this run
   # depends on (no confinement proxy exists in a stage/live run, so its browser tests are not run): the contract's
   # e2e.unitGates.external.
-  tf_unit_gates external "$UNIT_CONFIG" \
+  # shellcheck disable=SC2086
+  tf_unit_gates external "$UNIT_CONFIG" "$GATE_JS" "$WORK" $SPEC_DIRS \
     || die "refusing: the framework's hygiene / target rules fail with this image's Playwright (see above)"
+  excluded_summary
   # 6e. Exactly the tests that DECLARE the target's tag, read-only, granted by run-target (the gate stops
   # any other AUTOTEST_TARGET=stage|live run), AND-ed with setup's selection and its reporters ("$@").
   # The mail-safety gate measures through alpha.local MCP: unreachable / no key here => not proven =>
@@ -326,8 +345,10 @@ fi
 # fixtures (proxy bypass switches refused). If the confinement did not take here, the suite stops.
 # Their own report goes to the console only (the session's report.json is the suite's). The gates are the contract's
 # e2e.unitGates.isolated, in its order.
-tf_unit_gates isolated "$UNIT_CONFIG" \
+# shellcheck disable=SC2086
+tf_unit_gates isolated "$UNIT_CONFIG" "$GATE_JS" "$WORK" $SPEC_DIRS \
   || die "refusing: the framework's hygiene or confinement does not hold with this image's Playwright/Chromium (see the failed unit tests)"
+excluded_summary
 
 # ENV=test runs only the tests allowed there: a project test declares where it may run (@env:test|stage|live,
 # references/tags.md of the project-tests skill, 2026-12-03); one that declares environments but not @env:test
@@ -358,6 +379,7 @@ if [ -n "$TF_ADD_REPORTER" ]; then
   else
     export TF_REPORT_DIR="$DATA/tf-report" TF_REPORT_LIVE=0 TF_REPORT_KIND=e2e
   fi
+  report_excluded "$TF_REPORT_DIR"
 fi
 
 if [ "$SESSION" = 1 ]; then
@@ -381,6 +403,7 @@ fi
 rm -rf "$RESULTS"
 mkdir -p "$RESULTS"
 export TF_REPORT_DIR="$DATA/report" TF_REPORT_LIVE=0 TF_REPORT_KIND=e2e
+report_excluded "$TF_REPORT_DIR"
 
 set +e
 if [ "$READ_ONLY" = 1 ]; then
