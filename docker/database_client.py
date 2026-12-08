@@ -118,10 +118,13 @@ READY_TIMEOUT = 60
 READ_RAW = READ.replace('--binary-mode', '--binary-mode --raw')
 
 # Imports run as root: dumps may carry DEFINER clauses or GTID statements that the
-# database-scoped application user is not allowed to execute.
+# database-scoped application user is not allowed to execute. utf8mb4 as the connection charset: after-import and
+# seed SQL carry no SET NAMES, and a MySQL 5.7 client defaults to latin1, which stores UTF-8 text garbled; a dump's
+# own SET NAMES still wins.
 IMPORT = CLIENT + '''
 export MYSQL_PWD="$MYSQL_ROOT_PASSWORD"
-exec "$db_client" $key_option --protocol=TCP --host=127.0.0.1 --binary-mode --user=root --database="$1"
+exec "$db_client" $key_option --protocol=TCP --host=127.0.0.1 --default-character-set=utf8mb4 --binary-mode \\
+    --user=root --database="$1"
 '''
 
 DUMP = CLIENT + '''
