@@ -1,0 +1,77 @@
+#!/usr/bin/env python3
+"""What the shop said when make autotest-prepare's warm-up was not answered with 2xx/3xx: the message of the answer's
+body and the error lines the shop's log got during the warm-up, trimmed and without secrets.
+
+    <log lines> | SHOP_ERROR_SECRETS="<one value per line>" python3 shop_error.py BODY_FILE
+
+BODY_FILE: what curl received (the answer's body). stdin: "<log file>: <line>" lines, the PrestaShop
+ERROR/CRITICAL/ALERT/EMERGENCY lines php-fpm read from the shop's var/logs during the warm-up (autotest-prepare). The
+values of SHOP_ERROR_SECRETS (the database and account passwords the run knows) and anything that looks like a
+credential (password=, token:, a URL's user:password@) are printed as [redacted]. Always exits 0: a report, never a
+second failure.
+"""
+
+import html
+import os
+import re
+import sys
+
+BODY_BYTES = 2 * 1024 * 1024
+BODY_CHARS = 800
+LINE_CHARS = 500
+LOG_LINES = 15
+CREDENTIAL = re.compile(r'(?i)\b(pass(?:word|wd)?|pwd|secret|token|api[_-]?key|authorization|cookie)'
+                        r'(["\']?\s*(?:=>|[:=])\s*["\']?)[^\s"\'&,;<>)]+')
+USERINFO = re.compile(r'(?i)\b([a-z][a-z0-9+.-]*://)[^/\s:@]+:[^/\s@]+@')
+# Where a page that is not a Symfony error page names what went wrong (PHP's display_errors, an uncaught exception).
+MARKER = re.compile(r'(Fatal error|Parse error|Uncaught|[A-Za-z\\]*Exception\b|Warning:|Notice:)')
+
+
+def redact(text, secrets):
+    for secret in secrets:
+        text = text.replace(secret, '[redacted]')
+    text = CREDENTIAL.sub(r'\1\2[redacted]', text)
+    return USERINFO.sub(r'\1[redacted]@', text)
+
+
+def trim(text, limit):
+    return text if len(text) <= limit else text[:limit - 3] + '...'
+
+
+def body_message(raw):
+    """The exception's message of a Symfony error page, else the text from PHP's own error marker, else the page's
+    text; one line, without markup."""
+    text = re.sub(r'(?is)<(script|style)\b.*?</\1\s*>', ' ', raw)
+    found = re.search(r'(?is)<h1[^>]*exception-message[^>]*>(.*?)</h1>', text)
+    text = found.group(1) if found else text
+    text = ' '.join(html.unescape(re.sub(r'(?s)<[^>]*>', ' ', text)).split())
+    if not found:
+        marker = MARKER.search(text)
+        if marker:
+            text = text[marker.start():]
+    return text
+
+
+def main(argv):
+    secrets = [value for value in os.environ.get('SHOP_ERROR_SECRETS', '').split('\n') if len(value) >= 4]
+    try:
+        with open(argv[1], 'rb') as handle:
+            raw = handle.read(BODY_BYTES).decode('utf-8', errors='replace')
+    except (IndexError, OSError):
+        raw = ''
+    # curl's -w adds the HTTP code as the last line: not part of the body.
+    raw = raw.rsplit('\n', 1)[0] if '\n' in raw else ''
+    message = redact(body_message(raw), secrets)
+    print(f"autotest-prepare: the shop's answer: {trim(message, BODY_CHARS) if message else '(an empty body)'}")
+    lines = [line.rstrip('\r') for line in sys.stdin.read().splitlines() if line.strip()][-LOG_LINES:]
+    if lines:
+        print("autotest-prepare: the shop's error log during the warm-up (var/logs, last lines):")
+        for line in lines:
+            print('  ' + trim(redact(line, secrets), LINE_CHARS))
+    else:
+        print("autotest-prepare: the shop's var/logs got no ERROR or CRITICAL line during the warm-up")
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv))

@@ -917,7 +917,12 @@ writes, read-only (the SELECT-only `autotest_gate` account in the database conta
 through the verified Docker endpoint and the containers its checks found, given as `--db-command` / `--php-command`);
 the output stays in `.generated/test/facts.json` (where `tf resolve` reads it) and a 0600 copy goes to the data
 directory; a developer's run copies that to `<work>/facts.json` and sets `TF_FACTS` (a caller's value is dropped). A
-session gets them only after its own `make autotest-prepare` (below), a stage/live run none. `test-framework-v3` (the only capability of this setup's runner): before
+session gets them only after its own `make autotest-prepare` (below), a stage/live run none. Its last step warms the shop (`/` and the
+BO login, 2xx/3xx or exit 4); the answer's body is kept in a 0600 temporary file, and a refused warm-up first prints
+what the shop said (`docker/autotest/shop_error.py`): the body's exception message (a Symfony error page's, else from
+PHP's error marker) and the last ERROR/CRITICAL/ALERT/EMERGENCY lines of the shop's `var/logs` (the 2 newest logs
+changed since the warm-up began, read by php-fpm), trimmed, with the run's passwords and anything credential-shaped
+`[redacted]`. `test-framework-v3` (the only capability of this setup's runner): before
 the container of a developer's run (`--run-id`), `project_e2e.resolve_shared_suites` runs the framework's `runner/tf
 resolve` on the host with those facts and writes `data/playwright/resolved.json` (0600, replaced atomically; a failing
 `tf resolve` stops the run before Docker); `run-e2e.sh` copies it to `<work>/resolved.json` and sets `TF_RESOLVED`, from

@@ -13,6 +13,10 @@ change (say how). An empty section still releases a patch.
 
 ## Unreleased (minor)
 
+- **A refused warm-up says why.** `make autotest-prepare`'s last step sent the shop's answer to `/dev/null`, so "warm-up
+  of … answered '500'" named no cause and a session was built again blind. The body is now kept (a 0600 temporary
+  file) and, before the refusal, the shop's exception message and the ERROR/CRITICAL lines its `var/logs` got during the
+  warm-up are printed, trimmed and without passwords or credential-shaped values. Exit 4 as before.
 - **PHPStan runs as the host user, like Psalm.** `php-phpstan` and `php-phpstan-ps` wrote their result cache and reports
   into the project's `data/phpstan/` as root, so the checkout's owner could not remove them: a Server OPS test session
   that had run `kind=phpstan` could not be destroyed (`rm: cannot remove ... Permission denied` every minute).

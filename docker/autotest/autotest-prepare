@@ -268,16 +268,49 @@ write_env_atomic "$STATE/autotest.env" \
 # ── 9. Warm the cold Symfony/Smarty caches (the first requests after test-prepare take ~45 s each and
 # would time out the first tests). Through the published port (LOCALHOST_PORT_SSL), the name pinned to
 # loopback; with TEST_HOST_ROUTE=off (nothing published) inside the stack's network: curl in php-fpm, the name pinned to
-# nginx-proxy's attested address, following the shop's redirects (/ -> its language page). A failure is reported, not hidden.
-for path in / "$ADMIN_DIR/login"; do
+# nginx-proxy's attested address, following the shop's redirects (/ -> its language page). A failure is reported, not hidden:
+# the answer's body is kept (a 0600 temporary file, removed on exit) and, on anything but 2xx/3xx, what the shop said is
+# printed before the refusal (shop_error.py): the body's exception message and the ERROR/CRITICAL lines the shop's
+# var/logs got during the warm-up (read by php-fpm, the 2 newest logs changed since it began), trimmed, without secrets.
+BODY="$(mktemp)" || die "could not create a temporary file for the warm-up's answer"
+trap 'rm -f "$BODY"' EXIT
+# warm URL: the answer's body on stdout, then a line with its HTTP code (000: no answer).
+warm() {
   if [ "$HOST_ROUTE" = off ]; then
-    url="https://$DOMAIN/${path#/}"
     # -L: the shop's / answers a redirect to its language page, which is the page to warm (same host, pinned).
-    code="$(dk exec "$PHP_CT" curl -sk -L --max-redirs 5 --resolve "$DOMAIN:443:$WEB_IP" -o /dev/null -w '%{http_code}' --max-time 180 "$url" 2>/dev/null || true)"
+    dk exec "$PHP_CT" curl -sk -L --max-redirs 5 --resolve "$DOMAIN:443:$WEB_IP" -o - -w '\n%{http_code}' --max-time 180 "$1" 2>/dev/null
   else
-    url="https://$DOMAIN:$PORT_SSL/${path#/}"
-    code="$(curl -sk --resolve "$DOMAIN:$PORT_SSL:127.0.0.1" -o /dev/null -w '%{http_code}' --max-time 180 "$url" || true)"
+    curl -sk --resolve "$DOMAIN:$PORT_SSL:127.0.0.1" -o - -w '\n%{http_code}' --max-time 180 "$1"
   fi
-  [[ "$code" =~ ^[23][0-9][0-9]$ ]] || die "warm-up of $url answered '${code:-nothing}' - the database is prepared, but the shop is not serving" 4
+}
+# shop_log SINCE: the shop's ERROR/CRITICAL/ALERT/EMERGENCY log lines (Monolog's var/logs/*.log, PrestaShop's
+# *_exception.log) of the 2 newest logs changed since SINCE (epoch seconds), the last 15, at most 1 MB read per log.
+shop_log() {
+  dk exec "$PHP_CT" php -r '
+    $since = (int) $argv[1];
+    $files = array_merge(glob("/var/www/html/var/logs/*.log") ?: array(), glob("/var/www/html/app/logs/*.log") ?: array());
+    $files = array_filter($files, function ($f) use ($since) { return @filemtime($f) >= $since; });
+    usort($files, function ($a, $b) { return filemtime($b) - filemtime($a); });
+    $out = array();
+    foreach (array_slice($files, 0, 2) as $f) {
+      $h = @fopen($f, "rb");
+      if (!$h) continue;
+      $size = filesize($f);
+      if ($size > 1048576) fseek($h, -1048576, SEEK_END);
+      $text = (string) stream_get_contents($h);
+      fclose($h);
+      foreach (preg_grep("/\\.(ERROR|CRITICAL|ALERT|EMERGENCY):|\\*ERROR\\*/", explode("\n", $text)) as $l) $out[] = basename($f) . ": " . substr($l, 0, 2000);
+    }
+    echo implode("\n", array_slice($out, -15)), "\n";' "$1" 2>/dev/null
+}
+since=$(( $(date +%s) - 5 ))
+for path in / "$ADMIN_DIR/login"; do
+  if [ "$HOST_ROUTE" = off ]; then url="https://$DOMAIN/${path#/}"; else url="https://$DOMAIN:$PORT_SSL/${path#/}"; fi
+  warm "$url" > "$BODY" || true
+  code="$(tail -n 1 "$BODY")"
+  if ! [[ "$code" =~ ^[23][0-9][0-9]$ ]]; then
+    { shop_log "$since" || true; } | SHOP_ERROR_SECRETS="$DB_PASS"$'\n'"$BO_PASS"$'\n'"$FO_PASS" python3 "$HERE/shop_error.py" "$BODY" >&2 || true
+    die "warm-up of $url answered '${code:-nothing}' - the database is prepared, but the shop is not serving (what it said is above)" 4
+  fi
 done
 echo "autotest: BO employee #$BO_ID, FO customer #$FO_ID in $DB_NAME; web $WEB_IP; container env -> $STATE/autotest.env"

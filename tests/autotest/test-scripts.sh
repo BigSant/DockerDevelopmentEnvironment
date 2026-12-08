@@ -93,7 +93,7 @@ ln -s "$FAKES/docker" "$T/bin/docker"; ln -s "$FAKES/curl" "$T/bin/curl"; ln -s 
 write_test_env() { printf 'DATABASE_NAME=alpha_test\nDATABASE_USER=alpha\nDATABASE_PASSWORD=pw-$x\nDOMAIN=alpha.test.local\nLOCALHOST_PORT_SSL=8443\n%s' "${1:-}" > "$P/env/test.env"; }
 # prepare [VAR=value ...]: run with a clean environment; result in $out / $rc, logs in $T/log*
 prepare() {
-  : > "$T/log"; : > "$T/sql"; : > "$T/log.curl"; : > "$T/log.tf"; : > "$T/log.bcrypt"
+  : > "$T/log"; : > "$T/sql"; : > "$T/log.curl"; : > "$T/log.tf"; : > "$T/log.bcrypt"; : > "$T/log.shoplog"
   out="$(env -i PATH="$T/bin:/usr/bin:/bin" HOME="$T" SETUP_DIRECTORY="$T/setup" FAKE_LOG="$T/log" FAKE_SQL="$T/sql" FAKE_SOCK="$SOCK" AUTOTEST_PROJECT_ROOT="$P" "$@" bash "$LIB/autotest-prepare" 2>&1)"
   rc=$?
 }
@@ -115,6 +115,8 @@ check "every docker call after the endpoint check carries -H unix://<verified so
 check "no docker call inherits DOCKER_HOST/DOCKER_CONTEXT" test -z "$(grep -v '|DOCKER_HOST=|DOCKER_CONTEXT=$' "$T/log")"
 check "npm packages installed by a one-off container on the bridge network" grep -q 'run --rm --network bridge' "$T/log"
 check "warm-up through the published port, name pinned to loopback" grep -q -- '--resolve alpha.test.local:8443:127.0.0.1 .*https://alpha.test.local:8443/' "$T/log.curl"
+check "  ... its answer kept (-o -, the code on the last line), and a successful one reads no shop log" \
+  test -n "$(grep -F -- "-o - -w \\n%{http_code}" "$T/log.curl")" -a ! -s "$T/log.shoplog"
 check "no password in any docker argument" test -z "$(grep -E 'Bo[A-Za-z0-9]{24}1|Fo[A-Za-z0-9]{24}1|pw-' "$T/log")"
 check "a developer's prepare: fresh random passwords" test "$(grep -cE '^(Bo|Fo)[A-Za-z0-9]{24}1$' "$T/log.bcrypt")" = 2
 # test-framework-v2: the framework's tf facts measures the test copy read-only - the SELECT-only account autotest_gate
@@ -250,6 +252,24 @@ refused "not a *.test.local domain" "is not a \*.test.local domain"
 write_test_env
 prepare FAKE_HTTP=000
 check "a failing warm-up is reported, not hidden (C6)" test "$rc" = 4 -a -n "$(grep "answered '000'" <<<"$out")"
+check "  ... with what the shop said (here: nothing)" grep -q "the shop's answer: (an empty body)" <<<"$out"
+# A 500: the body's exception message and the shop's error log lines of the warm-up, trimmed and without secrets (the
+# database password env/test.env gives, a token in the log line); the answer's body is a temporary file, removed.
+mkdir -p "$T/tmpd"
+prepare TMPDIR="$T/tmpd" FAKE_HTTP=500 \
+  FAKE_BODY='<html><head><style>h1{}</style></head><body><h1 class="break-long-words exception-message">Access denied for pw-$x &amp; more</h1><p>trace</p></body></html>' \
+  FAKE_SHOP_LOG='prod-2026-12-08.log: [2026-12-08] request.CRITICAL: Uncaught PHP Exception Boom: "token=abc123def" at x.php\n'
+check "a 500 is refused with exit 4" test "$rc" = 4 -a -n "$(grep "answered '500' - the database is prepared, but the shop is not serving (what it said is above)" <<<"$out")"
+check "  ... naming the body's exception message, its HTML and the password gone" \
+  grep -qF "the shop's answer: Access denied for [redacted] & more" <<<"$out"
+check "  ... and the shop's CRITICAL line of the warm-up, a token in it redacted" \
+  grep -qF '  prod-2026-12-08.log: [2026-12-08] request.CRITICAL: Uncaught PHP Exception Boom: "token=[redacted]" at x.php' <<<"$out"
+check "  ... the log read by php-fpm, from when the warm-up began" grep -qxE '[0-9]{10}' "$T/log.shoplog"
+check "  ... no secret in the output" test -z "$(grep -F 'pw-$x' <<<"$out")$(grep -F abc123def <<<"$out")"
+check "  ... and the kept body removed" test -z "$(ls -A "$T/tmpd")"
+prepare FAKE_HTTP=502 FAKE_BODY='Bad Gateway'
+check "a page without an exception: its text, and no log line said so" \
+  test -n "$(grep -F "the shop's answer: Bad Gateway" <<<"$out")" -a -n "$(grep -F "the shop's var/logs got no ERROR or CRITICAL line during the warm-up" <<<"$out")"
 
 # ══ make autotest-prepare in a Server OPS test session (session-autotest-v1) ═══════════════════════════
 # setup's reading of ENV=test (make autotest-context) names the session's own specs, trusted framework, state directory
@@ -284,8 +304,9 @@ check "session: warm-up inside the network, from php-fpm to nginx-proxy's attest
 check "session: the warm-up follows the shop's redirects (/ answers its language page)" grep -q -- '-L --max-redirs 5 --resolve alpha.test.local:443' "$T/log.curl"
 check "session: the BO login page warmed up too" grep -q 'https://alpha.test.local/admintestas/login$' "$T/log.curl"
 check "session: no curl on the host (nothing is published)" test -z "$(grep -v 'resolve alpha.test.local:443:172.30.0.7' "$T/log.curl")"
-prepare "${SESSION_VARS[@]}" FAKE_HTTP=503
+prepare "${SESSION_VARS[@]}" FAKE_HTTP=503 FAKE_BODY='<b>Fatal error</b>: Uncaught Error: Class "Foo" not found in /var/www/html/x.php:12'
 check "session: a failing warm-up inside the network is reported" test "$rc" = 4 -a -n "$(grep "https://alpha.test.local/ answered '503'" <<<"$out")"
+check "session: with the PHP error its body names" grep -qF "the shop's answer: Fatal error : Uncaught Error: Class \"Foo\" not found in /var/www/html/x.php:12" <<<"$out"
 prepare "${SESSION_VARS[@]}"
 printf 'X=1\n' > "$S/tests/.env"
 refused "session: a .env in the session's specs" "$S/tests/.env exists" "${SESSION_VARS[@]}"

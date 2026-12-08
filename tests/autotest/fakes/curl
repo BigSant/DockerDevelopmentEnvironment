@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
-# Fake curl: records its arguments, prints the HTTP code of FAKE_HTTP (200).
+# Fake curl: records its arguments, prints the body FAKE_BODY (empty) and, after a line break, the HTTP code of
+# FAKE_HTTP (200), as autotest-prepare's -o - -w '\n%{http_code}' asks.
 printf '%s\n' "$*" >> "$FAKE_LOG.curl"
-printf '%s' "${FAKE_HTTP:-200}"
+printf '%b\n%s' "${FAKE_BODY:-}" "${FAKE_HTTP:-200}"

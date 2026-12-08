@@ -245,6 +245,11 @@ Server OPS testų sesija ir STAGE/LIVE paleidimai (`make e2e url=`) naudoja tą 
 
 Sesijoje (`TEST_SESSION=on`) kviečiančiojo specai, jų konfigūracija ir parduotuvės kodas yra tik duomenų katalogai:
 hoste jų kodas niekada nevykdomas, jis veikia tik apribotuose konteineriuose be kelio į išorę. Tokioje aplinkoje veikia
+Paskutinis `make autotest-prepare` žingsnis „pašildo“ parduotuvę (`/` ir BO prisijungimo puslapį). Jei ji atsako ne
+2xx/3xx, prieš klaidą (exit 4) išspausdinama, ką parduotuvė pasakė: atsakymo išimties pranešimas ir paskutinės
+ERROR/CRITICAL eilutės, kurias pašildymo metu gavo jos `var/logs` (sutrumpintos; slaptažodžiai ir į juos panašios
+reikšmės pakeistos `[redacted]`).
+
 tas pats ciklas kaip kūrėjo kompiuteryje:
 
 ```bash
