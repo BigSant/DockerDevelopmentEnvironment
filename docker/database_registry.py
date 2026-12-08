@@ -154,6 +154,93 @@ def table_columns(project, tables):
     return columns
 
 
+
+ANSWER_HELP = """  i  include with the suggestion          n  include without data (group empty skip)
+  e  edit: type group base live           d  drop with a migration
+  s  skip: decide later (the import still stops)
+  I N S       the same for this and every remaining table (I and N keep each table's own suggested group)
+  i* n* e* s* d*  the same for this and every remaining table of the module (e.g. every dhl_ table)
+  l  list the remaining tables with suggestions        ?  this help"""
+
+
+def module_key(project, table):
+    """The module part of a table name (dhl for ps_dhl_address): what a starred answer applies to."""
+    schema, name = split_name(table)
+    table_prefix = prefix(project)
+    if table_prefix and name.startswith(table_prefix):
+        name = name[len(table_prefix):]
+    return schema, name.split('_', 1)[0]
+
+
+def decide(project, tables, columns, ask):
+    """Ask about each table; capital and starred answers settle many tables at once."""
+    suggestion = {table: guess(table, columns.get(table, set())) for table in tables}
+    decisions = {}
+
+    def settle(table, answer, fields=None):
+        group, base, live = suggestion[table]
+        if answer == 'i':
+            decisions[table] = (table, group, base, live)
+        elif answer == 'n':
+            decisions[table] = (table, group, 'empty', 'skip')
+        elif answer == 'e':
+            decisions[table] = (table, *fields)
+        elif answer == 'd':
+            decisions[table] = (table, 'drop', 'drop', '-')
+        else:
+            decisions[table] = None
+
+    total = len(tables)
+    for number, table in enumerate(tables, 1):
+        if table in decisions:
+            continue
+        group, base, live = suggestion[table]
+        module = module_key(project, table)[1]
+        while True:
+            answer = ask(f'[{number}/{total}] {table} (suggested: {group} {base} {live}): [i]nclude / [n]o data / '
+                         f'[e]dit / [d]rop / [s]kip; I N S = all remaining, i* n* e* s* d* = every {module}_ table, '
+                         f'? = help: ').strip()
+            if answer == '':
+                answer = 'i'
+            if answer == '?':
+                print(ANSWER_HELP)
+                continue
+            if answer == 'l':
+                for other in tables[number - 1:]:
+                    if other not in decisions:
+                        print(f'  {other:<48} {" ".join(suggestion[other])}')
+                continue
+            letter, starred = answer[:1], answer[1:] == '*'
+            if answer not in ('i', 'n', 'e', 'd', 's', 'I', 'N', 'S') and not (starred and letter in 'inesd'):
+                print(f'Unknown answer {answer!r}; ? lists the answers.')
+                continue
+            if letter == 'd' and starred:
+                same = [other for other in tables[number - 1:] if other not in decisions
+                        and module_key(project, other) == module_key(project, table)]
+                if ask(f'  Drop {len(same)} tables ({", ".join(same[:5])}{" …" if len(same) > 5 else ""})? '
+                       f'Type yes: ').strip().lower() != 'yes':
+                    continue
+            fields = None
+            if letter in ('e',):
+                fields = ask('  group base live: ').split()
+                if len(fields) != 3 or fields[1] not in BASE_RULES or fields[2] not in LIVE_RULES:
+                    print(f'Expected: group base live, with base in {", ".join(BASE_RULES)} and live in import or skip.')
+                    continue
+            break
+        if letter.isupper():
+            scope = [other for other in tables[number - 1:] if other not in decisions]
+        elif starred:
+            scope = [other for other in tables[number - 1:] if other not in decisions
+                     and module_key(project, other) == module_key(project, table)]
+        else:
+            scope = [table]
+        for other in scope:
+            settle(other, letter.lower(), fields)
+        if len(scope) > 1:
+            print(f'  {letter.lower()} for {len(scope)} tables')
+    return [row for row in (decisions.get(table) for table in tables) if row]
+
+
 def resolve(project, ask=input, interactive=None, tables=None, columns=None):
     """Classify every table the registry does not know: include it, or mark it for a guarded DROP.
 
@@ -174,19 +261,7 @@ def resolve(project, ask=input, interactive=None, tables=None, columns=None):
         for table in tables:
             print(f'  {table:<48} suggested: {" ".join(guess(table, columns.get(table, set())))}')
         raise ValueError(f'{len(tables)} tables are not classified')
-    rows = []
-    for table in tables:
-        group, base, live = guess(table, columns.get(table, set()))
-        answer = ask(f'{table}: [i]nclude ({group} {base} {live}) / [e]dit / [d]rop with a migration / [s]kip? ').strip().lower()
-        if answer in ('i', ''):
-            rows.append((table, group, base, live))
-        elif answer == 'e':
-            fields = ask('  group base live: ').split()
-            if len(fields) != 3 or fields[1] not in BASE_RULES or fields[2] not in LIVE_RULES:
-                raise ValueError('Expected: group base live')
-            rows.append((table, *fields))
-        elif answer == 'd':
-            rows.append((table, 'drop', 'drop', '-'))
+    rows = decide(project, tables, columns, ask)
     if rows:
         append_entries(project, rows)
         print(f'Added {len(rows)} tables to {registry_file(project)}; review and commit it with the schema.')

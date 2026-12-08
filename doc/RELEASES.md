@@ -13,6 +13,12 @@ change (say how). An empty section still releases a patch.
 
 ## Unreleased (minor)
 
+- **`make schema-resolve` and `make db-import` settle many unknown tables at once.** Besides `i`/`e`/`d`/`s` for one
+  table: `n` includes a table without data (its suggested group, `empty skip`); capital `I`, `N`, `S` apply to this and
+  every remaining table; a star (`i*`, `n*`, `e*`, `s*`, `d*`) applies to every remaining table of the same module (the
+  name after the table prefix up to the first `_`, e.g. every `dhl_` table), `d*` after a typed `yes`; `l` lists the
+  remaining tables with their suggestions and `?` the answers. The prompt shows `[3/312]`. An unknown answer is asked
+  again instead of skipping the table silently.
 - **php-cs, php-doctrine-migrations and Mailpit run as the host user.** They started as root and wrote into the
   project tree: `make phpcs cmd=fix` the shop's code and its cache, `make doctrine` the generated migrations and its
   cache, Mailpit its database in `data/mailpit/` (ENV=test: `.generated/test/data/mailpit/`, which a Server OPS session's

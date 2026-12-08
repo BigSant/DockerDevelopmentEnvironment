@@ -107,6 +107,51 @@ class RegistryTest(unittest.TestCase):
         rows, output = self.resolve(["i"])
         self.assertEqual(rows, [("fs_d", "config", "full", "import")])
 
+    def resolve_tables(self, tables, answers, columns=None):
+        replies = iter(answers)
+        with patch.object(database_registry, "table_columns", return_value=columns or {}), \
+                contextlib.redirect_stdout(io.StringIO()) as output:
+            rows = resolve(self.project, ask=lambda prompt: next(replies), interactive=True, tables=tables)
+        return rows, output.getvalue()
+
+    def test_no_data_keeps_the_suggested_group(self):
+        rows, _ = self.resolve_tables(["fs_a", "fs_b"], ["n", "i"], {"fs_a": {"id_order"}})
+        self.assertEqual(rows, [("fs_a", "orders", "empty", "skip"), ("fs_b", "config", "full", "import")])
+
+    def test_capital_answers_settle_every_remaining_table(self):
+        tables = ["fs_a", "fs_b", "fs_c", "fs_d"]
+        rows, _ = self.resolve_tables(tables, ["i", "N"], {"fs_c": {"id_product"}})
+        self.assertEqual(rows, [("fs_a", "config", "full", "import"), ("fs_b", "config", "empty", "skip"),
+                                ("fs_c", "catalog", "empty", "skip"), ("fs_d", "config", "empty", "skip")])
+        rows, _ = self.resolve_tables(["fs_x", "fs_y"], ["I"], {"fs_y": {"email"}})
+        self.assertEqual(rows, [("fs_x", "config", "full", "import"), ("fs_y", "customers", "faker", "import")])
+
+    def test_capital_skip_leaves_the_rest_for_later(self):
+        rows, _ = self.resolve_tables(["fs_a", "fs_b", "fs_c"], ["i", "S"])
+        self.assertEqual(rows, [("fs_a", "config", "full", "import")])
+        self.assertEqual(unknown_tables(load(self.project), ["fs_a", "fs_b", "fs_c"]), ["fs_b", "fs_c"])
+
+    def test_starred_answers_settle_the_module(self):
+        tables = ["fs_dhl_address", "fs_info", "fs_dhl_label", "fs_dhl_log", "fs_nav_log"]
+        rows, _ = self.resolve_tables(tables, ["e*", "dhl full import", "n", "n*"])
+        self.assertEqual(rows, [("fs_dhl_address", "dhl", "full", "import"), ("fs_info", "config", "empty", "skip"),
+                                ("fs_dhl_label", "dhl", "full", "import"), ("fs_dhl_log", "dhl", "full", "import"),
+                                ("fs_nav_log", "cache", "empty", "skip")])
+
+    def test_starred_drop_asks_for_confirmation(self):
+        tables = ["fs_old_a", "fs_old_b", "fs_new"]
+        rows, _ = self.resolve_tables(tables, ["d*", "no", "d*", "yes", "i"])
+        self.assertEqual(rows, [("fs_old_a", "drop", "drop", "-"), ("fs_old_b", "drop", "drop", "-"),
+                                ("fs_new", "config", "full", "import")])
+
+    def test_unknown_answers_and_help_ask_again(self):
+        rows, output = self.resolve_tables(["fs_a", "fs_b"], ["x", "?", "l", "e", "bad", "e", "g empty skip", "s"])
+        self.assertEqual(rows, [("fs_a", "g", "empty", "skip")])
+        self.assertIn("Unknown answer 'x'", output)
+        self.assertIn("every remaining table", output)
+        self.assertIn("fs_b", output)
+        self.assertIn("Expected: group base live", output)
+
     def test_resolve_without_a_terminal_lists_suggestions_and_fails(self):
         with self.assertRaisesRegex(ValueError, "4 tables are not classified"):
             self.resolve([], interactive=False)
