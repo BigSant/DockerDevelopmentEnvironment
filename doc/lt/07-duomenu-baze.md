@@ -127,7 +127,20 @@ Pirma skaitomas projekto registras, po jo – `prestashop` profilio numatytasis 
 make schema-resolve
 ```
 
-Terminale paklausia apie kiekvieną nežinomą lentelę ir pasiūlo klasifikaciją: `[i]nclude` (įtraukti su pasiūlyta), `[e]dit` (įvesti savo `grupė rinkinys importas`), `[d]rop` (pažymėti apsaugotam `DROP`), `[s]kip` (palikti vėlesniam). Ne terminale (pvz. IDE) komanda tik parodo sąrašą su pasiūlymais ir baigiasi klaida. Pakeistą registrą peržiūrėk ir commit'ink kartu su schema.
+Terminale paklausia apie kiekvieną nežinomą lentelę (`[3/312]` rodo, kiek liko) ir pasiūlo klasifikaciją:
+
+| Atsakymas | Ką daro |
+|---|---|
+| `i` arba Enter | įtraukti su pasiūlyta klasifikacija |
+| `n` | įtraukti be duomenų: pasiūlyta grupė, `empty skip` (struktūra lieka, duomenys neimportuojami) |
+| `e` | įvesti savo `grupė rinkinys importas` |
+| `d` | pažymėti apsaugotam `DROP` su migracija |
+| `s` | palikti vėlesniam: lentelė lieka neklasifikuota, todėl `make db-import` vis tiek sustoja |
+| `I`, `N`, `S` | tas pats šiai ir **visoms likusioms** lentelėms (`I` ir `N` kiekvienai palieka jos pasiūlytą grupę) |
+| `i*`, `n*`, `e*`, `s*`, `d*` | tas pats šiai ir visoms likusioms **to paties modulio** lentelėms (pvz. visoms `dhl_`); `d*` dar paprašo įvesti `yes` |
+| `l`, `?` | likusių lentelių sąrašas su pasiūlymais; atsakymų pagalba |
+
+Neatpažintas atsakymas klausiamas iš naujo. Ne terminale (pvz. IDE) komanda tik parodo sąrašą su pasiūlymais ir baigiasi klaida. Pakeistą registrą peržiūrėk ir commit'ink kartu su schema.
 
 ## D. LIVE dump'o užkėlimas
 
@@ -192,7 +205,7 @@ Papildomos schemos ([papildomos schemos](#papildomos-schemos)) SQL dėk į tos s
 - `.sql.gz` patikrinamas prieš rašant į DB. Klaida sustabdo tolesnius failus, bet jau įvykdyto SQL neatšaukia.
 - Importas vykdomas kaip DB root, nes dump'uose būna `DEFINER` ar GTID eilučių.
 - Vienoje aplinkoje vienu metu gali vykti tik vienas importas.
-- **Nežinoma lentelė sustabdo importą.** Terminale `make db-import` paklausia apie kiekvieną tokią lentelę (kaip `schema-resolve`), įrašo sprendimą į `database/table-registry.txt` ir tęsia. Be terminalo (IDE, pipeline) ir `make db-import-plan` parodo lenteles su siūloma klasifikacija ir baigiasi klaida. Setup'o lentelė `setup_migrations` registro nereikalauja.
+- **Nežinoma lentelė sustabdo importą.** Terminale `make db-import` paklausia apie kiekvieną tokią lentelę (kaip `schema-resolve`, su tais pačiais masiniais atsakymais `I`/`N`/`S` ir `i*`/`n*`/…), įrašo sprendimą į `database/table-registry.txt` ir tęsia. Be terminalo (IDE, pipeline) ir `make db-import-plan` parodo lenteles su siūloma klasifikacija ir baigiasi klaida. Setup'o lentelė `setup_migrations` registro nereikalauja.
 
 ## E. Migracijos
 
