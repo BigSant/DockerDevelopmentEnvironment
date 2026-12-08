@@ -97,16 +97,19 @@ EOF
 
 # tf_unit_gates MODE UNIT_CONFIG GATE_JS WORK [SPEC_DIR...] (MODE external|isolated): the contract's unit gates of MODE,
 # in its order, each as
-#   playwright test --config=UNIT_CONFIG --reporter=line,json <name>.unit.spec.ts... [--grep <pattern>]
-# without the suite's report variables (a gate reports to the console; its JSON report goes to $TMPDIR, read by GATE_JS
-# only). A failing gate whose failures all name spec files below the SPEC_DIRs of the work copy (gate-offenders.cjs: a
-# spec that breaks the kit's hygiene rules) has those files removed from WORK and runs once more; it must pass then.
+#   playwright test --config=UNIT_CONFIG --reporter=line,<GATE_JS's directory>/gate-report.cjs <name>.unit.spec.ts...
+#     [--grep <pattern>]
+# without the suite's report variables (a gate reports to the console; gate-report.cjs writes its report to
+# $TMPDIR through TF_GATE_JSON, read by GATE_JS only). Never through PLAYWRIGHT_JSON_OUTPUT_FILE: the gate's unit tests
+# start nested Playwright runs with this environment, and their own JSON reports would land in the gate's file.
+# A failing gate whose failures all name spec files below the SPEC_DIRs of the work copy (gate-offenders.cjs: a spec
+# that breaks the kit's hygiene rules) has those files removed from WORK and runs once more; it must pass then.
 # The removed specs are added to TF_EXCLUDED ("<path relative to WORK><TAB><reason>" lines). Any other failing gate
 # (or no SPEC_DIR given) => return 1.
 tf_unit_gates() {
   _tf_tab="$(printf '\t')"
   _tf_want="$1"; _tf_ucfg="$2"; _tf_js="$3"; _tf_work="$4"; shift 4
-  _tf_json="${TMPDIR:-/tmp}/.tf-gate.json"
+  _tf_json="${TMPDIR:-/tmp}/.tf-gate.json"; _tf_rep="${_tf_js%/*}/gate-report.cjs"
   while IFS="$_tf_tab" read -r _tf_mode _tf_specs _tf_grep; do
     [ "$_tf_mode" = "$_tf_want" ] || continue
     _tf_files=""
@@ -133,16 +136,16 @@ EOF
   rm -f "$_tf_json"
 }
 
-# tf_unit_gate: one run of the gate tf_unit_gates is at (its _tf_ files, grep, unit config and JSON report file).
+# tf_unit_gate: one run of the gate tf_unit_gates is at (its _tf_ files, grep, unit config, reporter and report file).
 tf_unit_gate() {
   rm -f "$_tf_json"
   if [ -n "$_tf_grep" ]; then
     # shellcheck disable=SC2086
-    env -u PLAYWRIGHT_HTML_OUTPUT_DIR PLAYWRIGHT_JSON_OUTPUT_FILE="$_tf_json" \
-      playwright test --config="$_tf_ucfg" --reporter=line,json $_tf_files --grep="$_tf_grep" </dev/null
+    env -u PLAYWRIGHT_JSON_OUTPUT_FILE -u PLAYWRIGHT_HTML_OUTPUT_DIR TF_GATE_JSON="$_tf_json" \
+      playwright test --config="$_tf_ucfg" --reporter="line,$_tf_rep" $_tf_files --grep="$_tf_grep" </dev/null
   else
     # shellcheck disable=SC2086
-    env -u PLAYWRIGHT_HTML_OUTPUT_DIR PLAYWRIGHT_JSON_OUTPUT_FILE="$_tf_json" \
-      playwright test --config="$_tf_ucfg" --reporter=line,json $_tf_files </dev/null
+    env -u PLAYWRIGHT_JSON_OUTPUT_FILE -u PLAYWRIGHT_HTML_OUTPUT_DIR TF_GATE_JSON="$_tf_json" \
+      playwright test --config="$_tf_ucfg" --reporter="line,$_tf_rep" $_tf_files </dev/null
   fi
 }

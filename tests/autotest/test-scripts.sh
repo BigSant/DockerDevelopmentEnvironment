@@ -440,10 +440,10 @@ e2e AUTOTEST_READ_ONLY=1 PROJECT_TEST_DIR=/x
 eq "run-e2e: full run exit" "$rc" "0"
 [ "$rc" = 0 ] || echo "$out"
 check "isolated gate 1 from the contract: hygiene with its grep, the kit's unit config" \
-  grep -qF -- "playwright test --config=$UCFG --reporter=line,json networkHygiene.unit.spec.ts mailSafety.unit.spec.ts --grep=network hygiene|route.continue|imports a value from @playwright/test|AUTOTEST_TARGET=" "$T/elog"
+  grep -qF -- "playwright test --config=$UCFG --reporter=line,$RT/gate-report.cjs networkHygiene.unit.spec.ts mailSafety.unit.spec.ts --grep=network hygiene|route.continue|imports a value from @playwright/test|AUTOTEST_TARGET=" "$T/elog"
 check "isolated gate 2: the image's own confinement + private-field suites (items 8, F11), the contract's specs in order" \
-  grep -qF -- "playwright test --config=$UCFG --reporter=line,json confinementProxy.unit.spec.ts confinement.browser.unit.spec.ts isolatedWiring.unit.spec.ts isolatedBypass.unit.spec.ts runTarget.unit.spec.ts targetGrant.unit.spec.ts|" "$T/elog"
-order="$(grep -E '^playwright test' "$T/elog" | sed -E 's/^playwright test --config=[^ ]* --reporter=line,json ([^ |]+).*/\1/; s/^playwright test --config=[^ ]*kit\/playwright\.config\.ts .*/SUITE/' | tr '\n' ' ')"
+  grep -qF -- "playwright test --config=$UCFG --reporter=line,$RT/gate-report.cjs confinementProxy.unit.spec.ts confinement.browser.unit.spec.ts isolatedWiring.unit.spec.ts isolatedBypass.unit.spec.ts runTarget.unit.spec.ts targetGrant.unit.spec.ts|" "$T/elog"
+order="$(grep -E '^playwright test' "$T/elog" | sed -E 's/^playwright test --config=[^ ]* --reporter=line,[^ ]*\/gate-report\.cjs ([^ |]+).*/\1/; s/^playwright test --config=[^ ]*kit\/playwright\.config\.ts .*/SUITE/' | tr '\n' ' ')"
 eq "the gates in the contract's order, before the suite" "$order" "networkHygiene.unit.spec.ts confinementProxy.unit.spec.ts SUITE "
 check "the gates write no unified report (their report goes to the console)" test -z "$(grep 'unit.config.ts' "$T/elog" | grep -v '|TF_REPORT=::|')"
 check "the run grant is recorded as consumed" test -e "$D/.consumed-runs/$RUNID"
@@ -665,8 +665,8 @@ check "session: the caller's reporters + the unified one, its report in \$DATA/t
   grep -q "^playwright test --config=$CFG.*|SHOP_CONFIG_DIR=$WP|.*|TF_REPORT=$D/tf-report:0:e2e|" "$T/elog"
 check "session: the contract's isolated gates run" test "$(grep -c "unit.config.ts" "$T/elog")" = 2
 check "session: the egress probe still runs (defence in depth)" grep -qx 'probe egress 1.1.1.1:443 8.8.8.8:53 --name example.com' "$T/elog.probe"
-check "session: the unit checks do not write the session's report.json (their JSON report is the gate's own)" \
-  grep -q "^playwright test --config=$UCFG --reporter=line,json confinementProxy.*|JSONFILE=$D/tmp/.tf-gate.json|" "$T/elog"
+check "session: the unit checks run without PLAYWRIGHT_JSON_OUTPUT_FILE (their nested runs inherit it), the gate's report through TF_GATE_JSON" \
+  grep -q "^playwright test --config=$UCFG --reporter=line,$RT/gate-report.cjs confinementProxy.*|JSONNAME=|JSONFILE=|GATEJSON=$D/tmp/.tf-gate.json|" "$T/elog"
 check "session: only the report stays in /e2e/data (work copy, tmp and session.env removed)" test ! -e "$D/work" -a ! -e "$D/tmp" -a ! -e "$D/session.env"
 mkdir -p "$F/modules/zz"; printf 'export {};\n' > "$F/modules/zz/w.spec.ts"
 session AUTOTEST_SESSION=on FAKE_GATE_OFFENDERS='../modules/zz/w.spec.ts'
@@ -795,7 +795,7 @@ check "external stage: run-target @stage, read-only, not @stage-write, with setu
 check "external: no egress probe and no session read (the target is outside)" test ! -s "$T/elog.probe"
 check "external: no direct full-suite playwright run (only run-target starts the suite)" test -z "$(grep '^playwright test --config=$CFG' "$T/elog")"
 check "external: the contract's external gate (hygiene + target/grant/base-URL rules) runs first, without writing report.json" \
-  grep -q "^playwright test --config=$UCFG --reporter=line,json networkHygiene.unit.spec.ts mailSafety.unit.spec.ts runTarget.unit.spec.ts targetGrant.unit.spec.ts externalTarget.unit.spec.ts|.*|JSONFILE=$D/tmp/.tf-gate.json|" "$T/elog"
+  grep -q "^playwright test --config=$UCFG --reporter=line,$RT/gate-report.cjs networkHygiene.unit.spec.ts mailSafety.unit.spec.ts runTarget.unit.spec.ts targetGrant.unit.spec.ts externalTarget.unit.spec.ts|.*|JSONFILE=|" "$T/elog"
 check "external: only the external gate" test "$(grep -c "unit.config.ts" "$T/elog")" = 1
 mkdir -p "$F/modules/zz"; printf 'export {};\n' > "$F/modules/zz/w.spec.ts"
 external "$SEL" FAKE_GATE_OFFENDERS='../modules/zz/w.spec.ts'
