@@ -250,6 +250,13 @@ Paskutinis `make autotest-prepare` žingsnis „pašildo“ parduotuvę (`/` ir 
 ERROR/CRITICAL eilutės, kurias pašildymo metu gavo jos `var/logs` (sutrumpintos; slaptažodžiai ir į juos panašios
 reikšmės pakeistos `[redacted]`).
 
+Modulių skaitikliai pagal kliento adresą: visi Playwright worker'iai parduotuvę pasiekia iš vieno adreso, todėl modulio
+ribojimas (pvz. neteisingų kuponų ar grąžinimo formų per valandą) per kelis run'us išsenka. ENV=test PrestaShop projekte
+`make autotest-prepare` ir kiekvienas `make e2e` prieš run'ą php-fpm konteineryje ištrina katalogus
+`var/cache/<env>/ratelimit/` (tik tikslų pavadinimą, vienu lygiu žemiau `var/cache`, nuorodomis nesekama) ir parašo,
+ką išvalė; nepavykus – parašo ir tęsia. STAGE/LIVE nevalomi. DB laikomų skaitiklių tai neliečia: tokius ribojimus
+atvejai laiko savo biudžete (test-framework modulio `guide.md`, `shares: ratelimit:<…>`).
+
 Server OPS testų sesija ir STAGE/LIVE paleidimai (`make e2e url=`) naudoja tą patį `run-e2e.sh`. Scriptų patikros be tinklo: setup'o `tests/autotest/test-scripts.sh`.
 
 #### Server OPS testų sesijoje (`session-autotest-v1`)
