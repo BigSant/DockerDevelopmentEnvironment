@@ -13,6 +13,13 @@ change (say how). An empty section still releases a patch.
 
 ## Unreleased (minor)
 
+- **php-cs, php-doctrine-migrations and Mailpit run as the host user.** They started as root and wrote into the
+  project tree: `make phpcs cmd=fix` the shop's code and its cache, `make doctrine` the generated migrations and its
+  cache, Mailpit its database in `data/mailpit/` (ENV=test: `.generated/test/data/mailpit/`, which a Server OPS session's
+  destroy could then not remove). `tests/test_service_users.py` (was `test_qa_service_users.py`) now checks every
+  compose service with a writable project mount and every `docker run` setup starts, not a list. A non-empty
+  `data/mailpit/`, `data/php-cs/` or `data/doctrine-migrations/` an earlier root container left must be removed or
+  given to the host user once (`sudo chown -R "$(id -u):$(id -g)" data/mailpit`); an empty one setup replaces itself.
 - **`make e2e shard=i/N`**: Playwright's `--shard=i/N` (1 <= i <= N <= 64, validated before Docker), so a suite that
   does not fit one run's limit runs as N runs. `report=new` on the first shard and `report=add` on the others keep one
   unified report; `json=1` stays per run.

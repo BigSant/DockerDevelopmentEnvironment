@@ -6,6 +6,9 @@ services:
       - phpcs
     restart: no
     entrypoint: ["tail", "-f", "/dev/null"]
+    # `make phpcs cmd=fix` rewrites the shop's code and the tool keeps its cache in the project's data directory: as the
+    # developer, never root (a root-owned file in the checkout cannot be changed or removed by its owner).
+    user: "${HOST_UID}:${HOST_GID}"
     mem_limit: 2g
     build:
       labels:

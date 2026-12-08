@@ -7,6 +7,9 @@ services:
     profiles:
       - doctrine
     entrypoint: ["tail", "-f", "/dev/null"]
+    # Generated migrations land in the project's config/doctrine-migrations/, the cache in its data directory: as the
+    # developer, never root.
+    user: "${HOST_UID}:${HOST_GID}"
     mem_limit: 512m
     cpus: 1
     build:

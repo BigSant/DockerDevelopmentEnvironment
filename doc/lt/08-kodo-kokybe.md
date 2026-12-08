@@ -874,7 +874,8 @@ DB gali pasikeisti (paleisk `make test-prepare` iš naujo); laiko (time-based) t
 
 ## E. PHP formatavimas (PHP-CS-Fixer)
 
-1. `SERVICES` pridėk `php-cs`.
+1. `SERVICES` pridėk `php-cs`. Konteineris veikia kaip tavo paskyra (`HOST_UID`), todėl `make phpcs cmd=fix` pataisyti
+   failai ir talpykla lieka tavo, ne root'o.
 2. Sukurk aplinkos repozitorijoje katalogą `config/php-cs/` (konteineryje `/tmp/php-cs-fixer/config/`). Jei jame nėra `.php-cs-fixer.php`, pirmas `make phpcs` įrašo numatytąjį (visa aplikacija, `@PSR12` ir `@PHP80Migration`), toliau failas tavo.
 
 `config/php-cs/.php-cs-fixer.php`, kai tvarkai tik savo modulį:

@@ -10,6 +10,9 @@ services:
         max-size: ${CONTAINER_LOG_MAX_SIZE:-10m}
         max-file: "${CONTAINER_LOG_MAX_FILES:-3}"
     restart: unless-stopped
+    # Its database lives in the project's data directory (ENV=test: .generated/test/data/mailpit, which a test
+    # session's destroy removes): as the project account, never root. It listens on 1025/8025 and needs no capability.
+    user: "${HOST_UID}:${HOST_GID}"
     build:
       labels:
         setup.managed: "1"

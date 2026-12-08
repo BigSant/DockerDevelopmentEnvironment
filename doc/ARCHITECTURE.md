@@ -140,6 +140,12 @@ fingerprint is outdated; it removes only with `apply=1`.
   runs in php-fpm) get the same DB connection (`DATABASE_HOST/PORT/NAME/USER/PASSWORD`), `DOMAIN`,
   `PROJECT_NAME`, `SETUP_ENV` and every `APP_ENVIRONMENT` name. Project-defined services get neither.
 - **MySQL `init.d`** (`*.sql`, `*.sql.template`, `*.sh`) runs once, when the data directory is created.
+- **Who writes the project tree**: a service with a writable bind mount of the project tree (`${PROJECT_*}`,
+  `${ROOT_DIRECTORY}`) runs as a project account (`user: "${HOST_UID}:${HOST_GID}"`, `${DATABASE_UID…}`,
+  `${APP_UID…}`), so its files stay removable by the checkout's owner (a session's destroy); only `webserver` starts as
+  root (Apache binds, then serves as its daemon user and writes nothing there). A `docker run` setup starts itself
+  passes `--user` unless it mounts nothing writable. `tests/test_service_users.py` checks every compose file of
+  `docker/docker/` and every `docker run` of `docker/*.py`, so a new service or command is held to it unlisted.
 - **Psalm taint analysis** (`SERVICES=php-psalm`, `docker/docker/php-psalm/`): one image (Psalm PHAR pinned by
   `PSALM_VERSION` + `PSALM_SHA256`, run on `PSALM_PHP_VERSION`) analyses the code for the project's `PHP_VERSION`.
   The shop is read-only, no network; the project's `config/psalm/` (`psalm.xml`, `baseline.xml`, seeded once) is
