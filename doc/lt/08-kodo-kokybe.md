@@ -283,6 +283,9 @@ make test kind=phpstan report=add          # kodo patikros ir ENV=test patikros 
   `.generated/test/autotest/` prijungiamas tik skaitymui kaip `/e2e/prepared` (paskyros, faktai, `resolved.json`).
   Be paruošimo ir be naujų argumentų `make e2e` veikia kaip anksčiau (paskyros iš `session-env.cjs`).
 - **`projects="…"`** – Playwright projektai (`--project` kiekvienam; vardai `a-z0-9_-`, ne daugiau 12, be pasikartojimų).
+- **`shard=i/N`** – Playwright'o `--shard=i/N` (1 ≤ i ≤ N ≤ 64): rinkinys dalijamas į N dalių, kiekviena paleidžiama
+  atskirai. Viena bendra ataskaita: pirmai daliai `report=new`, kitoms `report=add`; `json=1` `report.json` ir HTML
+  ataskaita lieka tos dalies.
 - **`report=new|add`** – bendra paleidimo ataskaita `.generated/test/data/playwright/report/` (`tf report`): `new`
   pradeda ją iš naujo, `add` prideda paleidimą (framework'as laiko ankstesnį atvejo rezultatą istorijoje). Su `json=1`
   Playwright HTML ataskaita tada rašoma į `data/playwright/html-report/` (ji išvalo savo katalogą). Be `report=` – kaip

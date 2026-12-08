@@ -970,7 +970,10 @@ session's confined containers. On that model:
   runs on the view with the session's facts into `STATE/resolved.json`, and `STATE` is mounted read-only at
   `/e2e/prepared`; `run-e2e.sh --server-ops-session` then takes the accounts from its `autotest.env` (instead of
   `session-env.cjs`) and the facts and resolution as a developer's run does. Without a prepare a session's run is as
-  before. `projects=` adds one `--project` per validated name (any ENV=test run). `report=add|new` (a session's run, or
+  before. `projects=` adds one `--project` per validated name (any ENV=test run). `shard=i/N` adds Playwright's
+  `--shard=i/N` (1 <= i <= N <= 64; any run, `url=` too): one run per shard, one unified report over them with
+  `report=new` on the first and `report=add` on the others (each shard's plan holds only its own tests); `json=1`'s
+  `report.json` and the HTML report stay the shard's own. `report=add|new` (a session's run, or
   `make autotest-e2e`): `RunReport` around the run in `data/playwright/report` (`AUTOTEST_SESSION_REPORT=1`: the
   reporter's inbox there, not `tf-report/`; Playwright's HTML report of `json=1` moves to `html-report/`, as its reporter
   empties its directory). `framework_content=<dir>` (any ENV=test run of setup's runner): only `modules/`, `core/`,

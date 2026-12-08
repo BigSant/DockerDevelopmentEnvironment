@@ -131,6 +131,10 @@ class MakeTargets(unittest.TestCase):
             self.assertIn(part, out)
         self.assertNotIn('--projects', self.dry('e2e', 'json=1'), 'nothing given: today\'s make e2e')
 
+    def test_e2e_takes_a_shard(self):
+        self.assertIn("--shard='2/4'", self.dry('e2e', 'json=1', 'shard=2/4', 'report=add'))
+        self.assertNotIn('--shard', self.dry('e2e', 'json=1'))
+
     def test_autotest_context_is_a_runner_action(self):
         self.assertIn(' autotest-context', self.dry('autotest-context', 'ENV=test'))
 

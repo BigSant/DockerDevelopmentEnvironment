@@ -511,6 +511,7 @@ def main():
     parser.add_argument('--report', choices=['add', 'new'], help='e2e: add this run to the existing unified run report '
                         '(make autotest-e2e report=add) or start it again (new; a session\'s run: setup-server)')
     parser.add_argument('--projects', help='e2e: Playwright projects to run (candidate project project-alone ...), each a --project')
+    parser.add_argument('--shard', help='e2e: this run is Playwright\'s shard i of N (i/N, e.g. 2/4): --shard=i/N')
     parser.add_argument('--framework-content', help='e2e: a directory of the test framework\'s spec directories (modules/, '
                         'core/, theme/, mocks/) from another commit, used over the framework\'s own for this run')
     parser.add_argument('--module', help='phpunit: run only this module suite (or shop)')
@@ -840,7 +841,7 @@ def main():
             run_e2e(project, args.command, grep=args.grep, grep_invert=args.grep_invert, files=args.files,
                     json_report=args.json, url=args.url, states=args.storage_states, data=args.data, name=args.container,
                     memory=args.memory, run_env=args.run_env, report=args.report, projects=args.projects,
-                    framework_content=args.framework_content)
+                    framework_content=args.framework_content, shard=args.shard)
         elif args.action in ("php-lint", "php-lint-baseline"):
             from project_upgrade import php_lint
             php_lint(project, args.php, args.paths, baseline=args.action == "php-lint-baseline")

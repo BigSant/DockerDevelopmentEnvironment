@@ -327,6 +327,19 @@ class E2eTest(unittest.TestCase):
                     project_e2e.run(local, projects=projects)
         self.assertEqual(len(calls), 1, "refused before Docker")
 
+    def test_a_shard_becomes_playwrights_shard_argument(self):
+        local, _ = self.project()
+        test, calls = self.project("test")
+        with patch("project_testing.test_project", lambda given: test):
+            project_e2e.run(local, projects="candidate", shard="2/4", grep="@x")
+            self.assertEqual(calls[-1][0][-3:], ["--grep=@x", "--project=candidate", "--shard=2/4"])
+            for shard in ("0/4", "5/4", "1/65", "2", "1/4x", "-1/4", "1/ 4", "1/4 --workers=8"):
+                with self.subTest(shard=shard), self.assertRaisesRegex(ValueError, "is not i/N with 1 <= i <= N <= 64"):
+                    project_e2e.run(local, shard=shard)
+        self.assertEqual(len(calls), 1, "refused before Docker")
+        self.assertEqual(project_e2e.shard_options("64/64"), ["--shard=64/64"])
+        self.assertEqual(project_e2e.shard_options(None), [])
+
     def test_a_sessions_run_without_the_new_arguments_is_todays_run(self):
         """No make autotest-prepare in the session and no report=: no resolution, no report, no prepared mount."""
         local, _ = self.project(command="sh /e2e/config/run-e2e.sh --server-ops-session")

@@ -23,7 +23,8 @@ data/playwright/report; with report=add it is added to the report already there 
 earlier results the framework keeps (its runner contract's report.rerun).
 
 In a Server OPS test session (session-autotest-v1) make e2e takes the same: projects= (Playwright projects), report=add|new
-(the unified report in data/playwright/report), and, once make autotest-prepare has run in the session, the shared suites
+(the unified report in data/playwright/report), shard=i/N (Playwright's --shard: one shard per run, report=new for the
+first and report=add for the others keep one unified report), and, once make autotest-prepare has run in the session, the shared suites
 resolved on the host by the trusted framework's `tf resolve` with its facts and the fresh accounts it wrote, read-only at
 /e2e/prepared (project_autotest). framework_content=<dir> (any ENV=test run of setup's runner): the framework's spec
 directories of another commit (modules/, core/, theme/, mocks/; regular files only) over the trusted framework's, in a
@@ -68,6 +69,10 @@ REPORT_MODES = ('add', 'new')
 # Playwright project names a run selects (projects=): the kit's (candidate, project, project-alone, core, ...).
 PLAYWRIGHT_PROJECT = re.compile(r'[a-z][a-z0-9_-]{0,39}')
 PROJECTS_LIMIT = 12
+# shard=i/N: this run is Playwright's shard i of N (--shard=i/N); the shards of one suite go into one unified report with
+# report=new for the first and report=add for the others.
+SHARD = re.compile(r'([1-9][0-9]{0,2})/([1-9][0-9]{0,2})')
+SHARDS_LIMIT = 64
 # framework_content=: the framework's spec directories a run may take from another commit (data only).
 FRAMEWORK_CONTENT = ('modules', 'core', 'theme', 'mocks')
 FRAMEWORK_CONTENT_FILES, FRAMEWORK_CONTENT_BYTES = 20000, 256 * 1024 * 1024
@@ -437,6 +442,16 @@ def project_options(projects):
     return [f'--project={name}' for name in names]
 
 
+def shard_options(shard):
+    """--shard=i/N of shard=i/N: 1 <= i <= N <= SHARDS_LIMIT; nothing given, no option."""
+    if not shard:
+        return []
+    match = SHARD.fullmatch(shard)
+    if not match or int(match[1]) > int(match[2]) or int(match[2]) > SHARDS_LIMIT:
+        raise ValueError(f'shard: {shard[:40]!r} is not i/N with 1 <= i <= N <= {SHARDS_LIMIT} (e.g. 2/4)')
+    return [f'--shard={match[1]}/{match[2]}']
+
+
 def content_files(content):
     """{relative path: size} of a framework_content directory: only FRAMEWORK_CONTENT directories at its top, only
     directories and regular files below (a symlink, device or anything else refuses the directory), bounded."""
@@ -521,16 +536,17 @@ def command_arguments(project, command):
 
 
 def run(project, command=None, grep=None, grep_invert=None, files=None, json_report=False, url=None, states=None,
-        data=None, name=None, memory=None, run_env=None, report=None, projects=None, framework_content=None):
+        data=None, name=None, memory=None, run_env=None, report=None, projects=None, framework_content=None, shard=None):
     """make e2e [cmd=] [grep=] [grep_invert=] [files=] [json=1] [storage_states=] [name=] [report=add|new] [projects=]
-    [framework_content=] in ENV=test, or with url= against that address. Nothing given: exactly the old make e2e."""
+    [framework_content=] [shard=i/N] in ENV=test, or with url= against that address. Nothing given: exactly the old
+    make e2e."""
     if report not in (None, '', *REPORT_MODES):
         raise ValueError(f'report: {report[:40]!r} is not one of {", ".join(REPORT_MODES)}')
     if report and url:
         raise ValueError('report= goes with an ENV=test run (make autotest-e2e report=add, a session\'s run), not with url=')
     if framework_content and url:
         raise ValueError('framework_content= goes with an ENV=test run, not with url=')
-    extra = selection(grep, grep_invert, files) + project_options(projects)
+    extra = selection(grep, grep_invert, files) + project_options(projects) + shard_options(shard)
     env_options, reporter = report_options(json_report, unified=bool(report))
     memory = run_memory(memory)
     env_options += run_env_options(run_env)

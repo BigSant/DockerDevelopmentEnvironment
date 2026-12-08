@@ -13,6 +13,9 @@ change (say how). An empty section still releases a patch.
 
 ## Unreleased (minor)
 
+- **`make e2e shard=i/N`**: Playwright's `--shard=i/N` (1 <= i <= N <= 64, validated before Docker), so a suite that
+  does not fit one run's limit runs as N runs. `report=new` on the first shard and `report=add` on the others keep one
+  unified report; `json=1` stays per run.
 - **One spec that breaks the kit's hygiene rules no longer stops the whole run.** `run-e2e.sh` stopped every run
   ("refusing: the framework's hygiene or confinement does not hold") when the framework's hygiene gate found one bad
   spec (a `route.continue()`, a value import from `@playwright/test`, a bare `fetch`), even one the run had not

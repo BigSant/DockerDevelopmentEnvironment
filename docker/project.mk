@@ -62,6 +62,7 @@ help:
 	@echo 'php-lint-baseline [php=x.y]: accept the current php-lint findings of that PHP version into config/php-lint/baseline.json, each needing a reason'
 	@echo 'e2e [grep=RE] [grep_invert=RE] [files="a.spec.ts b.spec.ts:12"] [json=1] [storage_states="ROLE=/file.json ..."] [container=NAME] [memory=3072m] [run_env="AUTOTEST_WORKERS=2 ..."]: Playwright in ENV=test; json=1 adds data/playwright/report.json'
 	@echo 'e2e [projects="candidate project project-alone"] [report=add|new] [framework_content=/dir]: Playwright projects; the unified run report (tf report); the framework'"'"'s spec directories from another commit'
+	@echo 'e2e shard=i/N: Playwright'"'"'s shard i of N (--shard=i/N, N <= 64); report=new for the first shard, report=add for the others keeps one report'
 	@echo 'e2e url=https://… [data=DIR] [...]: the same Playwright against a real address (STAGE/LIVE), on its own network'
 	@echo 'e2e-install: npm ci of tests/playwright from its package-lock.json (cached by the lock file; the runs stay read-only)'
 	@echo 'autotest-prepare: after make test-prepare, prove the ENV=test stack has no way out and give the framework fresh BO/FO accounts (setup e2e runner)'
@@ -156,7 +157,7 @@ security-sqlmap:
 	@$(RUN_PROJECT) $@ $(if $(targets),--targets $(call quote,$(targets)),) $(if $(filter 1,$(dry)),--dry,)
 
 e2e:
-	@$(RUN_PROJECT) $@ $(call option,--command,cmd) $(call option,--grep,grep) $(call option,--grep-invert,grep_invert) $(call option,--files,files) $(if $(filter 1,$(call given,json)),--json,) $(call option,--url,url) $(call option,--storage-states,storage_states) $(call option,--data,data) $(call option,--container,container) $(call option,--memory,memory) $(call option,--run-env,run_env) $(call option,--report,report) $(call option,--projects,projects) $(call option,--framework-content,framework_content)
+	@$(RUN_PROJECT) $@ $(call option,--command,cmd) $(call option,--grep,grep) $(call option,--grep-invert,grep_invert) $(call option,--files,files) $(if $(filter 1,$(call given,json)),--json,) $(call option,--url,url) $(call option,--storage-states,storage_states) $(call option,--data,data) $(call option,--container,container) $(call option,--memory,memory) $(call option,--run-env,run_env) $(call option,--report,report) $(call option,--projects,projects) $(call option,--framework-content,framework_content) $(call option,--shard,shard)
 
 e2e-install:
 	@$(RUN_PROJECT) $@ $(call option,--container,container)
