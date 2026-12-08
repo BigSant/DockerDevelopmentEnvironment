@@ -13,6 +13,12 @@ change (say how). An empty section still releases a patch.
 
 ## Unreleased (minor)
 
+- **setup is never moved back by a deploy's self-update.** `setup_self_update` took the newest fitting release tag
+  without asking whether it contained the commit checked out, so a checkout ahead of the tags could drop to an older
+  one and lose a capability Server OPS relied on (a drift back to v10.3.0 lost `session-autotest-v1`). It now refuses a
+  tag that does not contain the current commit or lacks a capability `make setup-capabilities` offers, naming both,
+  unless `SETUP_ALLOW_DOWNGRADE=1`. `python3 docker/setup_self_update.py check <ref> [--allow-downgrade]` asks the same
+  before any other update (exit 0 allowed, 1 refused, 2 not checkable).
 - **A refused warm-up says why.** `make autotest-prepare`'s last step sent the shop's answer to `/dev/null`, so "warm-up
   of … answered '500'" named no cause and a session was built again blind. The body is now kept (a 0600 temporary
   file) and, before the refusal, the shop's exception message and the ERROR/CRITICAL lines its `var/logs` got during the

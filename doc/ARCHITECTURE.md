@@ -728,7 +728,10 @@ variables included) → fetch → checkout → `env/<env>.env` from the example 
 (the deploy target setup-server registers: `DEPLOY_CONTEXT/SSH/PATH`, `APP_UID/GID`, `DEPLOY_MODE`; an example naming
 them is refused; without `target.env` the example's own target, + the runner's ids on the same host)
 → the same checks with the deployed commit's files (a too old setup on a setup-server worker: `setup_self_update`
-checks out the newest release tag of the same MAJOR that is new enough and the step restarts on it) →
+checks out the newest release tag of the same MAJOR that is new enough and the step restarts on it; never one that
+does not contain the current commit or lacks a capability its `docker/project.mk` `SETUP_CAPABILITIES` advertises,
+unless `SETUP_ALLOW_DOWNGRADE=1`; `python3 docker/setup_self_update.py check <ref> [--allow-downgrade]` answers the same
+question with its exit status, 0/1/2, for setup-server's own update) →
 `make release` + `make deploy-images` (`transfer=0` on the same host) → `make deploy` → `make cron-reload`.
 The `auto` switches are decided before the checkout from `git diff live target` in the environment checkout
 (`images_needed`: no `images.lock.json`, its `setup` unlike `git describe` of setup, or `IMAGE_PATHS` +

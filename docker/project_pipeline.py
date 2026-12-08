@@ -940,9 +940,11 @@ def update_setup_and_restart(step, wanted, environ, status, record=None):
     if environ.get('SETUP_SELF_UPDATED'):
         step.say(f'setup was updated to {environ["SETUP_SELF_UPDATED"]} for this deploy already and is still too old.')
         return status
-    from setup_self_update import update_setup
+    from setup_self_update import FORCE_VARIABLE, update_setup
     try:
-        previous, tag = update_setup(wanted)
+        # It never moves setup back (an older release, a tag without the branch checked out here, a lost capability)
+        # unless a person allows it for this deploy (SETUP_ALLOW_DOWNGRADE=1).
+        previous, tag = update_setup(wanted, force=environ.get(FORCE_VARIABLE) == '1')
     except (ValueError, subprocess.CalledProcessError, OSError) as error:
         detail = (getattr(error, 'stderr', '') or str(error)).strip()
         step.say(f'setup could not be updated to v{wanted} or newer: {detail}')
