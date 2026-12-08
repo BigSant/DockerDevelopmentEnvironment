@@ -12,7 +12,8 @@
 #   label, default ts-abcdef123456), FAKE_EGRESS_EXTRA_NET (a third network it is also on: FAKE_EXTRA_NET_INTERNAL,
 #   default true, FAKE_EXTRA_NET_PROJECT, its compose project, default other-test), FAKE_EGRESS_EDGE (it is on the edge
 #   network too, as Server OPS joins every internal network of a session), FAKE_EDGE_INTERNAL (false; a session's: true).
-#   FAKE_HTTP / FAKE_BODY (the warm-up's answer inside the network), FAKE_SHOP_LOG (the shop's error log lines php-fpm reads).
+#   FAKE_HTTP / FAKE_BODY (the warm-up's answer inside the network), FAKE_SHOP_LOG (the shop's error log lines php-fpm reads),
+#   FAKE_RATELIMIT / FAKE_RATELIMIT_FAIL (the rate-limit directories php-fpm removed / its failure).
 # password_hash reads the password on stdin: it is appended to "$FAKE_LOG.bcrypt".
 # A state file "$FAKE_LOG.state" (written by the fake `make e2e`) can override any of these mid-test.
 set -u
@@ -124,6 +125,10 @@ case "$1 ${2:-}" in
     if [ "${3:-}" = curl ]; then printf '%s\n' "${*:3}" >> "$FAKE_LOG.curl"; printf '%b\n%s' "${FAKE_BODY:-}" "${FAKE_HTTP:-200}"; exit 0; fi
     # ... and, when it was refused, the shop's error log lines read in php-fpm (FAKE_SHOP_LOG)
     if [ "${3:-}" = php ] && [[ "$*" == *var/logs* ]]; then printf '%s\n' "${*: -1}" >> "$FAKE_LOG.shoplog"; printf '%b' "${FAKE_SHOP_LOG:-}"; exit 0; fi
+    # ... and its clearing of the shop's rate-limit counters (FAKE_RATELIMIT: the directories it reports, FAKE_RATELIMIT_FAIL)
+    if [ "${3:-}" = sh ] && [[ "$*" == *ratelimit* ]]; then
+      printf '%s\n' "${*:3}" >> "$FAKE_LOG.ratelimit"; [ -z "${FAKE_RATELIMIT_FAIL:-}" ] || exit 1; printf '%b' "${FAKE_RATELIMIT:-}"; exit 0
+    fi
     echo "fake docker: unexpected '$*'" >&2; exit 64 ;;
   "image ls") echo "playwright-1.61.1-abc123:latest" ;;
   "run --rm")

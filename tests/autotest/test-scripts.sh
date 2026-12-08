@@ -93,7 +93,7 @@ ln -s "$FAKES/docker" "$T/bin/docker"; ln -s "$FAKES/curl" "$T/bin/curl"; ln -s 
 write_test_env() { printf 'DATABASE_NAME=alpha_test\nDATABASE_USER=alpha\nDATABASE_PASSWORD=pw-$x\nDOMAIN=alpha.test.local\nLOCALHOST_PORT_SSL=8443\n%s' "${1:-}" > "$P/env/test.env"; }
 # prepare [VAR=value ...]: run with a clean environment; result in $out / $rc, logs in $T/log*
 prepare() {
-  : > "$T/log"; : > "$T/sql"; : > "$T/log.curl"; : > "$T/log.tf"; : > "$T/log.bcrypt"; : > "$T/log.shoplog"
+  : > "$T/log"; : > "$T/sql"; : > "$T/log.curl"; : > "$T/log.tf"; : > "$T/log.bcrypt"; : > "$T/log.shoplog"; : > "$T/log.ratelimit"
   out="$(env -i PATH="$T/bin:/usr/bin:/bin" HOME="$T" SETUP_DIRECTORY="$T/setup" FAKE_LOG="$T/log" FAKE_SQL="$T/sql" FAKE_SOCK="$SOCK" AUTOTEST_PROJECT_ROOT="$P" "$@" bash "$LIB/autotest-prepare" 2>&1)"
   rc=$?
 }
@@ -135,6 +135,10 @@ check "tf's own output stays where tf resolve reads it (.generated/test/facts.js
 check "and a copy for the container next to autotest.env" cmp -s "$P/.generated/test/facts.json" "$FACTS"
 eq "facts.json for the container is 0600" "$(stat -c %a "$FACTS" 2>/dev/null)" "600"
 check "no temporary facts file left" test ! -e "$FACTS.tmp"
+check "the shop's rate-limit counters cleared once, in php-fpm, only var/cache/<env>/ratelimit directories" \
+  test "$(grep -c '' "$T/log.ratelimit")" = 1 -a -n "$(grep -F 'find "$d" -mindepth 2 -maxdepth 2 -type d -name ratelimit -prune' "$T/log.ratelimit")"
+check "  ... the same command make e2e runs before every ENV=test run (project_e2e.CLEAR_RATE_LIMITS)" \
+  test "$(sed 's/^sh -c //' "$T/log.ratelimit")" = "$(cd "$ROOT/docker" && python3 -c 'import project_e2e; print(project_e2e.CLEAR_RATE_LIMITS)')"
 first_fo="$(grep '^FO_PASSWORD=' "$ENVF")"
 prepare
 check "passwords are new on every run (C6/B1)" test "$(grep '^FO_PASSWORD=' "$ENVF")" != "$first_fo"
@@ -250,6 +254,10 @@ refused "not a *_test database" "is not a \*_test database"
 write_test_env; sed -i 's/alpha.test.local/alpha.lt/' "$P/env/test.env"
 refused "not a *.test.local domain" "is not a \*.test.local domain"
 write_test_env
+prepare FAKE_RATELIMIT='/var/www/html/var/cache/prod/ratelimit\n/var/www/html/var/cache/test/ratelimit\n'
+check "cleared rate-limit counters are named" grep -qF "cleared the shop's rate-limit counters: /var/www/html/var/cache/prod/ratelimit /var/www/html/var/cache/test/ratelimit" <<<"$out"
+prepare FAKE_RATELIMIT_FAIL=1
+check "a failed clearing is said and stops nothing" test "$rc" = 0 -a -n "$(grep -F "rate-limit counters (var/cache/*/ratelimit) could not be cleared" <<<"$out")"
 prepare FAKE_HTTP=000
 check "a failing warm-up is reported, not hidden (C6)" test "$rc" = 4 -a -n "$(grep "answered '000'" <<<"$out")"
 check "  ... with what the shop said (here: nothing)" grep -q "the shop's answer: (an empty body)" <<<"$out"
@@ -298,6 +306,7 @@ check "session: a fresh marker of 010's shape (Autotest + 16 of a-p)" grep -qxE 
 check "session: autotest.env names that marker" grep -qx "AUTOTEST_TIE_MARKER=$SESSION_MARKER" "$ST/autotest.env"
 SESSION_PREPARED_ENV="$(grep -E '^(BO_USER|BO_PASSWORD|FO_USER|FO_PASSWORD|AUTOTEST_TIE_MARKER)=' "$ST/autotest.env" | sort)"
 check "session: the session's framework measures the session's project view" grep -qx -- "$S/view" "$T/log.tf"
+check "session: the shop's rate-limit counters cleared in its php-fpm" test "$(grep -c 'name ratelimit' "$T/log.ratelimit")" = 1
 check "session: no npm container (make e2e-install installed the packages)" test -z "$(grep 'run --rm' "$T/log")"
 check "session: warm-up inside the network, from php-fpm to nginx-proxy's attested address" \
   grep -q -- '--resolve alpha.test.local:443:172.30.0.7 .*https://alpha.test.local/$' "$T/log.curl"

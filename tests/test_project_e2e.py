@@ -327,6 +327,43 @@ class E2eTest(unittest.TestCase):
                     project_e2e.run(local, projects=projects)
         self.assertEqual(len(calls), 1, "refused before Docker")
 
+    def test_a_prestashop_test_run_clears_the_shops_rate_limit_counters_first(self):
+        local, _ = self.project()
+        test, calls = self.project("test")
+        test.settings["PROFILE"] = "prestashop"
+        test.capture = lambda args, profiles=None: calls.append(("capture", args)) or \
+            "/var/www/html/var/cache/prod/ratelimit\n"
+        output = io.StringIO()
+        with patch("project_testing.test_project", lambda given: test), contextlib.redirect_stdout(output):
+            project_e2e.run(local)
+        self.assertEqual(calls[0], ("capture", ["exec", "-T", "php-fpm", "sh", "-c", project_e2e.CLEAR_RATE_LIMITS]))
+        self.assertEqual(calls[1][0][:2], ["run", "--rm"], "then the run")
+        self.assertIn("cleared the shop's rate-limit counters: /var/www/html/var/cache/prod/ratelimit", output.getvalue())
+        for part in ("-mindepth 2 -maxdepth 2 -type d -name ratelimit", "var/cache", '[ ! -L "$d" ]'):
+            self.assertIn(part, project_e2e.CLEAR_RATE_LIMITS)
+
+    def test_a_failed_clearing_is_said_and_the_run_goes_on(self):
+        local, _ = self.project()
+        test, calls = self.project("test")
+        test.settings["PROFILE"] = "prestashop"
+
+        def refuse(args, profiles=None):
+            raise ValueError("Compose exec failed (exit 1)")
+        test.capture = refuse
+        output = io.StringIO()
+        with patch("project_testing.test_project", lambda given: test), contextlib.redirect_stdout(output):
+            project_e2e.run(local)
+        self.assertIn("could not be cleared (Compose exec failed (exit 1)); the run goes on", output.getvalue())
+        self.assertEqual(len(calls), 1, "the run still starts")
+
+    def test_a_generic_profile_touches_no_shop_cache(self):
+        local, _ = self.project()
+        test, calls = self.project("test")
+        test.capture = lambda args, profiles=None: self.fail("a generic profile reads no PrestaShop path")
+        with patch("project_testing.test_project", lambda given: test):
+            project_e2e.run(local)
+        self.assertEqual([call for call in calls if call[0] == "capture"], [])
+
     def test_a_shard_becomes_playwrights_shard_argument(self):
         local, _ = self.project()
         test, calls = self.project("test")

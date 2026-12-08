@@ -247,6 +247,14 @@ UPDATE \`${PREFIX}customer\` SET email='${FO_EMAIL}', passwd='${FO_HASH}', lastn
 UPDATE \`${PREFIX}configuration\` SET value='1' WHERE name='PS_SHOP_ENABLE';
 ${WL}COMMIT;"
 
+# ── 7b. The shop's rate-limit counters: a module that counts requests per client address keeps them in
+# var/cache/<env>/ratelimit/; every Playwright worker shares one address, so they go here (and before every make e2e,
+# project_e2e.CLEAR_RATE_LIMITS, the same command): in php-fpm as its user, only directories named exactly ratelimit one
+# level below var/cache, no link followed; none there, nothing done. A failure stops nothing.
+cleared="$(dk exec "$PHP_CT" sh -c 'd=/var/www/html/var/cache; [ -d "$d" ] && [ ! -L "$d" ] || exit 0; find "$d" -mindepth 2 -maxdepth 2 -type d -name ratelimit -prune -print -exec rm -rf {} +' 2>/dev/null)" \
+  || echo "autotest-prepare: the shop's rate-limit counters (var/cache/*/ratelimit) could not be cleared" >&2
+[ -z "$cleared" ] || echo "autotest: cleared the shop's rate-limit counters: $(tr '\n' ' ' <<<"$cleared")"
+
 # ── 8. Container env file: atomic replace, mode 0600 (write_env_atomic) ─────────────────────────────
 # The framework's mail-method check for STAGE/LIVE targets, only when the caller's environment sets it (no defaults
 # here): AUTOTEST_MAIL_CHECK_URL / _KEY. (The stage hosts are the project's E2E_STAGE_HOSTS, from the autotest overlay.)

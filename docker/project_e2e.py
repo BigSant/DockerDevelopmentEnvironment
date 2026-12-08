@@ -80,6 +80,14 @@ FRAMEWORK_VIEW = '.generated/e2e/framework-view'
 # Playwright's own HTML report when the unified run report (data/playwright/report) is kept: elsewhere, because the HTML
 # reporter empties its directory first.
 HTML_REPORT = '/e2e/data/html-report'
+# The shop's own rate-limit counters: a module that counts requests per client address keeps them as files in
+# var/cache/<env>/ratelimit/ of the shop. In ENV=test every Playwright worker shares one address, and the kit (read-only)
+# cannot reset them, so repeated runs within a window would exhaust them. Run in php-fpm (as its user, the project
+# account) before every ENV=test run, and by make autotest-prepare (the same command): only directories named exactly
+# `ratelimit` one level below var/cache, never a link (find does not follow var/cache or anything below it); nothing
+# there, nothing done. Prints what it removed.
+CLEAR_RATE_LIMITS = ('d=/var/www/html/var/cache; [ -d "$d" ] && [ ! -L "$d" ] || exit 0; '
+                     'find "$d" -mindepth 2 -maxdepth 2 -type d -name ratelimit -prune -print -exec rm -rf {} +')
 NO_FRAMEWORK = ('this project has no tests/test-framework (git submodule update --init tests/test-framework); setup runs '
                 'e2e only through the shared test framework')
 
@@ -588,6 +596,7 @@ def run(project, command=None, grep=None, grep_invert=None, files=None, json_rep
     # Playwright joins the running ENV=test containers in the same Docker engine: say so when they may not fit it.
     from project_health import check_engine_memory
     check_engine_memory(test, playwright=True)
+    clear_rate_limits(test)
     options = ['--entrypoint', arguments.pop(0), *(['--name', name] if name else []), *env_options, *mounts]
     # The shared Playwright service otherwise starts `tail -f /dev/null`.
     code = 1
@@ -610,6 +619,22 @@ def run(project, command=None, grep=None, grep_invert=None, files=None, json_rep
             # The outside-service simulator's unmatched requests (project_mock), whatever the run's exit.
             from project_mock import report as mock_report
             mock_report(test, results)
+
+
+def clear_rate_limits(test):
+    """ENV=test, PrestaShop profile: the shop's var/cache/*/ratelimit/ directories go before the run (CLEAR_RATE_LIMITS
+    in php-fpm). A failure is reported and the run goes on: the counters are a convenience, not a safety check."""
+    from project_prestashop import is_prestashop
+    if test.environment != 'test' or not is_prestashop(test):
+        return
+    try:
+        removed = test.capture(['exec', '-T', 'php-fpm', 'sh', '-c', CLEAR_RATE_LIMITS]).split()
+    except (ValueError, OSError, subprocess.CalledProcessError) as error:
+        print(f'The shop\'s rate-limit counters (var/cache/*/ratelimit) could not be cleared ({error}); the run goes on',
+              flush=True)
+        return
+    if removed:
+        print(f'==> cleared the shop\'s rate-limit counters: {", ".join(removed)}', flush=True)
 
 
 class RunReport:
