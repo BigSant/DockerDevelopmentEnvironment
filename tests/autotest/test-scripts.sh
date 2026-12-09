@@ -726,8 +726,12 @@ gate_rerun AUTOTEST_GATE_CACHE=off
 check "gate cache: AUTOTEST_GATE_CACHE=off runs the gates" test "$rc" = 0 -a "$(gates_run)" = 2 -a -z "$(grep -F '[gate-cache]' <<<"$out")"
 gate_rerun TF_SKIP_GATE_CACHE=1
 check "gate cache: TF_SKIP_GATE_CACHE=1 runs the gates" test "$rc" = 0 -a "$(gates_run)" = 2 -a -z "$(grep -F '[gate-cache]' <<<"$out")"
+gate_rerun AUTOTEST_WORKERS=4
+check "gate cache: changing AUTOTEST_WORKERS alone still hits the cache" \
+  test "$rc" = 0 -a "$(gates_run)" = 0 -a -n "$(grep -E '\[gate-cache\] hit [0-9a-f]{8} ' <<<"$out")"
 gate_rerun AUTOTEST_EGRESS_PROXY=proxy:3128 AUTOTEST_EGRESS_ALLOW=pkg.example.com:443
-check "gate cache: another isolation setting => the gates run again" test "$(gates_run)" = 2 -a -z "$(grep -F '[gate-cache] hit' <<<"$out")"
+check "gate cache: another isolation setting => the gates run again and log which input changed" \
+  test "$(gates_run)" = 2 -a -z "$(grep -F '[gate-cache] hit' <<<"$out")" -a -n "$(grep -E '\[gate-cache\] miss [0-9a-f]{8} .*env:AUTOTEST_EGRESS_' <<<"$out")"
 mkdir -p "$F/modules/zz"; printf 'export {};\n' > "$F/modules/zz/w.spec.ts"
 gate_rerun FAKE_PW_FAIL=unit.config.ts
 check "gate cache: a failing gate stops the run and is never kept" test "$rc" != 0 -a -z "$(grep -F '[gate-cache] stored' <<<"$out")"
