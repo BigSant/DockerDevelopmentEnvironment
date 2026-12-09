@@ -350,6 +350,10 @@ class Project:
         self.command += domain_aliases(self)
         from project_mounts import attach_optional_config_mounts
         attach_optional_config_mounts(self)
+        # ENV=test's opt-in caches and test database in memory (TEST_TMPFS); after the mounts are final, before the
+        # session overlay renders the model it confines and budgets.
+        from project_test_tmpfs import attach_test_tmpfs
+        attach_test_tmpfs(self)
         active = self.active_model()['services']
         if is_server(environment) and not self.files:
             from project_tool_access import server_addresses

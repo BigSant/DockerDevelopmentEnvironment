@@ -513,6 +513,16 @@ container is the one network container a session's test-prepare starts; it is na
 setup-server's budget does not count it (as `make e2e-install`'s). A session's ENV=local builds nothing (`make app-build`
 refuses there). `setup-capabilities` adds `app-build-v1`.
 
+`TEST_TMPFS` (`project_test_tmpfs`, opt-in, `off` by default) puts parts of ENV=test in memory for faster e2e runs:
+`cache` mounts one tmpfs volume at PrestaShop's `var/cache`, shared by php-fpm and cron; `on` (or `all`) also replaces
+the database's `/var/lib/mysql` bind with a tmpfs owned by the service's user and adds a 512m `/tmp`. The caps
+(`TEST_TMPFS_CACHE_SIZE`, default 512m; `TEST_TMPFS_DB_SIZE`, default twice `DATABASE_MEMORY`, at least 1g) are added
+to each container's `mem_limit` (tmpfs pages are charged to the container), so a full tmpfs is a full disk, not an OOM
+kill; the overlay joins before the session overlay, so a session's `session-budget.json` counts them. Every other
+environment resolves the setting to `off`. A tmpfs is empty again after its container is recreated or restarted: with
+`on` the test database must then be loaded again (`make test-prepare`; `make autotest-prepare` says so when it finds
+no accounts), so set it before `make test-prepare`.
+
 ## 7. Release and deploy (D model)
 
 `make release ENV=stage|prod|<extra>` builds the images here from committed setup and writes
@@ -941,7 +951,13 @@ more and must pass, and the rest of the run goes on. Each one is named in the ou
 unified reporter's inbox as `excluded-<n>.json`, a `playwright-test` record with outcome `excluded` and the reason (a
 stage/live run has no unified report: the output only). A kit helper, the shop config, a spec helper, a failure that
 names no file (the confinement gate), an error outside a test or a gate that still fails stops the run as before; the
-run's exit stays the suite's. A developer's run (`--run-id`) gets
+run's exit stays the suite's. A clean pass of a mode's gates is kept in `$DATA/.gate-cache/<key>` (`gate-cache.cjs`:
+SHA-256 over the mode, node, the Playwright package on PATH, the work copy's `playwright/` and `test-framework/`, its
+`project.json` / `facts.json` / `resolved.json`, the packages' `.package-lock.json` and the whole environment but the
+per-container names, the contract's gate lines included); a later run with the same key prints `[gate-cache] hit
+<sha8>` and skips them. A failure or a pass that left specs out is never kept; `AUTOTEST_GATE_CACHE=off` (`make e2e
+env=...`) or `TF_SKIP_GATE_CACHE=1` runs them unconditionally. A developer's run has its own run id in the environment,
+so only a test session's later runs (Server OPS keeps `.gate-cache` when it empties the results) hit. A developer's run (`--run-id`) gets
 the unified run report from the host (`project_e2e.RunReport`: the framework's `runner/tf report init` / `add
 --format playwright-inbox` / `close` around the container run, never changing its exit code). The framework's inputs
 (`test-framework-v2` and later): every run of it stages the project's manifest
@@ -963,7 +979,12 @@ PHP's error marker) and the last ERROR/CRITICAL/ALERT/EMERGENCY lines of the sho
 changed since the warm-up began, read by php-fpm), trimmed, with the run's passwords and anything credential-shaped
 `[redacted]`. When the test database holds more than one active non-guest customer with an address,
 `010-e2e-session-accounts.sql`, `autotest-prepare` and `session-env.cjs` prepare up to 8 (`@example.test`, sharing
-`FO_PASSWORD`, with mandatory GDPR approvals) and pass them in `AUTOTEST_SHOPPER_POOL`. `test-framework-v3` (the only capability of this setup's runner): before
+`FO_PASSWORD`, with mandatory GDPR approvals) and pass them in `AUTOTEST_SHOPPER_POOL`; the same for active SuperAdmin
+employees (`employee<id>@example.test`, sharing `BO_PASSWORD`, given the primary's language and landing tab, no Google
+Authenticator token) in `AUTOTEST_BO_POOL`, so each Playwright worker signs in to the back office as an employee of its
+own (per-employee grid filters, `ps_admin_filter`). In both pools the primary account (`FO_USER`, `BO_USER`) is first
+and unchanged, and an account that already has another `@example.test` address (a seeded test account of a project or
+the framework) keeps its own address and password. `test-framework-v3` (the only capability of this setup's runner): before
 the container of a developer's run (`--run-id`), `project_e2e.resolve_shared_suites` runs the framework's `runner/tf
 resolve` on the host with those facts and writes `data/playwright/resolved.json` (0600, replaced atomically; a failing
 `tf resolve` stops the run before Docker); `run-e2e.sh` copies it to `<work>/resolved.json` and sets `TF_RESOLVED`, from

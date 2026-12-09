@@ -314,13 +314,35 @@ report_excluded() {
   printf '%s' "$TF_EXCLUDED" | node "$GATE_JS" records "$1/inbox/$TF_REPORT_KIND" "$WORK" \
     || echo "run-e2e: the left-out specs could not be added to the run report (the lines above name them)" >&2
 }
+# The gates' verdict is kept per input (gate-cache.cjs: the mode, node and Playwright, the work copy, the packages and
+# the environment): a later run of this data directory with the same key skips gates that passed (a session's runs;
+# Server OPS keeps $DATA/.gate-cache across them). Only a clean pass is kept - never a failure, never a pass that left
+# specs out (they must be left out again). AUTOTEST_GATE_CACHE=off (make e2e env=...) or TF_SKIP_GATE_CACHE=1 runs them.
+GATE_CACHE="$DATA/.gate-cache"
+cached_unit_gates() {
+  _gc_key=""
+  if [ "${TF_SKIP_GATE_CACHE:-}" != 1 ] && [ "${AUTOTEST_GATE_CACHE:-on}" != off ]; then
+    _gc_key="$(TF_GATE_LINES="$TF_GATES" node "$CONFIG/gate-cache.cjs" key "$1" "$TFW" "$PW" "$WORK/project.json" \
+      "$WORK/facts.json" "$WORK/resolved.json" "$MODULES/.package-lock.json")" || _gc_key=""
+  fi
+  _gc_short="${_gc_key%"${_gc_key#????????}"}"
+  if [ -n "$_gc_key" ] && [ -f "$GATE_CACHE/$_gc_key" ]; then
+    echo "run-e2e: [gate-cache] hit $_gc_short - the $1 unit gates passed with these inputs before, not run again"
+    return 0
+  fi
+  # shellcheck disable=SC2086
+  tf_unit_gates "$1" "$UNIT_CONFIG" "$GATE_JS" "$WORK" $SPEC_DIRS || return 1
+  if [ -n "$_gc_key" ] && [ -z "$TF_EXCLUDED" ]; then
+    mkdir -p "$GATE_CACHE" && : > "$GATE_CACHE/$_gc_key" && echo "run-e2e: [gate-cache] stored $_gc_short"
+    find "$GATE_CACHE" -type f -mtime +7 -delete 2>/dev/null || true
+  fi
+}
 cd "$TFW/$TF_CWD"
 if [ "$EXTERNAL" = 1 ]; then
   # 5e. External run: the hygiene the mail guard leans on, and the target/grant/base-URL rules this run
   # depends on (no confinement proxy exists in a stage/live run, so its browser tests are not run): the contract's
   # e2e.unitGates.external.
-  # shellcheck disable=SC2086
-  tf_unit_gates external "$UNIT_CONFIG" "$GATE_JS" "$WORK" $SPEC_DIRS \
+  cached_unit_gates external \
     || die "refusing: the framework's hygiene / target rules fail with this image's Playwright (see above)"
   excluded_summary
   # 6e. Exactly the tests that DECLARE the target's tag, read-only, granted by run-target (the gate stops
@@ -345,8 +367,7 @@ fi
 # fixtures (proxy bypass switches refused). If the confinement did not take here, the suite stops.
 # Their own report goes to the console only (the session's report.json is the suite's). The gates are the contract's
 # e2e.unitGates.isolated, in its order.
-# shellcheck disable=SC2086
-tf_unit_gates isolated "$UNIT_CONFIG" "$GATE_JS" "$WORK" $SPEC_DIRS \
+cached_unit_gates isolated \
   || die "refusing: the framework's hygiene or confinement does not hold with this image's Playwright/Chromium (see the failed unit tests)"
 excluded_summary
 

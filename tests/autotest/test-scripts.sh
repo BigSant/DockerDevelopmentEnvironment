@@ -255,6 +255,20 @@ check "multi-customer pool writes AUTOTEST_SHOPPER_POOL to autotest.env" \
   grep -qx 'AUTOTEST_SHOPPER_POOL=customer2@example.test,customer5@example.test,customer9@example.test' "$P/.generated/test/data/playwright/autotest.env"
 got_pool="$(sh -c '. "$1"; load_autotest_env "$2" && printf %s "$AUTOTEST_SHOPPER_POOL"' sh "$RT/e2e-lib.sh" "$P/.generated/test/data/playwright/autotest.env")"
 eq "load_autotest_env exports AUTOTEST_SHOPPER_POOL" "$got_pool" "customer2@example.test,customer5@example.test,customer9@example.test"
+check "the shopper pool leaves a seeded test customer's own address alone" grep -q "c.email NOT LIKE '%@example.test' OR c.email=CONCAT('customer', c.id_customer, '@example.test') OR c.id_customer=2" "$T/sql"
+check "single employee => no AUTOTEST_BO_POOL emitted" test -z "$(grep AUTOTEST_BO_POOL "$P/.generated/test/data/playwright/autotest.env")"
+prepare FAKE_BO_IDS='1\n3\n4'
+eq "multi-employee prepare: exit" "$rc" "0"
+check "multi-employee pool gives extra SuperAdmins @example.test, BO_HASH and the primary's language" \
+  test -n "$(grep "SET e.email='employee3@example.test', e.passwd='.*', e.id_lang=p.id_lang, e.default_tab=p.default_tab WHERE e.id_employee=3;" "$T/sql")" -a -n "$(grep "SET e.email='employee4@example.test'" "$T/sql")"
+check "the employee pool leaves a seeded test employee's own address alone" grep -q "e.email NOT LIKE '%@example.test' OR e.email=CONCAT('employee', e.id_employee, '@example.test') OR e.id_employee=1" "$T/sql"
+check "multi-employee pool writes AUTOTEST_BO_POOL to autotest.env" \
+  grep -qx 'AUTOTEST_BO_POOL=employee1@example.test,employee3@example.test,employee4@example.test' "$P/.generated/test/data/playwright/autotest.env"
+check "without a gatoken column the pool's UPDATE names none" test -z "$(grep "gatoken=''" "$T/sql")"
+got_pool="$(sh -c '. "$1"; load_autotest_env "$2" && printf %s "$AUTOTEST_BO_POOL"' sh "$RT/e2e-lib.sh" "$P/.generated/test/data/playwright/autotest.env")"
+eq "load_autotest_env exports AUTOTEST_BO_POOL" "$got_pool" "employee1@example.test,employee3@example.test,employee4@example.test"
+prepare FAKE_BO_IDS='1\n3' FAKE_GATOKEN=1
+check "a shop with the gatoken column: the pool's employees lose their 2FA token" grep -q "e.default_tab=p.default_tab, e.gatoken='' WHERE e.id_employee=3;" "$T/sql"
 refused "INTEGRATIONS_ENABLED in the environment" "INTEGRATIONS_ENABLED is set" INTEGRATIONS_ENABLED=couriers
 write_test_env 'INTEGRATIONS_ENABLED="couriers"'
 refused "INTEGRATIONS_ENABLED in env/test.env" 'INTEGRATIONS_ENABLED="couriers"'
@@ -692,6 +706,41 @@ check "session: a hygiene offender is left out, the suite runs, the session's un
 session AUTOTEST_SESSION=on AUTOTEST_SESSION_REPORT=1 FAKE_GATE_OFFENDERS='../modules/zz/w.spec.ts'
 check "session report=add|new: in data/report's inbox, which the host adds to the run report" test "$rc" = 0 -a -s "$D/report/inbox/e2e/excluded-1.json"
 rm -r "$F/modules/zz"
+# ── the unit-gate cache: a session's later runs with the same inputs skip the gates that passed ──
+gate_rerun() {   # a session run after an earlier one: Server OPS empties $D but keeps .gate-cache (test-session)
+  : > "$T/elog"; find "$D" -mindepth 1 -maxdepth 1 ! -name .gate-cache -exec rm -rf {} +
+  out="$(env -i PATH="$E/bin:/usr/bin:/bin" HOME=/tmp "${ENVIRON[@]}" \
+    BASE_URL=https://alpha.test.local PLAYWRIGHT_JSON_OUTPUT_FILE="$D/report.json" PLAYWRIGHT_HTML_OUTPUT_DIR="$D/report" PLAYWRIGHT_HTML_OPEN=never \
+    AUTOTEST_SESSION=on "$@" sh "$RT/run-e2e.sh" --server-ops-session 2>&1)"
+  rc=$?
+}
+gates_run() { grep -c "unit.config.ts" "$T/elog"; }
+cached() { find "$D/.gate-cache" -type f 2>/dev/null | wc -l; }
+session AUTOTEST_SESSION=on
+check "gate cache: the first run runs the gates and keeps the clean pass" \
+  test "$rc" = 0 -a "$(gates_run)" = 2 -a -n "$(grep -E '\[gate-cache\] stored [0-9a-f]{8}$' <<<"$out")" -a "$(cached)" = 1
+gate_rerun
+check "gate cache: the same inputs again => [gate-cache] hit <sha8>, no gate runs, the suite does" \
+  test "$rc" = 0 -a "$(gates_run)" = 0 -a -n "$(grep -E '\[gate-cache\] hit [0-9a-f]{8} ' <<<"$out")" -a -n "$(grep "^playwright test --config=$CFG" "$T/elog")"
+gate_rerun AUTOTEST_GATE_CACHE=off
+check "gate cache: AUTOTEST_GATE_CACHE=off runs the gates" test "$rc" = 0 -a "$(gates_run)" = 2 -a -z "$(grep -F '[gate-cache]' <<<"$out")"
+gate_rerun TF_SKIP_GATE_CACHE=1
+check "gate cache: TF_SKIP_GATE_CACHE=1 runs the gates" test "$rc" = 0 -a "$(gates_run)" = 2 -a -z "$(grep -F '[gate-cache]' <<<"$out")"
+gate_rerun AUTOTEST_EGRESS_PROXY=proxy:3128 AUTOTEST_EGRESS_ALLOW=pkg.example.com:443
+check "gate cache: another isolation setting => the gates run again" test "$(gates_run)" = 2 -a -z "$(grep -F '[gate-cache] hit' <<<"$out")"
+mkdir -p "$F/modules/zz"; printf 'export {};\n' > "$F/modules/zz/w.spec.ts"
+gate_rerun FAKE_PW_FAIL=unit.config.ts
+check "gate cache: a failing gate stops the run and is never kept" test "$rc" != 0 -a -z "$(grep -F '[gate-cache] stored' <<<"$out")"
+gate_rerun
+check "gate cache: ... so the next run with those inputs runs the gates (a changed spec file is another key)" \
+  test "$rc" = 0 -a "$(gates_run)" = 2 -a -n "$(grep -F '[gate-cache] stored' <<<"$out")"
+printf 'export const x = 1;\n' > "$F/modules/zz/w.spec.ts"
+gate_rerun FAKE_GATE_OFFENDERS='../modules/zz/w.spec.ts'
+check "gate cache: a pass that left a spec out is not kept" test "$rc" = 0 -a -z "$(grep -F '[gate-cache] stored' <<<"$out")"
+printf 'export const x = 1;\n' > "$F/modules/zz/w.spec.ts"
+gate_rerun
+check "gate cache: ... the next run runs the gates again" test "$rc" = 0 -a "$(gates_run)" = 2
+rm -r "$F/modules/zz"
 PLANT_FACTS=1 session AUTOTEST_SESSION=on TF_FACTS=/elsewhere/facts.json TF_RESOLVED=/elsewhere/resolved.json
 check "session: no caller reporter => list + the unified reporter" grep -qF " --reporter=list,$REP|" "$T/elog"
 check "session: the staged manifest where the kit reads it; no facts (none measured there; not the data dir's, not the caller's)" \
@@ -867,7 +916,8 @@ exports.createConnection = async (o) => {
     end: async () => undefined,
     query: async (sql) => {
       if (/^SHOW DATABASES/.test(sql)) return [db.schemas.map((n) => ({ Database: n }))];
-      if (/ps_employee/.test(sql)) return [[{ email: db.bo, gatoken: db.gatoken ?? '' }]];
+      if (/ps_employee/.test(sql) && /CONCAT\('employee'/.test(sql)) return [[{ id_employee: 1, email: db.bo, gatoken: db.gatoken ?? '', id_lang: 1 }, ...(db.extraBo || [])]];
+      if (/ps_employee/.test(sql)) return [[{ email: db.bo, gatoken: db.gatoken ?? '', id_lang: 1 }]];
       if (/ps_gdpr_approval/.test(sql)) {
         const m = sql.match(/x\.id_customer = (\d+)\)/);
         if (!m || !/is_mandatory = 1 AND ga\.type = 'default'/.test(sql)) throw new Error('unexpected gdpr SQL ' + sql);
@@ -932,6 +982,11 @@ JS
   eq "session-env: multi-customer pool" "$rc" "0"
   check "session-env: AUTOTEST_SHOPPER_POOL keeps only dev-set customers with GDPR approvals" \
     grep -qx 'AUTOTEST_SHOPPER_POOL=customer2@example.test,customer5@example.test,customer9@example.test' <<<"$out"
+  check "session-env: one employee => no AUTOTEST_BO_POOL" test -z "$(grep AUTOTEST_BO_POOL <<<"$out")"
+  senv '{"schemas":["alpha_test"],"bo":"employee1@example.test","fo":"customer2@example.test","lastname":"Autotestabcdefghijklmnop","extraBo":[{"id_employee":3,"email":"employee3@example.test","gatoken":"","id_lang":1},{"id_employee":4,"email":"employee4@example.test","gatoken":"ABC","id_lang":1},{"id_employee":5,"email":"autotest-login@example.test","gatoken":"","id_lang":1},{"id_employee":6,"email":"employee6@example.test","gatoken":"","id_lang":2},{"id_employee":7,"email":"employee7@example.test","gatoken":"","id_lang":1}]}'
+  eq "session-env: multi-employee pool" "$rc" "0"
+  check "session-env: AUTOTEST_BO_POOL keeps employee<id>@example.test SuperAdmins without 2FA in the primary's language" \
+    grep -qx 'AUTOTEST_BO_POOL=employee1@example.test,employee3@example.test,employee7@example.test' <<<"$out"
 fi
 
 # ══ the probe's OWN code (config/playwright/e2e-probe.cjs) with the real node, local listeners (item 11) ══

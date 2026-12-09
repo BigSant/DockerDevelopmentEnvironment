@@ -90,6 +90,65 @@ class PolicyTest(unittest.TestCase):
         stage=Project(self.app,'stage')
         self.assertEqual((stage.settings['PHP_OPCACHE'],stage.settings['MAIL_MODE']),('on','mailpit'))
 
+    def test_test_tmpfs_is_opt_in_and_only_ever_reaches_env_test(self):
+        limits={'PHP_MEMORY':'1g','PHP_CPUS':'1','DATABASE_MEMORY':'2g','DATABASE_CPUS':'1','WEBSERVER_MEMORY':'256m','WEBSERVER_CPUS':'1','PROXY_MEMORY':'128m','PROXY_CPUS':'0.5'}
+        self.assertEqual(resolve_policy({},'test')['TEST_TMPFS'],'off')
+        for env in ('local','stage','prod'):
+            for mode in ('cache','on','all'):
+                policy=resolve_policy({**(limits if env in ('stage','prod') else {}),'TEST_TMPFS':mode},env)
+                self.assertEqual((policy['TEST_TMPFS'],policy['TEST_TMPFS_DB_SIZE'],policy['TEST_TMPFS_CACHE_SIZE']),('off','',''),(env,mode))
+        cache=resolve_policy({'TEST_TMPFS':'cache'},'test')
+        self.assertEqual((cache['TEST_TMPFS'],cache['TEST_TMPFS_DB_SIZE'],cache['TEST_TMPFS_CACHE_SIZE']),('cache','','512m'))
+        full=resolve_policy({'TEST_TMPFS':'all','DATABASE_MEMORY':'3g'},'test')
+        self.assertEqual((full['TEST_TMPFS'],full['TEST_TMPFS_DB_SIZE']),('on','6144m'),'twice DATABASE_MEMORY')
+        self.assertEqual(resolve_policy({'TEST_TMPFS':'on','DATABASE_MEMORY':'256m'},'test')['TEST_TMPFS_DB_SIZE'],'1024m','at least 1g')
+        self.assertEqual(resolve_policy({'TEST_TMPFS':'on','TEST_TMPFS_DB_SIZE':'8g','TEST_TMPFS_CACHE_SIZE':'1g'},'test')['TEST_TMPFS_DB_SIZE'],'8g')
+        with self.assertRaisesRegex(ValueError,'TEST_TMPFS must be one of'):
+            resolve_policy({'TEST_TMPFS':'yes'},'test')
+        with self.assertRaisesRegex(ValueError,'TEST_TMPFS_DB_SIZE must be at least 64m'):
+            resolve_policy({'TEST_TMPFS':'on','TEST_TMPFS_DB_SIZE':'32m'},'test')
+        with self.assertRaisesRegex(ValueError,'Invalid size'):
+            resolve_policy({'TEST_TMPFS':'cache','TEST_TMPFS_CACHE_SIZE':'lots'},'test')
+
+    def test_test_tmpfs_overlay_moves_the_cache_and_the_test_database_into_memory_with_their_caps(self):
+        from project_test_tmpfs import overlay_text
+        model={'services':{
+            'php-fpm':{'mem_limit':str(1536*2**20),'volumes':[{'type':'bind','source':'/w/app','target':'/var/www/html/'}]},
+            'cron':{'mem_limit':str(512*2**20),'volumes':[{'type':'bind','source':'/w/app','target':'/var/www/html'}]},
+            'webserver':{'mem_limit':str(256*2**20),'volumes':[{'type':'bind','source':'/w/app','target':'/var/www/html/'}]},
+            'database':{'mem_limit':str(2048*2**20),'user':'1000:1001','volumes':[
+                {'type':'bind','source':'/w/data/mysql/','target':'/var/lib/mysql'},
+                {'type':'bind','source':'/w/config/mysql/','target':'/etc/mysql/project.d','read_only':True}]}}}
+        self.assertIsNone(overlay_text(model,{'TEST_TMPFS':'off'},'shop-test'))
+        cache=overlay_text(model,{'TEST_TMPFS':'cache','TEST_TMPFS_CACHE_SIZE':'512m'},'shop-test')
+        self.assertNotIn('"database"',cache,'cache: the database stays on disk')
+        self.assertNotIn('"webserver"',cache,'only the services that run the shop\'s PHP')
+        self.assertIn('{"type": "volume", "source": "test_tmpfs_cache", "target": "/var/www/html/var/cache"}',cache)
+        self.assertIn(f'    mem_limit: {(1536+512)*2**20}',cache)
+        self.assertIn(f'    mem_limit: {(512+512)*2**20}',cache)
+        self.assertIn('    name: "shop-test-tmpfs-cache"',cache)
+        self.assertIn('      o: "size=512m,mode=1777"',cache)
+        full=overlay_text(model,{'TEST_TMPFS':'on','TEST_TMPFS_CACHE_SIZE':'512m','TEST_TMPFS_DB_SIZE':'4g'},'shop-test')
+        database=full.split('  "database":\n')[1].split('\n  "')[0]
+        self.assertNotIn('/var/lib/mysql"',database.split('tmpfs')[0],'the data bind mount is left out')
+        self.assertIn('/etc/mysql/project.d',database)
+        self.assertIn('tmpfs: !override ["/var/lib/mysql:size=4096m,uid=1000,gid=1001,mode=0700", "/tmp:size=512m,mode=1777"]',database)
+        self.assertIn(f'mem_limit: {(2048+4096+512)*2**20}',database)
+
+    def test_test_tmpfs_reaches_the_env_test_model_and_never_local(self):
+        with (self.app/'env/common.env').open('a') as file: file.write('TEST_TMPFS=on\n')
+        local=Project(self.app).model()['services']['database']
+        self.assertFalse(local.get('tmpfs'))
+        self.assertIn('/var/lib/mysql',[v['target'].rstrip('/') for v in local['volumes']])
+        model=Project(self.app,'test').model()
+        database=model['services']['database']
+        self.assertNotIn('/var/lib/mysql',[v['target'].rstrip('/') for v in database.get('volumes',[])])
+        self.assertTrue(any(t.startswith('/var/lib/mysql:size=4096m,') for t in database['tmpfs']))
+        self.assertEqual(int(database['mem_limit']),(2048+4096+512)*2**20)
+        php=model['services']['php-fpm']
+        self.assertIn('/var/www/html/var/cache',[v['target'] for v in php['volumes'] if v.get('type')=='volume'])
+        self.assertEqual(model['volumes']['test_tmpfs_cache']['driver_opts']['type'],'tmpfs')
+
     def test_import_and_test_switches_reach_the_settings(self):
         with (self.app/'env/local.env').open('a') as file:
             file.write('INTEGRATIONS_ENABLED="gtm tecdoc"\nPS_SSL=off\nPS_DATABASE_PREFIX=fs_\nTEST_COPY_EXCLUDE=/modules/x/cache\n')

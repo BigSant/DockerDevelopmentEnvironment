@@ -11,8 +11,24 @@ Every merge to `master` is released by itself once its CI passed (`.github/workf
 `## Unreleased (minor)` something new with nothing to change in projects, `## Unreleased (major)` projects must
 change (say how). An empty section still releases a patch.
 
-## Unreleased
+## Unreleased (minor)
 
+- **Opt-in `TEST_TMPFS` for `ENV=test` (`off` by default).** `cache` keeps PrestaShop's `var/cache` in a tmpfs volume
+  shared by php-fpm and cron; `on` / `all` also keeps the test database's data and `/tmp` in memory. The caps
+  (`TEST_TMPFS_CACHE_SIZE` 512m, `TEST_TMPFS_DB_SIZE` twice `DATABASE_MEMORY`, at least 1g) are added to the containers'
+  memory limits. `local`, `stage` and `prod` always resolve it to `off`. A recreated or restarted database container
+  starts empty: set it before `make test-prepare`.
+- **Pre-run unit gates are cached per input (`run-e2e.sh`, `gate-cache.cjs`).** A clean pass is kept in
+  `$DATA/.gate-cache/<sha256>` (mode, node, Playwright, the work copy, packages and environment); a later run with the
+  same inputs prints `[gate-cache] hit <sha8>` and skips the gates (a test session's later runs: 20-45 s each). Failures
+  and passes that left specs out are never kept; `AUTOTEST_GATE_CACHE=off` (`make e2e env=...`) or `TF_SKIP_GATE_CACHE=1`
+  runs them.
+- **Per-worker back-office employee pool (`AUTOTEST_BO_POOL`).** `010-e2e-session-accounts.sql`, `make autotest-prepare`
+  and `session-env.cjs` prepare up to 8 active SuperAdmins (`employee<id>@example.test`, sharing `BO_PASSWORD`, the
+  primary's language and landing tab, no Google Authenticator token; `BO_USER` first and unchanged) and expose
+  `AUTOTEST_BO_POOL` when more than one exists; `run-e2e.sh` passes it to the framework. Both pools now leave an account
+  that already has another `@example.test` address (a seeded test customer or employee) with its own address and
+  password.
 - **`ENV=test` defaults to full caching and high-throughput web/DB tuning for fast e2e runs.** `ENV=test` runs a frozen
   copy of the shop, so `CACHE_MODE=auto` now resolves to `on` there (`PHP_OPCACHE=on`,
   `PHP_OPCACHE_VALIDATE_TIMESTAMPS=off`, `PHP_APCU=on`, `PS_SMARTY_CACHE=on`, `PS_SMARTY_COMPILE=never`,

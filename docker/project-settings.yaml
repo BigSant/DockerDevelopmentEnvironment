@@ -32,6 +32,12 @@ services:
       # ENV=test's hostname on the host: on (default; /etc/hosts entry and host Nginx route) or off (reached only
       # inside the project network, as Playwright reaches it: a server's test session).
       TEST_HOST_ROUTE: ${TEST_HOST_ROUTE-}
+      # ENV=test only, opt-in: off (default), cache (PrestaShop's var/cache in memory) or on / all (var/cache and the
+      # test database's data and tmp in memory). The sizes cap each tmpfs and are added to the container's memory limit;
+      # empty: TEST_TMPFS_DB_SIZE twice DATABASE_MEMORY (at least 1g), TEST_TMPFS_CACHE_SIZE 512m.
+      TEST_TMPFS: ${TEST_TMPFS-}
+      TEST_TMPFS_DB_SIZE: ${TEST_TMPFS_DB_SIZE-}
+      TEST_TMPFS_CACHE_SIZE: ${TEST_TMPFS_CACHE_SIZE-}
       # setup-server's test session: on confines ENV=test (project_isolation); the caller's specs, their configuration
       # and the shop code come from these absolute data directories outside the project.
       TEST_SESSION: ${TEST_SESSION-}

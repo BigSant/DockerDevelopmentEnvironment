@@ -147,9 +147,8 @@ sql() { printf '%s\n%s\n' "$DB_PASS" "$1" | dk exec -i "$DB_CT" sh -c 'IFS= read
 
 # ── 4. Read-only checks on the test database ─────────────────────────────────────────────────────
 BO_ID="$(sql "SELECT id_employee FROM \`${PREFIX}employee\` WHERE active=1 AND id_profile=1 ORDER BY id_employee LIMIT 1")"
-FO_IDS="$(sql "SELECT c.id_customer FROM \`${PREFIX}customer\` c WHERE c.active=1 AND c.is_guest=0 AND c.deleted=0 AND EXISTS (SELECT 1 FROM \`${PREFIX}address\` a WHERE a.id_customer=c.id_customer AND a.deleted=0) ORDER BY c.id_customer LIMIT 8")"
-FO_ID="$(head -n 1 <<<"$FO_IDS")"
-[[ "$BO_ID" =~ ^[0-9]+$ && "$FO_ID" =~ ^[0-9]+$ ]] || die "no active SuperAdmin employee or customer with an address in $DB_NAME"
+FO_ID="$(sql "SELECT c.id_customer FROM \`${PREFIX}customer\` c WHERE c.active=1 AND c.is_guest=0 AND c.deleted=0 AND EXISTS (SELECT 1 FROM \`${PREFIX}address\` a WHERE a.id_customer=c.id_customer AND a.deleted=0) ORDER BY c.id_customer LIMIT 1" | head -n 1)"
+[[ "$BO_ID" =~ ^[0-9]+$ && "$FO_ID" =~ ^[0-9]+$ ]] || die "no active SuperAdmin employee or customer with an address in $DB_NAME (with TEST_TMPFS=on the test database lives in memory: a recreated or restarted database container starts empty - run make test-prepare again)"
 # The accounts the framework signs in with get @example.test addresses in the write transaction below (a server
 # backup loaded as is keeps real ones): a real address would let shoputils POST the BO login to a CRM and
 # the shop mail a real person. Two separate, anchored checks of what is written (x@example.test.other.lt is NOT one).
@@ -157,7 +156,22 @@ BO_EMAIL="employee${BO_ID}@example.test"
 FO_EMAIL="customer${FO_ID}@example.test"
 is_dev_email "$BO_EMAIL" || die "refusing: the BO account address '$BO_EMAIL' is not a dev-set @example.test one"
 is_dev_email "$FO_EMAIL" || die "refusing: the FO account address '$FO_EMAIL' is not a dev-set @example.test one"
-# Optional per-worker shopper pool: up to 8 active non-guest customers with an address, all sharing FO_PASSWORD.
+# The optional per-worker pools, up to 8 accounts each, the primary first: shoppers (active non-guest customers with an
+# address) sharing FO_PASSWORD, back-office employees (active SuperAdmins) sharing BO_PASSWORD. An account that already
+# has a dev-set address other than <kind><id>@example.test is a seeded test account of its own (a project's checkout
+# customer, a login test employee) and keeps its address and password.
+FO_IDS="$(sql "SELECT c.id_customer FROM \`${PREFIX}customer\` c WHERE c.active=1 AND c.is_guest=0 AND c.deleted=0 AND EXISTS (SELECT 1 FROM \`${PREFIX}address\` a WHERE a.id_customer=c.id_customer AND a.deleted=0) AND (c.email NOT LIKE '%@example.test' OR c.email=CONCAT('customer', c.id_customer, '@example.test') OR c.id_customer=${FO_ID}) ORDER BY c.id_customer LIMIT 8")"
+BO_IDS="$(sql "SELECT e.id_employee FROM \`${PREFIX}employee\` e WHERE e.active=1 AND e.id_profile=1 AND (e.email NOT LIKE '%@example.test' OR e.email=CONCAT('employee', e.id_employee, '@example.test') OR e.id_employee=${BO_ID}) ORDER BY e.id_employee LIMIT 8")"
+BO_EXTRA_IDS=()
+BO_POOL_LIST="$BO_EMAIL"
+while IFS= read -r extra_id; do
+  [ -n "$extra_id" ] && [ "$extra_id" != "$BO_ID" ] || continue
+  [[ "$extra_id" =~ ^[0-9]+$ ]] || die "unexpected employee id '$extra_id' in $DB_NAME"
+  extra_email="employee${extra_id}@example.test"
+  is_dev_email "$extra_email" || die "refusing: pool employee address '$extra_email' is not a dev-set @example.test one"
+  BO_EXTRA_IDS+=("$extra_id")
+  BO_POOL_LIST="${BO_POOL_LIST},${extra_email}"
+done <<<"$BO_IDS"
 FO_EXTRA_IDS=()
 FO_POOL_LIST="$FO_EMAIL"
 while IFS= read -r extra_id; do
@@ -253,6 +267,15 @@ IFS=';' read -ra PFX <<<"$PREFIXES"
 for p in "${PFX[@]}"; do
   WL+="UPDATE \`${PREFIX}configuration\` SET value=CONCAT(COALESCE(value, ''), ';${p}') WHERE name='PS_GEOLOCATION_WHITELIST' AND CONCAT(';', COALESCE(value, ''), ';') NOT LIKE '%;${p};%';"$'\n'
 done
+# The pool's employees sign in like the primary one: its language and landing tab, no Google Authenticator token
+# (when the shop has the column).
+GATOKEN="$(sql "SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='${PREFIX}employee' AND COLUMN_NAME='gatoken'")"
+CLEAR_GATOKEN=""
+if [ "$GATOKEN" = 1 ]; then CLEAR_GATOKEN=", e.gatoken=''"; fi
+BO_POOL_SQL=""
+for extra_id in "${BO_EXTRA_IDS[@]}"; do
+  BO_POOL_SQL+="UPDATE \`${PREFIX}employee\` e JOIN (SELECT id_lang, default_tab FROM \`${PREFIX}employee\` WHERE id_employee=${BO_ID} LIMIT 1) p SET e.email='employee${extra_id}@example.test', e.passwd='${BO_HASH}', e.id_lang=p.id_lang, e.default_tab=p.default_tab${CLEAR_GATOKEN} WHERE e.id_employee=${extra_id};"$'\n'
+done
 FO_POOL_SQL=""
 for extra_id in "${FO_EXTRA_IDS[@]}"; do
   FO_POOL_SQL+="UPDATE \`${PREFIX}customer\` SET email='customer${extra_id}@example.test', passwd='${FO_HASH}' WHERE id_customer=${extra_id};"$'\n'
@@ -260,7 +283,7 @@ done
 sql "START TRANSACTION;
 UPDATE \`${PREFIX}employee\` SET email='${BO_EMAIL}', passwd='${BO_HASH}' WHERE id_employee=${BO_ID};
 UPDATE \`${PREFIX}customer\` SET email='${FO_EMAIL}', passwd='${FO_HASH}', lastname='${MARKER}' WHERE id_customer=${FO_ID};
-${FO_POOL_SQL}UPDATE \`${PREFIX}configuration\` SET value='1' WHERE name='PS_SHOP_ENABLE';
+${BO_POOL_SQL}${FO_POOL_SQL}UPDATE \`${PREFIX}configuration\` SET value='1' WHERE name='PS_SHOP_ENABLE';
 ${WL}COMMIT;"
 
 # ── 7b. The shop's rate-limit counters: a module that counts requests per client address keeps them in
@@ -283,7 +306,10 @@ for key in AUTOTEST_MAIL_CHECK_URL AUTOTEST_MAIL_CHECK_KEY; do
 done
 POOL_ENV=()
 if [ "${#FO_EXTRA_IDS[@]}" -gt 0 ]; then
-  POOL_ENV=(AUTOTEST_SHOPPER_POOL "$FO_POOL_LIST")
+  POOL_ENV+=(AUTOTEST_SHOPPER_POOL "$FO_POOL_LIST")
+fi
+if [ "${#BO_EXTRA_IDS[@]}" -gt 0 ]; then
+  POOL_ENV+=(AUTOTEST_BO_POOL "$BO_POOL_LIST")
 fi
 write_env_atomic "$STATE/autotest.env" \
   BO_PATH "$ADMIN_DIR" BO_USER "$BO_EMAIL" BO_PASSWORD "$BO_PASS" FO_USER "$FO_EMAIL" FO_PASSWORD "$FO_PASS" \

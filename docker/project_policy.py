@@ -55,6 +55,8 @@ DEFAULTS = {
     'WEBSERVICE_TIMEOUT': '',
     # The project's Playwright workers of an e2e run when the run names none (E2E_WORKERS_DEFAULT per environment).
     'AUTOTEST_WORKERS_DEFAULT': '',
+    # ENV=test only (project_test_tmpfs): off, cache (var/cache) or on / all (var/cache and the database's data and tmp).
+    'TEST_TMPFS': 'off', 'TEST_TMPFS_DB_SIZE': '', 'TEST_TMPFS_CACHE_SIZE': '',
 }
 
 # <SERVICE>_MEMORY / <SERVICE>_CPUS with local-machine defaults; stage/prod set them per server.
@@ -158,6 +160,29 @@ def derived_buffer_pool(memory_mb):
     ceiling = int(memory_mb * 0.7)
     step = 1024 if ceiling >= 1024 else 128
     return max(64, ceiling // step * step)
+
+
+TEST_TMPFS_CACHE_DEFAULT = '512m'
+
+
+def resolve_test_tmpfs(values, environment):
+    """TEST_TMPFS of ENV=test (off | cache | on, all = on) and its sizes; every other environment resolves to off: the
+    copy's caches and database in memory are an e2e speed-up only, never local work or a server's data. The database
+    tmpfs defaults to twice DATABASE_MEMORY (at least 1 GiB), the cache tmpfs to TEST_TMPFS_CACHE_DEFAULT."""
+    mode = choice(values, 'TEST_TMPFS', ('off', 'cache', 'on', 'all'))
+    mode = 'off' if environment != 'test' else ('on' if mode == 'all' else mode)
+    values['TEST_TMPFS'] = mode
+    if mode == 'off':
+        values['TEST_TMPFS_DB_SIZE'] = values['TEST_TMPFS_CACHE_SIZE'] = ''
+        return
+    values['TEST_TMPFS_CACHE_SIZE'] = values['TEST_TMPFS_CACHE_SIZE'] or TEST_TMPFS_CACHE_DEFAULT
+    if mode == 'on':
+        values['TEST_TMPFS_DB_SIZE'] = values['TEST_TMPFS_DB_SIZE'] or f"{max(1024, 2 * int(megabytes(values['DATABASE_MEMORY'])))}m"
+    else:
+        values['TEST_TMPFS_DB_SIZE'] = ''
+    for name in ('TEST_TMPFS_DB_SIZE', 'TEST_TMPFS_CACHE_SIZE'):
+        if values[name] and megabytes(values[name]) < 64:
+            raise ValueError(f'{name} must be at least 64m')
 
 
 def resolve_resources(settings, values, environment):
@@ -341,6 +366,7 @@ def resolve_policy(settings, environment):
     elif values['XDEBUG_MODE']:
         raise ValueError('XDEBUG_MODE applies to local/test only; stage/prod images have no Xdebug')
     resolve_resources(settings, values, environment)
+    resolve_test_tmpfs(values, environment)
     for name in ('PHP_FPM_MAX_CHILDREN', 'PHP_FPM_START_SERVERS', 'PHP_FPM_MIN_SPARE_SERVERS',
                  'PHP_FPM_MAX_SPARE_SERVERS', 'PHP_FPM_MAX_REQUESTS'):
         if not re.fullmatch(r'\d+', values[name]) or not 0 <= int(values[name]) <= 100000:

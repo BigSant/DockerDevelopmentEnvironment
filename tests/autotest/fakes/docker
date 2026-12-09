@@ -114,6 +114,8 @@ case "$1 ${2:-}" in
       "SELECT DATABASE()") echo alpha_test ;;
       *"shop_url"*"domain<>"*) echo "${FAKE_SHOP_URL_BAD:-0}" ;;
       *"shop_url"*) echo 1 ;;
+      *"information_schema.COLUMNS"*"gatoken"*) echo "${FAKE_GATOKEN:-0}" ;;
+      *"SELECT e.id_employee"*) printf '%b\n' "${FAKE_BO_IDS:-1}" ;;
       *"SELECT id_employee"*) echo 1 ;;
       *"SELECT c.id_customer"*) printf '%b\n' "${FAKE_FO_IDS:-2}" ;;
       *"FROM \`ps_employee\` WHERE id_employee"*) echo "${FAKE_BO_EMAIL:-admin@example.test}" ;;

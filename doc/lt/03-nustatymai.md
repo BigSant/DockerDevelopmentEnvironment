@@ -195,6 +195,9 @@ Keliai `SCHEMA_DIRECTORY`, `POST_IMPORT_SQL_DIRECTORY`, `FIXTURES_DIRECTORY` ska
 | `TEST_COPY_EXCLUDE` | Tuščias | Keliai parduotuvėje per tarpus, kurių nekopijuoti į `ENV=test` kopiją, pvz. `/modules/genericsync/cache`. PrestaShop kopija visada praleidžia `var/cache`, `var/logs`, `cache`; generic aplikacijos savo cache katalogus išvardina čia. |
 | `TEST_TLS` | `mkcert` | `ENV=test` sertifikatas: `mkcert` arba `self-signed` (serveryje, be root diegimo). |
 | `TEST_HOST_ROUTE` | `on` | `ENV=test` domenas hoste: `on` (hosts įrašas ir host Nginx) arba `off` (tik projekto tinkle: jokių publikuotų portų, tinklas `internal`). |
+| `TEST_TMPFS` | `off` | Tik `ENV=test`, pasirinktinai: `cache` – PrestaShop `var/cache` atmintyje (tmpfs, bendras php-fpm ir cron), `on` / `all` – dar ir testų DB duomenys bei `/tmp`. Kitose aplinkose visada `off`. Konteinerio atminties riba padidinama tmpfs dydžiu. Perkurtas ar perkrautas DB konteineris prasideda tuščias – nustatykite prieš `make test-prepare`. |
+| `TEST_TMPFS_DB_SIZE` | 2 × `DATABASE_MEMORY` (min. `1g`) | `TEST_TMPFS=on` DB tmpfs riba. |
+| `TEST_TMPFS_CACHE_SIZE` | `512m` | `var/cache` tmpfs riba. |
 | `PLAYWRIGHT_MEMORY` / `PLAYWRIGHT_CPUS` | 1152 MB + 448 MB kiekvienam workeriui / workerių skaičius + 1 (3 workeriai: `2496m` / `4`, 1 workeris: `1600m` / `2`) | Playwright konteinerio ribos (`make e2e`, ir `url=`); numatytos skaičiuojamos iš paleidimo workerių. |
 | `AUTOTEST_WORKERS_DEFAULT` | `ENV=test`: `3`, kitur `1` | Playwright workeriai, kai paleidimas jų nenurodo (`make autotest-e2e workers=N` – paleidimo `AUTOTEST_WORKERS`, 1–8). |
 | `MOCK_MEMORY` / `MOCK_CPUS` | `512m` / `0.5` | `ENV=test` imitatoriaus (`mock`, WireMock) konteinerio ribos. JVM heap'as – 60 % ribos, kad tilptų pilnas užklausų žurnalas (10000 įrašų); serveris su daugiau atminties gali ją padidinti `env/test.env`. |

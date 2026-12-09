@@ -20,7 +20,8 @@ SECTIONS = (
     ('Backup server', ('BACKUP_SSH', 'BACKUP_SERVER_PROJECT', 'BACKUP_SSH_KEY')),
     ('Runtime', ('CACHE_MODE', 'MAIL_MODE', 'HTTP_FORCE_HTTPS', 'PRODUCT_IMAGE_FALLBACK')),
     ('Tools', ('PROJECT_COMPOSE_FILES', 'PHPSTAN_BASELINE_FILE', 'PLAYWRIGHT_COMMAND', 'E2E_SHOP', 'E2E_STAGE_HOSTS')),
-    ('Test copy', ('APP_SOURCE_DIRECTORY', 'DATA_DIRECTORY', 'TEST_TLS', 'TEST_HOST_ROUTE', 'TEST_ANONYMIZE', 'TEST_DB_DEFAULT')),
+    ('Test copy', ('APP_SOURCE_DIRECTORY', 'DATA_DIRECTORY', 'TEST_TLS', 'TEST_HOST_ROUTE', 'TEST_TMPFS', 'TEST_TMPFS_DB_SIZE', 'TEST_TMPFS_CACHE_SIZE',
+                   'TEST_ANONYMIZE', 'TEST_DB_DEFAULT')),
 )
 SECTION = {key: index for index, (_, keys) in enumerate(SECTIONS) for key in keys}
 ORDER = {key: position for _, keys in SECTIONS for position, key in enumerate(keys)}

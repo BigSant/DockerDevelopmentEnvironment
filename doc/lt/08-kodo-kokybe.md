@@ -220,6 +220,10 @@ Kaip paleidžiama:
   konteinerio starto: `make e2e` atnaujina jo laiką prieš pat `docker compose run`, todėl ilgas `tf resolve` lėtame
   kompiuteryje jo nebepasendina. Leidimas lieka vienkartinis, skirtas tik tam paleidimui, ir atnaujinamas tik esamas
   taisyklingas failas (ne nuoroda);
+- sėkmingai praėję vartai įsimenami pagal įvesčių SHA-256 (`$DATA/.gate-cache/`: režimas, node, Playwright, darbo
+  kopija, paketai ir aplinka): vėlesnis paleidimas su tomis pačiomis įvestimis rašo `[gate-cache] hit <sha8>` ir vartų
+  nebeleidžia (testų sesijos pakartotiniai paleidimai). Nepavykę vartai ar vartai, po kurių specas buvo praleistas,
+  neįsimenami; `env="AUTOTEST_GATE_CACHE=off"` (arba `TF_SKIP_GATE_CACHE=1`) vartus paleidžia visada;
 - `SHOP_CONFIG_DIR` visada `<work>/playwright` – ir STAGE/LIVE (`url=`) paleidimuose;
 - `make autotest-e2e` sukuria bendrą paleidimo ataskaitą `.generated/test/data/playwright/report/` (`tf report`, hoste
   reikia `python3`); ataskaitos klaida paleidimo rezultato nekeičia;
