@@ -13,6 +13,36 @@ change (say how). An empty section still releases a patch.
 
 ## Unreleased
 
+- **`ENV=test` defaults to full caching and high-throughput web/DB tuning for fast e2e runs.** `ENV=test` runs a frozen
+  copy of the shop, so `CACHE_MODE=auto` now resolves to `on` there (`PHP_OPCACHE=on`,
+  `PHP_OPCACHE_VALIDATE_TIMESTAMPS=off`, `PHP_APCU=on`, `PS_SMARTY_CACHE=on`, `PS_SMARTY_COMPILE=never`,
+  `PS_ASSET_CACHE=on`, `opcache.enable_file_override=1`, `realpath_cache_size=16M`) while keeping `XDEBUG_MODE=off` and
+  allowing an explicit `CACHE_MODE=off` in `env/test.env`. `ENV=test` sizes PHP-FPM at `96m` per child (10 pre-forked
+  workers at `1536m`, 5 at `1g`, with `start/min/max_spare = max_children` when unoverridden so bursts pay zero fork
+  latency). Apache disables `mod_deflate` and `proxy_fcgi:trace2` in `ENV=test` and drops `proxy-initial-not-pooled`;
+  `nginx-proxy` enables `http2 on;` and `proxy_buffering on;` and turns off `gzip` in `ENV=test`; MySQL and MariaDB
+  apply `ENV=test`-only `zz-test.cnf` (`innodb_doublewrite = OFF`, `innodb_flush_log_at_trx_commit = 0`,
+  `tmp_table_size = 128M`, `max_heap_table_size = 128M`) without touching `local`, `stage`, or `prod`.
+- **Per-worker e2e shopper pool (`AUTOTEST_SHOPPER_POOL`).** `010-e2e-session-accounts.sql`, `make autotest-prepare`,
+  and `session-env.cjs` now prepare up to 8 active non-guest shoppers with an address (`customer<id>@example.test`,
+  sharing `FO_PASSWORD`, with mandatory GDPR approvals) and expose `AUTOTEST_SHOPPER_POOL` when more than one exists.
+- **`make test kind=psalm-taint` (and `make psalm`) detects OOM kills, 0-file runs, and empty/missing reports.** Psalm
+  restarts PHP in a child process, so an out-of-memory SIGKILL (status 9 or 137) now prints an explicit OOM message with
+  available container memory. Both the `taint` target and `kind=psalm-taint` now fail instead of reporting green when
+  Psalm analyses 0 files (`No files analyzed`), writes no valid JSON list to `taint-report.json`, or exits non-zero with
+  no reported issues under `module=`/`changed=`.
+- **`make test kind=phpstan` default config bootstraps PrestaShop and keeps JSON stdout clean.** The default
+  `phpstan.neon` now includes `bootstrapFiles` (`/var/www/html/config/defines.inc.php`, `/var/www/html/config/autoload.php`),
+  and `php-phpstan/entrypoint.sh` writes its `[init] Generated phpstan.neon...` line to stderr so JSON output is never
+  corrupted.
+- **`make autotest-prepare` warm-up catches PHP/PrestaShop fatal errors in 2xx bodies.** Even when PHP emits an error
+  after headers were sent (HTTP 200), `shop_error.py --check-body` detects PHP Fatal/Parse/Uncaught errors, Symfony
+  exception pages, and `[PrestaShopException]`/`request.CRITICAL`, prints the redacted snippet and `var/logs` lines,
+  and exits 4.
+- **`setup_self_update.check_target` explicitly checks `VERSION` downgrades.** Moving to a commit whose `VERSION` is
+  lower than the current `VERSION` is refused even on a descendant commit unless forced (`SETUP_ALLOW_DOWNGRADE=1` /
+  `--allow-downgrade`).
+
 ## 10.5.0
 
 - **`make test kind=phpstan` (and `make phpstan`) analyses the whole shop again, without false constant errors.**
