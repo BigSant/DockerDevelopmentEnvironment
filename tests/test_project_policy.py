@@ -37,9 +37,24 @@ class PolicyTest(unittest.TestCase):
     def test_defaults_and_hybrids_do_not_change_identity_mail_or_images(self):
         for env in ('local','test','stage','prod'):
             policy=resolve_policy({'PHP_MEMORY':'1g','PHP_CPUS':'1','DATABASE_MEMORY':'2g','DATABASE_CPUS':'1','WEBSERVER_MEMORY':'256m','WEBSERVER_CPUS':'1','PROXY_MEMORY':'128m','PROXY_CPUS':'0.5'} if env in ('stage','prod') else {},env)
-            self.assertEqual(policy['CACHE_MODE'], 'off' if env in ('local','test') else 'on')
+            self.assertEqual(policy['CACHE_MODE'], 'off' if env == 'local' else 'on')
+            self.assertEqual(policy['PHP_OPCACHE_VALIDATE_TIMESTAMPS'], 'on' if env == 'local' else 'off')
+            self.assertEqual(policy['PHP_OPCACHE_FILE_OVERRIDE'], '1' if env == 'test' else '0')
+            self.assertEqual(policy['PHP_REALPATH_CACHE_SIZE'], '16M' if env == 'test' else '4096K')
             self.assertEqual(policy['MAIL_MODE'], 'preserve' if env=='prod' else 'off')
             self.assertEqual(policy['PRODUCT_IMAGE_FALLBACK'], 'on' if env in ('local','test') else 'off')
+        # ENV=test defaults to full caching with Xdebug off, while allowing explicit CACHE_MODE=off override.
+        test_default = resolve_policy({}, 'test')
+        self.assertEqual((test_default['CACHE_MODE'], test_default['PHP_OPCACHE'], test_default['PHP_APCU'],
+                          test_default['PS_SMARTY_CACHE'], test_default['PS_SMARTY_COMPILE'], test_default['PS_ASSET_CACHE'],
+                          test_default['PHP_OPCACHE_VALIDATE_TIMESTAMPS'], test_default['PHP_OPCACHE_FILE_OVERRIDE'],
+                          test_default['PHP_REALPATH_CACHE_SIZE'], test_default['XDEBUG_MODE']),
+                         ('on', 'on', 'on', 'on', 'never', 'on', 'off', '1', '16M', 'off'))
+        test_uncached = resolve_policy({'CACHE_MODE': 'off'}, 'test')
+        self.assertEqual((test_uncached['CACHE_MODE'], test_uncached['PHP_OPCACHE'], test_uncached['PHP_APCU'],
+                          test_uncached['PS_SMARTY_CACHE'], test_uncached['PS_SMARTY_COMPILE'], test_uncached['PS_ASSET_CACHE'],
+                          test_uncached['PHP_OPCACHE_FILE_OVERRIDE']),
+                         ('off', 'off', 'off', 'off', 'check', 'off', '0'))
         self.assertEqual(resolve_policy({'SERVICES':'pma mailpit'},'local')['MAIL_MODE'],'mailpit')
         self.assertEqual(resolve_policy({},'test')['WEBSERVICE_TIMEOUT'],'330')
         from project_policy import derived_buffer_pool
@@ -179,3 +194,29 @@ class PolicyTest(unittest.TestCase):
         logs(project,'php-fpm',True,25)
         self.assertEqual(project.run.call_args.args[0],['logs','--tail','25','--follow','php-fpm'])
         with self.assertRaisesRegex(ValueError,'not enabled'): restart(project,'not-a-service')
+
+    def test_env_test_web_and_database_speed_tuning_leaves_stage_and_prod_safe(self):
+        apache = (ROOT / 'docker/docker/apache/conf/httpd.custom.conf').read_text()
+        self.assertIn("%{ENV:ENV_PROFILE} != 'local' && %{ENV:ENV_PROFILE} != 'test'", apache)
+        self.assertIn("%{ENV:CACHE_MODE} == 'off' && %{ENV:ENV_PROFILE} == 'local'", apache)
+        self.assertNotIn('proxy-initial-not-pooled', apache)
+
+        sites = (ROOT / 'docker/docker/nginx-proxy/conf/sites.conf').read_text()
+        self.assertIn('http2 on;', sites)
+        self.assertEqual(sites.count('proxy_buffering on;'), 2)
+        self.assertNotIn('proxy_buffering off;', sites)
+
+        nginx_init = (ROOT / 'docker/docker/nginx-proxy/conf/init.sh').read_text()
+        self.assertIn('if [[ "${SETUP_ENV:-}" == test ]]; then', nginx_init)
+        self.assertIn('gzip off;', nginx_init)
+
+        php_ini = (ROOT / 'docker/runtime/php-policy/90-cache.ini').read_text()
+        self.assertIn('opcache.enable_file_override = ${PHP_OPCACHE_FILE_OVERRIDE}', php_ini)
+        self.assertIn('realpath_cache_size = ${PHP_REALPATH_CACHE_SIZE}', php_ini)
+
+        db_entry = (ROOT / 'docker/runtime/database-entrypoint.sh').read_text()
+        self.assertIn('if [ "${SETUP_ENV:-}" = test ]; then', db_entry)
+        for directive in ('innodb_doublewrite = OFF', 'innodb_flush_log_at_trx_commit = 0',
+                          'tmp_table_size = 128M', 'max_heap_table_size = 128M'):
+            self.assertIn(directive, db_entry)
+        self.assertIn('rm -f /etc/mysql/setup.r/zz-test.cnf', db_entry)

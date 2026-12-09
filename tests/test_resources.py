@@ -74,13 +74,21 @@ class ResourcePolicyTest(unittest.TestCase):
                 resolve_policy({'AUTOTEST_WORKERS': bad}, 'test')
 
     def test_test_keeps_children_for_parallel_e2e_workers(self):
-        # ENV=test's PHP_MEMORY default (1536m) keeps 8 FPM children beside a 512 MB OPcache, 11 without it.
-        values = resolve_policy({'PHP_OPCACHE': 'on'}, 'test')
-        self.assertEqual((values['PHP_MEMORY'], values['PHP_OPCACHE_MEMORY'], values['PHP_FPM_MAX_CHILDREN']),
-                         ('1536m', '512m', '8'))
-        self.assertEqual(resolve_policy({}, 'test')['PHP_FPM_MAX_CHILDREN'], '11')
-        # An explicit limit wins; the other services keep the local defaults.
-        self.assertEqual(resolve_policy({'PHP_MEMORY': '1g', 'PHP_OPCACHE': 'on'}, 'test')['PHP_FPM_MAX_CHILDREN'], '4')
+        # ENV=test defaults to CACHE_MODE=on, PHP_MEMORY=1536m and 96m per FPM child: 10 pre-forked children beside
+        # a 512 MB OPcache, 14 with CACHE_MODE=off; 5 pre-forked children even at 1g.
+        values = resolve_policy({}, 'test')
+        self.assertEqual((values['PHP_MEMORY'], values['PHP_OPCACHE_MEMORY'], values['PHP_FPM_PROCESS_MEMORY'],
+                          values['PHP_FPM_MAX_CHILDREN'], values['PHP_FPM_START_SERVERS'],
+                          values['PHP_FPM_MIN_SPARE_SERVERS'], values['PHP_FPM_MAX_SPARE_SERVERS']),
+                         ('1536m', '512m', '96m', '10', '10', '10', '10'))
+        self.assertEqual(resolve_policy({'CACHE_MODE': 'off'}, 'test')['PHP_FPM_MAX_CHILDREN'], '14')
+        # An explicit limit or process memory wins; explicit spare settings fall back to dynamic defaults.
+        one_gig = resolve_policy({'PHP_MEMORY': '1g'}, 'test')
+        self.assertEqual((one_gig['PHP_FPM_MAX_CHILDREN'], one_gig['PHP_FPM_START_SERVERS']), ('5', '5'))
+        self.assertEqual(resolve_policy({'PHP_MEMORY': '1g', 'PHP_FPM_PROCESS_MEMORY': '128m'}, 'test')['PHP_FPM_MAX_CHILDREN'], '4')
+        explicit_start = resolve_policy({'PHP_FPM_START_SERVERS': '3'}, 'test')
+        self.assertEqual((explicit_start['PHP_FPM_START_SERVERS'], explicit_start['PHP_FPM_MIN_SPARE_SERVERS'],
+                          explicit_start['PHP_FPM_MAX_SPARE_SERVERS']), ('3', '2', '5'))
         self.assertEqual(resolve_policy({}, 'test')['DATABASE_MEMORY'], resolve_policy({}, 'local')['DATABASE_MEMORY'])
 
     def test_test_simulator_holds_a_full_journal(self):
