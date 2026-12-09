@@ -24,7 +24,14 @@ CREDENTIAL = re.compile(r'(?i)\b(pass(?:word|wd)?|pwd|secret|token|api[_-]?key|a
                         r'(["\']?\s*(?:=>|[:=])\s*["\']?)[^\s"\'&,;<>)]+')
 USERINFO = re.compile(r'(?i)\b([a-z][a-z0-9+.-]*://)[^/\s:@]+:[^/\s@]+@')
 # Where a page that is not a Symfony error page names what went wrong (PHP's display_errors, an uncaught exception).
-MARKER = re.compile(r'(Fatal error|Parse error|Uncaught|[A-Za-z\\]*Exception\b|Warning:|Notice:)')
+MARKER = re.compile(r'(Fatal error|Parse error|Uncaught|\[PrestaShop(?:Database)?Exception\]|request\.CRITICAL:|[A-Za-z\\]*Exception\b|Warning:|Notice:)')
+# Fatal/critical errors that can appear even inside an HTTP 200 response body (after headers were sent, or display_errors).
+FATAL_BODY = re.compile(
+    r'(?:PHP\s+)?(?:Fatal|Parse)\s+error\s*:'
+    r'|\bUncaught\s+(?:PHP\s+)?(?:Error|Exception|Throwable|[A-Za-z0-9_\\]+Exception)\b'
+    r'|\[PrestaShop(?:Database)?Exception\]'
+    r'|\brequest\.CRITICAL\s*:'
+)
 
 
 def redact(text, secrets):
@@ -36,6 +43,19 @@ def redact(text, secrets):
 
 def trim(text, limit):
     return text if len(text) <= limit else text[:limit - 3] + '...'
+
+
+def plain_body(raw):
+    """HTML body without script/style/tags, normalized to single spaces."""
+    text = re.sub(r'(?is)<(script|style)\b.*?</\1\s*>', ' ', raw)
+    return ' '.join(html.unescape(re.sub(r'(?s)<[^>]*>', ' ', text)).split())
+
+
+def has_fatal_body(raw):
+    """True when a response body holds a Symfony exception page or a PHP/PrestaShop fatal/critical error."""
+    if re.search(r'(?is)<h1[^>]*exception-message[^>]*>', raw):
+        return True
+    return bool(FATAL_BODY.search(plain_body(raw)))
 
 
 def body_message(raw):
@@ -52,15 +72,21 @@ def body_message(raw):
     return text
 
 
-def main(argv):
-    secrets = [value for value in os.environ.get('SHOP_ERROR_SECRETS', '').split('\n') if len(value) >= 4]
+def read_body(path):
     try:
-        with open(argv[1], 'rb') as handle:
+        with open(path, 'rb') as handle:
             raw = handle.read(BODY_BYTES).decode('utf-8', errors='replace')
-    except (IndexError, OSError):
-        raw = ''
+    except OSError:
+        return ''
     # curl's -w adds the HTTP code as the last line: not part of the body.
-    raw = raw.rsplit('\n', 1)[0] if '\n' in raw else ''
+    return raw.rsplit('\n', 1)[0] if '\n' in raw else ''
+
+
+def main(argv):
+    if len(argv) >= 3 and argv[1] == '--check-body':
+        return 1 if has_fatal_body(read_body(argv[2])) else 0
+    secrets = [value for value in os.environ.get('SHOP_ERROR_SECRETS', '').split('\n') if len(value) >= 4]
+    raw = read_body(argv[1]) if len(argv) >= 2 else ''
     message = redact(body_message(raw), secrets)
     print(f"autotest-prepare: the shop's answer: {trim(message, BODY_CHARS) if message else '(an empty body)'}")
     lines = [line.rstrip('\r') for line in sys.stdin.read().splitlines() if line.strip()][-LOG_LINES:]

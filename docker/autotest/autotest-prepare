@@ -320,5 +320,9 @@ for path in / "$ADMIN_DIR/login"; do
     { shop_log "$since" || true; } | SHOP_ERROR_SECRETS="$DB_PASS"$'\n'"$BO_PASS"$'\n'"$FO_PASS" python3 "$HERE/shop_error.py" "$BODY" >&2 || true
     die "warm-up of $url answered '${code:-nothing}' - the database is prepared, but the shop is not serving (what it said is above)" 4
   fi
+  if ! python3 "$HERE/shop_error.py" --check-body "$BODY"; then
+    { shop_log "$since" || true; } | SHOP_ERROR_SECRETS="$DB_PASS"$'\n'"$BO_PASS"$'\n'"$FO_PASS" python3 "$HERE/shop_error.py" "$BODY" >&2 || true
+    die "warm-up of $url answered '$code' with a PHP/PrestaShop error in the body - the database is prepared, but the shop is not serving cleanly (what it said is above)" 4
+  fi
 done
 echo "autotest: BO employee #$BO_ID, FO customer #$FO_ID in $DB_NAME; web $WEB_IP; container env -> $STATE/autotest.env"

@@ -278,6 +278,14 @@ check "  ... and the kept body removed" test -z "$(ls -A "$T/tmpd")"
 prepare FAKE_HTTP=502 FAKE_BODY='Bad Gateway'
 check "a page without an exception: its text, and no log line said so" \
   test -n "$(grep -F "the shop's answer: Bad Gateway" <<<"$out")" -a -n "$(grep -F "the shop's var/logs got no ERROR or CRITICAL line during the warm-up" <<<"$out")"
+prepare FAKE_HTTP=200 FAKE_BODY='<html><body><h1>Shop</h1></body></html>'
+check "a healthy 200 HTML warm-up passes" test "$rc" = 0
+prepare FAKE_HTTP=200 FAKE_BODY='<html><body><b>Fatal error</b>: Uncaught Error: broken pw-$x in /var/www/html/x.php:7</body></html>'
+check "a 200 with a PHP Fatal error in the body is refused with exit 4 and redacted" \
+  test "$rc" = 4 -a -n "$(grep -F "the shop's answer: Fatal error : Uncaught Error: broken [redacted]" <<<"$out")" -a -z "$(grep -F 'pw-$x' <<<"$out")"
+prepare FAKE_HTTP=200 FAKE_BODY='<div>[PrestaShopException] Invalid configuration</div>'
+check "a 200 with [PrestaShopException] in the body is refused with exit 4" \
+  test "$rc" = 4 -a -n "$(grep -F "the shop's answer: [PrestaShopException] Invalid configuration" <<<"$out")"
 
 # ══ make autotest-prepare in a Server OPS test session (session-autotest-v1) ═══════════════════════════
 # setup's reading of ENV=test (make autotest-context) names the session's own specs, trusted framework, state directory
