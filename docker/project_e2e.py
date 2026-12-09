@@ -56,7 +56,9 @@ TMPFS = '/tmp:size=256m,mode=1777'
 IMAGE_PACKAGES = ('@playwright/test', 'playwright', 'playwright-core')
 # A spec file filter (Playwright takes it as a pattern on the file path), optionally :LINE.
 SPEC_FILTER = re.compile(r'[A-Za-z0-9_][A-Za-z0-9_.@/-]{0,199}(?::[0-9]{1,6})?')
-PATTERN_LIMIT = 1000
+# A grep or grep_invert: Server OPS's rerun_not_run passes the escaped titles of every test a stopped run left (hundreds;
+# its NOT_RUN_PATTERN_LIMIT is 60000), so 1000 refused large reruns. One argument stays far below Linux's 128 KiB.
+PATTERN_LIMIT = 60000
 STORAGE_ROLE = re.compile(r'[a-z][a-z0-9_-]{0,31}')
 CONTAINER_NAME = re.compile(r'[a-z0-9][a-z0-9_.-]{0,99}')
 EXTERNAL_URL = re.compile(r'https?://[A-Za-z0-9.-]+(?::[0-9]{1,5})?(?:/[A-Za-z0-9._~%/-]*)?')

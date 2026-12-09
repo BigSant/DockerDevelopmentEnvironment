@@ -23,6 +23,16 @@ from project_bootstrap import certificate_is_valid, self_signed_certificate, tes
 
 
 class E2eTest(unittest.TestCase):
+    def test_a_rerun_of_hundreds_of_not_run_titles_fits_the_grep(self):
+        """Server OPS rerun_not_run builds a grep of every title a stopped run left (up to 60000 characters)."""
+        pattern = "|".join(f"\\[CASE\\] T-{n} some long title of a case that did not run" for n in range(1000))
+        self.assertLess(len(pattern), 60000)
+        self.assertEqual(project_e2e.selection(grep=pattern), [f"--grep={pattern}"])
+        with self.assertRaisesRegex(ValueError, "grep: at most 60000 characters"):
+            project_e2e.selection(grep="x" * 60001)
+        with self.assertRaisesRegex(ValueError, "no control characters"):
+            project_e2e.selection(grep="a\nb")
+
     def setUp(self):
         scratch = ROOT / ".test-work"
         scratch.mkdir(exist_ok=True)

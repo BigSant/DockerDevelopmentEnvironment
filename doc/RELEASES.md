@@ -13,6 +13,11 @@ change (say how). An empty section still releases a patch.
 
 ## Unreleased
 
+- **A large rerun is no longer refused by `make e2e`.** Server OPS's `rerun_not_run` passes a grep of every test a
+  stopped run left (up to 60000 characters), but `make e2e` took a grep or grep_invert of at most 1000 and stopped
+  ("grep: at most 1000 characters"), so a rerun of a large timed-out run ended `error` before Playwright. The limit is
+  now 60000, still one argument far below Linux's 128 KiB.
+
 ## 10.4.0
 
 - **ENV=test gives the shop 330 s behind nginx-proxy.** `WEBSERVICE_TIMEOUT` (nginx-proxy's connect/send/read timeout,
