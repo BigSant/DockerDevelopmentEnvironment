@@ -552,19 +552,42 @@ def kind_phpstan(project, given, work, tf):
 def kind_psalm(project, given, work, tf):
     from project_commands import run_qa
     project = tool_project(project, 'php-psalm')
-    report = Path(project.process_env['PROJECT_QA_DIRECTORY']) / 'psalm/taint-report.json'
+    qa_dir = Path(project.process_env['PROJECT_QA_DIRECTORY']) / 'psalm'
+    report = qa_dir / 'taint-report.json'
+    run_log = qa_dir / 'taint-run.log'
     report.unlink(missing_ok=True)
+    run_log.unlink(missing_ok=True)
     code = 0
     try:
         run_qa(project, 'psalm')
     except subprocess.CalledProcessError as error:
         code = error.returncode or 1
     qa_output(project, 'psalm')
+    if not report.is_file():
+        print('kind=psalm-taint: Psalm produced no taint-report.json (process crashed or did not finish)',
+              file=sys.stderr, flush=True)
+        return (code or 1), [('psalm', report, None)]
+    raw = report.read_text().strip()
+    try:
+        issues = json.loads(raw) if raw else None
+    except ValueError:
+        issues = None
+    if not isinstance(issues, list):
+        print('kind=psalm-taint: taint-report.json is empty or not a JSON list (Psalm did not finish cleanly)',
+              file=sys.stderr, flush=True)
+        return (code or 1), [('psalm', report, None)]
+    if run_log.is_file() and 'No files analyzed' in run_log.read_text(errors='replace'):
+        print('kind=psalm-taint: Psalm analyzed 0 files (check projectFiles in config/psalm/psalm.xml)',
+              file=sys.stderr, flush=True)
+        return (code or 1), [('psalm', report, None)]
     paths = changed_paths(project, given, '.php')
-    if paths is None or not report.is_file():
+    if paths is None:
+        return code, [('psalm', report, None)]
+    if code and not issues:
+        print(f'kind=psalm-taint: Psalm failed (exit {code}) with no reported issues; not treating selection as clean',
+              file=sys.stderr, flush=True)
         return code, [('psalm', report, None)]
     # Psalm always analyses the whole projectFiles (a flow crosses files); the selection narrows what is reported.
-    issues = json.loads(report.read_text() or '[]')
     kept = [i for i in issues if any(str(i.get('file_path') or i.get('file_name') or '').split('/var/www/html/')[-1]
                                      .startswith(p) for p in paths)]
     selected_report = work / 'taint-report.selected.json'
