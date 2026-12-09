@@ -13,6 +13,7 @@ COPY /config/phpstan/phpstan.neon /opt/phpstan/phpstan.neon
 RUN apk add --no-cache git bash make jq
 
 COPY /docker/php-phpstan/entrypoint.sh /usr/local/bin/entrypoint.sh
+COPY /docker/php-phpstan/prestashop-constants.php /opt/phpstan/prestashop-constants.php
 RUN chmod +x /usr/local/bin/entrypoint.sh
 
 COPY /docker/php-phpstan/generate-report.sh /usr/local/bin/generate-report.sh

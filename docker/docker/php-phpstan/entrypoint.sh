@@ -21,4 +21,16 @@ NEON
     CONFIG="$PHPSTAN_REPORT_DIR/phpstan.neon"
 fi
 
+# The shop's run-time constants (_DB_PREFIX_, _MYSQL_ENGINE_, the theme and URI ones) as dynamic constants, for
+# every project's configuration as it is (prestashop-constants.php).
+CONSTANTS=/tmp/phpstan-prestashop
+if php /opt/phpstan/prestashop-constants.php /var/www/html "$CONSTANTS" > /dev/null; then
+    cat > "$CONSTANTS/phpstan.neon" <<NEON
+includes:
+    - $CONFIG
+    - $CONSTANTS/constants.neon
+NEON
+    CONFIG="$CONSTANTS/phpstan.neon"
+fi
+
 exec phpstan analyse --configuration="$CONFIG" "$@"

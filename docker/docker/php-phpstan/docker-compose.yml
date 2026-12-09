@@ -36,8 +36,10 @@ services:
       - ${PROJECT_DATA_DIRECTORY}/phpstan/:/tmp/phpstan/cache/
     # The shop is read-only, but a module that boots the PrestaShop kernel while it is analysed (autoupgrade) writes
     # var/cache: a throwaway tmpfs keeps the analysis complete without touching the shop.
+    # mode=1777: over the shop's own var/cache the tmpfs takes that directory's mode (775) as root's, so the
+    # ${HOST_UID} user could not create var/cache/prod and PHPStan stopped with an internal error.
     tmpfs:
-      - /var/www/html/var/cache
+      - /var/www/html/var/cache:mode=1777
 
   # make phpstan ps=<version>: the same PHPStan and configuration with PrestaShop <version> as /var/www/html. Built
   # per release (the runner sets PHPSTAN_PS_VERSION and PHPSTAN_PS_IMAGE) and mounts the shop's modules/, override/
