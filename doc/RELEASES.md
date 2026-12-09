@@ -13,6 +13,12 @@ change (say how). An empty section still releases a patch.
 
 ## Unreleased (minor)
 
+- **`MEDIA_SET_EXCLUDE`: what `make media-set` leaves out of its paths.** An entry with a `/` is a code tree path
+  (`img/cms/Blog/` a directory, `img/*.png` the files of one), one without a name at any depth (`*.mp4`); the same
+  characters as `MEDIA_SET_PATHS`. So a shop whose `img/cms/` holds gigabytes of videos and blog pictures keeps the rest
+  of it (new server content included) under `MEDIA_SET_MB` without listing files one by one. The rules come before the
+  paths, the mirror drops what is now excluded, the set's `.json` lists them as `excluded`, and an over-the-cap set says
+  to name fewer paths or exclude more. Empty (default): nothing changes.
 - **`make schema-resolve` and `make db-import` settle many unknown tables at once.** Besides `i`/`e`/`d`/`s` for one
   table: `n` includes a table without data (its suggested group, `empty skip`); capital `I`, `N`, `S` apply to this and
   every remaining table; a star (`i*`, `n*`, `e*`, `s*`, `d*`) applies to every remaining table of the same module (the
