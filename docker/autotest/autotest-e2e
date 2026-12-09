@@ -15,7 +15,8 @@
 # 3. a one-time grant for THIS run: tests/playwright/.autotest-run/<run id> (the e2e container sees
 #    tests/playwright READ-ONLY, so the run cannot write or alter grants), holding the run id, its
 #    creation time and the attestation's sha256; removed by a trap on every exit of this script.
-#    run-e2e.sh accepts it once, only for the run id it was started with, only for 120 s;
+#    run-e2e.sh accepts it once, only for the run id it was started with, only for 120 s - counted from
+#    the container's start: make e2e writes its time again right before it (after tf resolve and its checks);
 # 4. `make e2e` (setup) runs; this script does NOT exec it;
 # 5. stack_check AGAIN: anything different from the attestation (a dependency recreated by
 #    `compose run`, a container moved) => "RUN INVALID", a marker file next to the results, exit 3.

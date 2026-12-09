@@ -257,6 +257,49 @@ class E2eTest(unittest.TestCase):
             self.assertEqual(len(calls), count, "refused before Docker")
             self.assertEqual([name for name in os.listdir(data) if "resolved" in name], ["resolved.json"], "no temporary file left behind")
 
+    def test_a_developer_runs_grant_gets_its_time_again_right_before_the_container(self):
+        """make autotest-e2e writes the run's one-time grant before make e2e; run-e2e.sh accepts it only up to 120 s old,
+        and tf resolve alone can take longer on a loaded machine. make e2e writes its creation time again right before
+        the container starts: the same run and attestation; a grant that is not there, not exactly its three lines, of
+        another run or a link is left as it is (nothing created), and a session's run touches none."""
+        local, _ = self.project()
+        test, calls = self.project("test", command="sh /e2e/config/run-e2e.sh --server-ops-session")
+        self.framework(test)
+        run_id = "0123456789abcdef0123456789abcdef"
+        developer = f"sh /e2e/config/run-e2e.sh --run-id {run_id} --owner 1000:1000"
+        grants = project_e2e.tests_directory(test) / ".autotest-run"
+        grants.mkdir(parents=True, exist_ok=True)
+        grant = grants / run_id
+        sha = "ab" * 32
+        seen = []
+        test.run = lambda args, profiles=None: (calls.append(args), seen.append(grant.read_text() if grant.exists() else None))
+        with patch("project_testing.test_project", lambda given: test):
+            grant.write_text(f"run {run_id}\ncreated 1000\nattestation {sha}\n")
+            before = int(__import__("time").time())
+            project_e2e.run(local, command=developer)
+            run, created, attestation = seen[-1].splitlines()
+            self.assertEqual((run, attestation), (f"run {run_id}", f"attestation {sha}"))
+            self.assertGreaterEqual(int(created.split()[1]), before, "its time is the container's start, not autotest-e2e's")
+            self.assertEqual(sorted(os.listdir(grants)), [run_id], "no temporary file left behind")
+            for content in (f"run {'f' * 32}\ncreated 1000\nattestation {sha}\n",       # another run's
+                            f"run {run_id}\ncreated 1000\nattestation {sha}\nextra\n",  # not exactly its lines
+                            f"run {run_id}\ncreated soon\nattestation {sha}\n"):
+                grant.write_text(content)
+                project_e2e.run(local, command=developer)
+                self.assertEqual(seen[-1], content, "left as it is")
+            grant.unlink()
+            project_e2e.run(local, command=developer)
+            self.assertIsNone(seen[-1], "a missing grant is not created (run-e2e.sh refuses the run)")
+            target = grants / "elsewhere"
+            target.write_text(f"run {run_id}\ncreated 1000\nattestation {sha}\n")
+            grant.symlink_to(target)
+            project_e2e.run(local, command=developer)
+            self.assertEqual(target.read_text(), f"run {run_id}\ncreated 1000\nattestation {sha}\n", "a link is not followed")
+            grant.unlink(); target.unlink()
+            grant.write_text(f"run {run_id}\ncreated 1000\nattestation {sha}\n")
+            project_e2e.run(local)
+            self.assertEqual(grant.read_text(), f"run {run_id}\ncreated 1000\nattestation {sha}\n", "a session's run touches none")
+
     def test_report_add_adds_the_run_to_the_existing_report(self):
         local, _ = self.project()
         test, calls = self.project("test", command="sh /e2e/config/run-e2e.sh --server-ops-session")

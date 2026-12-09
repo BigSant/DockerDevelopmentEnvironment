@@ -44,6 +44,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 
 TESTS = 'tests/playwright'
 INSTALL_MARKER = '.setup-e2e-install'
@@ -65,6 +66,8 @@ FRAMEWORK_MOUNT = '/e2e/framework'
 MANIFEST_MOUNT = '/e2e/manifest'
 MANIFEST_FILE = 'project.json'
 RESOLVED_FILE = 'resolved.json'
+# make autotest-e2e's one-time grant for a developer's run: <tests>/.autotest-run/<run id> (autotest-e2e writes and removes it).
+GRANT_DIRECTORY = '.autotest-run'
 REPORT_MODES = ('add', 'new')
 # Playwright project names a run selects (projects=): the kit's (candidate, project, project-alone, core, ...).
 PLAYWRIGHT_PROJECT = re.compile(r'[a-z][a-z0-9_-]{0,39}')
@@ -603,6 +606,7 @@ def run(project, command=None, grep=None, grep_invert=None, files=None, json_rep
     try:
         if report:
             report.begin()
+        refresh_run_grant(test, arguments)
         test.run(['run', '--rm', *options, 'playwright', *arguments, *extra, *reporter], profiles='playwright')
         code = 0
     except subprocess.CalledProcessError as error:
@@ -619,6 +623,38 @@ def run(project, command=None, grep=None, grep_invert=None, files=None, json_rep
             # The outside-service simulator's unmatched requests (project_mock), whatever the run's exit.
             from project_mock import report as mock_report
             mock_report(test, results)
+
+
+def refresh_run_grant(test, arguments):
+    """A developer's run: make autotest-e2e's one-time grant for it (<tests>/.autotest-run/<run id>, written before
+    make e2e) gets its creation time again right before the container starts. run-e2e.sh accepts a grant only up to
+    120 s old, and tf resolve and the checks above take longer than that on a loaded machine. Only a grant that is
+    there, a regular file (not a link, in a directory that is not one) of exactly its three lines naming this run, is
+    rewritten, its run and attestation unchanged; nothing is created (a missing grant stays run-e2e.sh's refusal).
+    Whoever could rewrite it could write one: the tests directory is the host's, the container sees it read-only."""
+    if not developer_run(arguments):
+        return
+    index = arguments.index('--run-id')
+    run_id = arguments[index + 1] if index + 1 < len(arguments) else ''
+    if not re.fullmatch(r'[0-9a-f]{16,64}', run_id):
+        return
+    directory = tests_directory(test) / GRANT_DIRECTORY
+    grant = directory / run_id
+    try:
+        if directory.is_symlink() or grant.is_symlink() or not grant.is_file():
+            return
+        lines = grant.read_text().split('\n')
+    except (OSError, UnicodeDecodeError):
+        return
+    if (len(lines) != 4 or lines[3] != '' or lines[0] != f'run {run_id}' or not re.fullmatch(r'created [0-9]+', lines[1])
+            or not re.fullmatch(r'attestation [0-9a-f]{64}', lines[2])):
+        return
+    temporary = directory / f'{run_id}.tmp'  # the name autotest-e2e's trap removes as well
+    temporary.unlink(missing_ok=True)
+    descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644)
+    with os.fdopen(descriptor, 'w') as handle:
+        handle.write(f'{lines[0]}\ncreated {int(time.time())}\n{lines[2]}\n')
+    os.replace(temporary, grant)
 
 
 def clear_rate_limits(test):

@@ -37,7 +37,8 @@ egress_probe() {
 
 # consume_run_grant GRANT_DIR RUN_ID NOW CONSUMED_DIR (round 5 P2): the one-time grant make autotest-e2e
 # wrote for THIS run, in a directory this container sees READ-ONLY. It must name RUN_ID, be <= 120 s
-# old (a clock that drifted after sleep refuses - README troubleshooting) and not consumed before:
+# old (make e2e writes its time again right before the container starts, after tf resolve; a clock that
+# drifted after sleep refuses - README troubleshooting) and not consumed before:
 # the consumed marker CONSUMED_DIR/RUN_ID is created with noclobber, so a second consumer fails.
 # Prints the attestation sha256 recorded in it. Anything else => reason on stderr, return 1.
 consume_run_grant() {
@@ -97,8 +98,10 @@ EOF
 
 # tf_unit_gates MODE UNIT_CONFIG GATE_JS WORK [SPEC_DIR...] (MODE external|isolated): the contract's unit gates of MODE,
 # in its order, each as
-#   playwright test --config=UNIT_CONFIG --reporter=line,<GATE_JS's directory>/gate-report.cjs <name>.unit.spec.ts...
-#     [--grep <pattern>]
+#   playwright test --config=UNIT_CONFIG --reporter=line,<GATE_JS's directory>/gate-report.cjs --timeout=120000
+#     <name>.unit.spec.ts...
+#     [--grep <pattern>]   (with --timeout=120000: a gate test that launches Chromium on a loaded machine is not
+#     cut at Playwright's 30 s; a test that sets its own timeout keeps it)
 # without the suite's report variables (a gate reports to the console; gate-report.cjs writes its report to
 # $TMPDIR through TF_GATE_JSON, read by GATE_JS only). Never through PLAYWRIGHT_JSON_OUTPUT_FILE: the gate's unit tests
 # start nested Playwright runs with this environment, and their own JSON reports would land in the gate's file.
@@ -142,10 +145,10 @@ tf_unit_gate() {
   if [ -n "$_tf_grep" ]; then
     # shellcheck disable=SC2086
     env -u PLAYWRIGHT_JSON_OUTPUT_FILE -u PLAYWRIGHT_HTML_OUTPUT_DIR TF_GATE_JSON="$_tf_json" \
-      playwright test --config="$_tf_ucfg" --reporter="line,$_tf_rep" $_tf_files --grep="$_tf_grep" </dev/null
+      playwright test --config="$_tf_ucfg" --reporter="line,$_tf_rep" --timeout=120000 $_tf_files --grep="$_tf_grep" </dev/null
   else
     # shellcheck disable=SC2086
     env -u PLAYWRIGHT_JSON_OUTPUT_FILE -u PLAYWRIGHT_HTML_OUTPUT_DIR TF_GATE_JSON="$_tf_json" \
-      playwright test --config="$_tf_ucfg" --reporter="line,$_tf_rep" $_tf_files </dev/null
+      playwright test --config="$_tf_ucfg" --reporter="line,$_tf_rep" --timeout=120000 $_tf_files </dev/null
   fi
 }
