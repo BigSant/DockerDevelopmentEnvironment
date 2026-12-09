@@ -706,6 +706,41 @@ check "session: a hygiene offender is left out, the suite runs, the session's un
 session AUTOTEST_SESSION=on AUTOTEST_SESSION_REPORT=1 FAKE_GATE_OFFENDERS='../modules/zz/w.spec.ts'
 check "session report=add|new: in data/report's inbox, which the host adds to the run report" test "$rc" = 0 -a -s "$D/report/inbox/e2e/excluded-1.json"
 rm -r "$F/modules/zz"
+# ── the unit-gate cache: a session's later runs with the same inputs skip the gates that passed ──
+gate_rerun() {   # a session run after an earlier one: Server OPS empties $D but keeps .gate-cache (test-session)
+  : > "$T/elog"; find "$D" -mindepth 1 -maxdepth 1 ! -name .gate-cache -exec rm -rf {} +
+  out="$(env -i PATH="$E/bin:/usr/bin:/bin" HOME=/tmp "${ENVIRON[@]}" \
+    BASE_URL=https://alpha.test.local PLAYWRIGHT_JSON_OUTPUT_FILE="$D/report.json" PLAYWRIGHT_HTML_OUTPUT_DIR="$D/report" PLAYWRIGHT_HTML_OPEN=never \
+    AUTOTEST_SESSION=on "$@" sh "$RT/run-e2e.sh" --server-ops-session 2>&1)"
+  rc=$?
+}
+gates_run() { grep -c "unit.config.ts" "$T/elog"; }
+cached() { find "$D/.gate-cache" -type f 2>/dev/null | wc -l; }
+session AUTOTEST_SESSION=on
+check "gate cache: the first run runs the gates and keeps the clean pass" \
+  test "$rc" = 0 -a "$(gates_run)" = 2 -a -n "$(grep -E '\[gate-cache\] stored [0-9a-f]{8}$' <<<"$out")" -a "$(cached)" = 1
+gate_rerun
+check "gate cache: the same inputs again => [gate-cache] hit <sha8>, no gate runs, the suite does" \
+  test "$rc" = 0 -a "$(gates_run)" = 0 -a -n "$(grep -E '\[gate-cache\] hit [0-9a-f]{8} ' <<<"$out")" -a -n "$(grep "^playwright test --config=$CFG" "$T/elog")"
+gate_rerun AUTOTEST_GATE_CACHE=off
+check "gate cache: AUTOTEST_GATE_CACHE=off runs the gates" test "$rc" = 0 -a "$(gates_run)" = 2 -a -z "$(grep -F '[gate-cache]' <<<"$out")"
+gate_rerun TF_SKIP_GATE_CACHE=1
+check "gate cache: TF_SKIP_GATE_CACHE=1 runs the gates" test "$rc" = 0 -a "$(gates_run)" = 2 -a -z "$(grep -F '[gate-cache]' <<<"$out")"
+gate_rerun AUTOTEST_EGRESS_PROXY=proxy:3128 AUTOTEST_EGRESS_ALLOW=pkg.example.com:443
+check "gate cache: another isolation setting => the gates run again" test "$(gates_run)" = 2 -a -z "$(grep -F '[gate-cache] hit' <<<"$out")"
+mkdir -p "$F/modules/zz"; printf 'export {};\n' > "$F/modules/zz/w.spec.ts"
+gate_rerun FAKE_PW_FAIL=unit.config.ts
+check "gate cache: a failing gate stops the run and is never kept" test "$rc" != 0 -a -z "$(grep -F '[gate-cache] stored' <<<"$out")"
+gate_rerun
+check "gate cache: ... so the next run with those inputs runs the gates (a changed spec file is another key)" \
+  test "$rc" = 0 -a "$(gates_run)" = 2 -a -n "$(grep -F '[gate-cache] stored' <<<"$out")"
+printf 'export const x = 1;\n' > "$F/modules/zz/w.spec.ts"
+gate_rerun FAKE_GATE_OFFENDERS='../modules/zz/w.spec.ts'
+check "gate cache: a pass that left a spec out is not kept" test "$rc" = 0 -a -z "$(grep -F '[gate-cache] stored' <<<"$out")"
+printf 'export const x = 1;\n' > "$F/modules/zz/w.spec.ts"
+gate_rerun
+check "gate cache: ... the next run runs the gates again" test "$rc" = 0 -a "$(gates_run)" = 2
+rm -r "$F/modules/zz"
 PLANT_FACTS=1 session AUTOTEST_SESSION=on TF_FACTS=/elsewhere/facts.json TF_RESOLVED=/elsewhere/resolved.json
 check "session: no caller reporter => list + the unified reporter" grep -qF " --reporter=list,$REP|" "$T/elog"
 check "session: the staged manifest where the kit reads it; no facts (none measured there; not the data dir's, not the caller's)" \

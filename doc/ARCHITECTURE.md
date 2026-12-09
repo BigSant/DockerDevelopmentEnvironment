@@ -941,7 +941,13 @@ more and must pass, and the rest of the run goes on. Each one is named in the ou
 unified reporter's inbox as `excluded-<n>.json`, a `playwright-test` record with outcome `excluded` and the reason (a
 stage/live run has no unified report: the output only). A kit helper, the shop config, a spec helper, a failure that
 names no file (the confinement gate), an error outside a test or a gate that still fails stops the run as before; the
-run's exit stays the suite's. A developer's run (`--run-id`) gets
+run's exit stays the suite's. A clean pass of a mode's gates is kept in `$DATA/.gate-cache/<key>` (`gate-cache.cjs`:
+SHA-256 over the mode, node, the Playwright package on PATH, the work copy's `playwright/` and `test-framework/`, its
+`project.json` / `facts.json` / `resolved.json`, the packages' `.package-lock.json` and the whole environment but the
+per-container names, the contract's gate lines included); a later run with the same key prints `[gate-cache] hit
+<sha8>` and skips them. A failure or a pass that left specs out is never kept; `AUTOTEST_GATE_CACHE=off` (`make e2e
+env=...`) or `TF_SKIP_GATE_CACHE=1` runs them unconditionally. A developer's run has its own run id in the environment,
+so only a test session's later runs (Server OPS keeps `.gate-cache` when it empties the results) hit. A developer's run (`--run-id`) gets
 the unified run report from the host (`project_e2e.RunReport`: the framework's `runner/tf report init` / `add
 --format playwright-inbox` / `close` around the container run, never changing its exit code). The framework's inputs
 (`test-framework-v2` and later): every run of it stages the project's manifest

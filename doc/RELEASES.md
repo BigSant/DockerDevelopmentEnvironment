@@ -13,6 +13,11 @@ change (say how). An empty section still releases a patch.
 
 ## Unreleased (minor)
 
+- **Pre-run unit gates are cached per input (`run-e2e.sh`, `gate-cache.cjs`).** A clean pass is kept in
+  `$DATA/.gate-cache/<sha256>` (mode, node, Playwright, the work copy, packages and environment); a later run with the
+  same inputs prints `[gate-cache] hit <sha8>` and skips the gates (a test session's later runs: 20-45 s each). Failures
+  and passes that left specs out are never kept; `AUTOTEST_GATE_CACHE=off` (`make e2e env=...`) or `TF_SKIP_GATE_CACHE=1`
+  runs them.
 - **Per-worker back-office employee pool (`AUTOTEST_BO_POOL`).** `010-e2e-session-accounts.sql`, `make autotest-prepare`
   and `session-env.cjs` prepare up to 8 active SuperAdmins (`employee<id>@example.test`, sharing `BO_PASSWORD`, the
   primary's language and landing tab, no Google Authenticator token; `BO_USER` first and unchanged) and expose
