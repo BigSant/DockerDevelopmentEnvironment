@@ -13,6 +13,14 @@ change (say how). An empty section still releases a patch.
 
 ## Unreleased (minor)
 
+- **`make test kind=phpstan` (and `make phpstan`) analyses the whole shop again, without false constant errors.**
+  The `tmpfs` over the shop's `var/cache` took the mode of the shop's own directory (775, root), so a module that
+  boots the kernel while it is analysed (autoupgrade, blockwishlist upgrades) could not create `var/cache/prod`, and
+  PHPStan stopped with an internal error and an incomplete result. It is `mode=1777` now. The entrypoint also
+  turns every constant the shop's `config/*.php` defines into a dynamic constant with a placeholder
+  (`prestashop-constants.php`): a plain literal keeps its value, a run-time one (`_DB_PREFIX_`, `_MYSQL_ENGINE_`,
+  the theme and URI ones) gets a string, int or bool. On Anodas that removed 3,336 `Constant ... not found` errors.
+  Projects change nothing; a PHPStan baseline made before may now hold entries that no longer match.
 - **The derived InnoDB buffer pool never outgrows the database container.** It was 0.6 x `DATABASE_MEMORY`, but MySQL
   rounds a pool UP to a multiple of chunk x instances and runs one of 1 GB or more as 8 instances: 2g gave 1228M, which
   became 2G in a 2 GiB container, and mysqld was killed during an import (`ERROR 2013` at about half the dump). It is now
