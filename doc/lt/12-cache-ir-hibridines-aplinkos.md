@@ -170,7 +170,7 @@ Iš limitų apskaičiuojami vidiniai nustatymai, jei jų nenurodai aiškiai:
 
 | Vidinis nustatymas | Kaip apskaičiuojamas | Rankinis raktas |
 | --- | --- | --- |
-| InnoDB buffer pool | ~60 % `DATABASE_MEMORY` (ne mažiau 64M) | `DATABASE_BUFFER_POOL` (pvz. `1228M`) |
+| InnoDB buffer pool | Didžiausias dydis, kurio MySQL neapvalina aukštyn, ne daugiau 70 % `DATABASE_MEMORY` (iki 1 GB – 128M kartotinis, nuo 1 GB – 1G kartotinis; ne mažiau 64M): 2g → `1024M`, 3g → `2048M` | `DATABASE_BUFFER_POOL` (pvz. `1024M`) |
 | FPM procesų skaičius | (`PHP_MEMORY` − rezervas) / `PHP_FPM_PROCESS_MEMORY` (numatyta `128m`), nuo 2 iki 256. Rezervas – `PHP_OPCACHE_MEMORY`, kai OPcache įjungtas, bet ne mažiau 128 MB (master procesas) | `PHP_FPM_MAX_CHILDREN` |
 | OPcache atmintis | `512m`, bet ne daugiau pusės `PHP_MEMORY` (ne mažiau `64m`) | `PHP_OPCACHE_MEMORY` |
 | FPM laisvi procesai | start ir min = ¼ procesų, max = ½ procesų (ne mažiau 1) | `PHP_FPM_START_SERVERS`, `PHP_FPM_MIN_SPARE_SERVERS`, `PHP_FPM_MAX_SPARE_SERVERS` |

@@ -42,6 +42,9 @@ class PolicyTest(unittest.TestCase):
             self.assertEqual(policy['PRODUCT_IMAGE_FALLBACK'], 'on' if env in ('local','test') else 'off')
         self.assertEqual(resolve_policy({'SERVICES':'pma mailpit'},'local')['MAIL_MODE'],'mailpit')
         self.assertEqual(resolve_policy({},'test')['WEBSERVICE_TIMEOUT'],'330')
+        from project_policy import derived_buffer_pool
+        for memory, pool in ((2048, 1024), (1664, 1024), (1024, 640), (3072, 2048), (8192, 5120), (256, 128), (64, 64)):
+            self.assertEqual(derived_buffer_pool(memory), pool, f'{memory}M: never rounded up past the container')
         self.assertEqual(resolve_policy({},'local')['WEBSERVICE_TIMEOUT'],'90')
         self.assertEqual(resolve_policy({'WEBSERVICE_TIMEOUT':'120'},'test')['WEBSERVICE_TIMEOUT'],'120')
         for wrong in ('0','90s','3601'):

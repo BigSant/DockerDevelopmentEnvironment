@@ -27,7 +27,7 @@ class ResourcePolicyTest(unittest.TestCase):
 
     def test_internal_sizes_follow_the_limits_and_explicit_values_win(self):
         values = resolve_policy(dict(LIMITS), 'prod')
-        self.assertEqual(values['DATABASE_BUFFER_POOL'], '4915M')
+        self.assertEqual(values['DATABASE_BUFFER_POOL'], '5120M')
         # prod runs OPcache: its 512m is reserved from PHP_MEMORY, (4096 - 512) // 128.
         self.assertEqual(values['PHP_FPM_MAX_CHILDREN'], '28')
         self.assertEqual((values['PHP_FPM_START_SERVERS'], values['PHP_FPM_MAX_SPARE_SERVERS']), ('7', '14'))
@@ -126,7 +126,7 @@ class ResourceModelTest(unittest.TestCase):
         self.assertEqual(int(services['database']['mem_limit']), 3 * 1024 ** 3)
         self.assertEqual(float(services['nginx-proxy']['cpus']), 0.25)
         self.assertEqual(int(services['webserver']['mem_limit']), 256 * 1024 ** 2)
-        self.assertEqual(services['database']['environment']['DATABASE_BUFFER_POOL'], '1843M')
+        self.assertEqual(services['database']['environment']['DATABASE_BUFFER_POOL'], '2048M')
         self.assertEqual(services['php-fpm']['environment']['PHP_FPM_MAX_CHILDREN'], '7')
 
     def test_missing_remote_limits_name_the_keys_and_suggest_values(self):

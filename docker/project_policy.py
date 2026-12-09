@@ -146,6 +146,17 @@ def megabytes(size):
     return int(match[1]) * {'k': 1 / 1024, 'm': 1, 'g': 1024}[match[2]]
 
 
+def derived_buffer_pool(memory_mb):
+    """innodb_buffer_pool_size (MB) for a database container of memory_mb: the largest size the server keeps as it is that
+    leaves at least 30 % of the container to connections, temporary tables and the server itself. MySQL rounds the pool
+    UP to a multiple of chunk (128M) x instances, and a pool of 1 GB or more runs as 8 instances: 0.6 x 2048 = 1228M
+    became 2G in a 2 GiB container and mysqld was killed during an import. So below 1 GB a multiple of 128M, from 1 GB a
+    multiple of 1 GB, never above 0.7 of the container."""
+    ceiling = int(memory_mb * 0.7)
+    step = 1024 if ceiling >= 1024 else 128
+    return max(64, ceiling // step * step)
+
+
 def resolve_resources(settings, values, environment):
     """Container limits per service and the internal sizes derived from them. A files target (DEPLOY_MODE=files)
     runs no container: its limits are not required."""
@@ -173,7 +184,7 @@ def resolve_resources(settings, values, environment):
         if not re.fullmatch(r'\d+(?:\.\d+)?', cpus) or not 0 < float(cpus) <= 1024:
             raise ValueError(f'{name}_CPUS must be greater than 0 and at most 1024')
     if not values['DATABASE_BUFFER_POOL']:
-        values['DATABASE_BUFFER_POOL'] = f"{max(64, int(megabytes(values['DATABASE_MEMORY']) * 0.6))}M"
+        values['DATABASE_BUFFER_POOL'] = f"{derived_buffer_pool(megabytes(values['DATABASE_MEMORY']))}M"
     if not re.fullmatch(r'[1-9]\d*[KMG]?', values['DATABASE_BUFFER_POOL']):
         raise ValueError('DATABASE_BUFFER_POOL must be a size such as 1228M or 12G')
     values['MEMCACHED_CACHE_MB'] = values['MEMCACHED_CACHE_MB'] or str(

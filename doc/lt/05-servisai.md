@@ -165,7 +165,7 @@ make restart service=database
 
 Prieš perkraudamas DB sustabdyk vykstantį importą. Patikra DB kliente: `SHOW VARIABLES LIKE 'max_allowed_packet';`.
 
-InnoDB buffer pool CORE apskaičiuoja iš `DATABASE_MEMORY` (apie 60 %). Jei jį nurodai drop-in faile, tavo reikšmė laimi. Paprasčiau naudoti `DATABASE_BUFFER_POOL` env raktą ([resursai](12-cache-ir-hibridines-aplinkos.md#resursai-kiekvienam-servisui)). `performance_schema` įjungia `DATABASE_PERFORMANCE_SCHEMA=on`.
+InnoDB buffer pool CORE apskaičiuoja iš `DATABASE_MEMORY` (ne daugiau 70 %, suapvalinta žemyn taip, kad MySQL jo neapvalintų aukštyn už konteinerio ribos). Jei jį nurodai drop-in faile, tavo reikšmė laimi. Paprasčiau naudoti `DATABASE_BUFFER_POOL` env raktą ([resursai](12-cache-ir-hibridines-aplinkos.md#resursai-kiekvienam-servisui)). `performance_schema` įjungia `DATABASE_PERFORMANCE_SCHEMA=on`.
 
 Aplikacijos DB vartotojas turi teises tik į savo DB, root turi atskirą slaptažodį `DATABASE_ROOT_PASSWORD`. Kitur sukurtos DB teises vieną kartą susiaurina `make db-restrict-grants`, žr. [DB skyrių](07-duomenu-baze.md#senos-db-teisės).
 
