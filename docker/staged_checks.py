@@ -2,8 +2,9 @@
 
 Both look at the staged changes only, never at the history or the whole tree (that is CI's): gitleaks scans the
 staged diff; oxlint lints the staged JavaScript files of the shop scope and stops the commit only for an error on a
-line the commit adds or changes, so what was there before never blocks it. A tool that is not installed is skipped
-with a warning (the asana.local installer puts both in ~/.local/bin).
+line the commit adds or changes, so what was there before never blocks it. Both tools are pinned binaries in .tools/
+of the setup checkout (hook_tools.py, fetched by make setup and make git-hooks); a missing one is skipped with a
+warning.
 
 --config is the environment repository's config/ directory: config/gitleaks/gitleaks.toml and config/oxlint/
 (scope.txt, oxlintrc.json) replace setup's defaults in docker/config/. --prefix names the shop folder in this
@@ -18,6 +19,8 @@ import re
 import shutil
 import subprocess
 import sys
+
+from hook_tools import TOOLS_DIR
 
 DEFAULTS = Path(__file__).with_name('config')
 SCRIPTS = ('.js', '.mjs', '.cjs', '.jsx', '.ts', '.tsx', '.vue')
@@ -38,10 +41,10 @@ def git(*args):
 
 
 def tool(name):
-    found = shutil.which(name) or shutil.which(str(Path.home() / '.local/bin' / name))
+    found = shutil.which(str(TOOLS_DIR / name)) or shutil.which(name)
     if not found:
-        print(f'[warn] {name} is not installed: its pre-commit check is skipped (the asana.local installer '
-              f'puts it in ~/.local/bin).', file=sys.stderr)
+        print(f'[warn] {name} is not installed: its pre-commit check is skipped (make git-hooks fetches it into '
+              f'{TOOLS_DIR}).', file=sys.stderr)
     return found
 
 

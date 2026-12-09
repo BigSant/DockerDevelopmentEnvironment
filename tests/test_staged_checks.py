@@ -43,9 +43,9 @@ class StagedChecksTest(unittest.TestCase):
         cwd = os.getcwd()
         os.chdir(self.repo)
         self.addCleanup(os.chdir, cwd)
-        # Only the stand-ins: never a gitleaks or oxlint of this machine.
+        # Only the stand-ins: never the gitleaks or oxlint of this machine or of .tools/.
         for patcher in (patch.dict(os.environ, {"PATH": f"{self.bin}{os.pathsep}/usr/bin{os.pathsep}/bin"}),
-                        patch.object(staged_checks.Path, "home", return_value=self.root / "home")):
+                        patch.object(staged_checks, "TOOLS_DIR", self.root / "no-tools")):
             patcher.start()
             self.addCleanup(patcher.stop)
         self.stderr = io.StringIO()

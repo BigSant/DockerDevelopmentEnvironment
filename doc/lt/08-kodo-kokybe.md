@@ -942,7 +942,7 @@ Pirmos dvi komandos tik tikrina (`--dry-run --diff`). `dir-fix` ir `fix` keičia
 ## F. Patikros prieš commit'ą ir push'ą (git hook'ai)
 
 Klonas `.git/hooks` neatsineša, todėl hook'us įrašo setup: `make setup` (`ENV=local`, `bootstrap` žingsnyje) ir
-`make git-hooks` (jau veikiančiame klone). Projekto patikros laikomos Git'e, aplinkos repozitorijos `bin/`
+`make git-hooks` (jau veikiančiame klone; atnaujinus setup'ą – paleisk, kad hook'as gautų naujas patikras ir įrankius). Projekto patikros laikomos Git'e, aplinkos repozitorijos `bin/`
 kataloge, o setup'o hook'as jas tik paleidžia:
 
 | Hook'as | Ką paleidžia |
@@ -976,8 +976,9 @@ ne visą medį (tai CI darbas), todėl sena problema commit'o nestabdo.
 | gitleaks | Užstagintą diff'ą (`gitleaks git --pre-commit --staged`), išvestyje paslaptis paslėpta. | Rasta paslaptis (raktas, tokenas, slaptažodis). |
 | oxlint | Užstagintus JS/TS/Vue failus parduotuvėje, tik `config/oxlint/scope.txt` apimtyje: `override`, `modules`, `themes/*` be PS core, native modulių (`ps_*`, `blockwishlist`, `dash*`, `stats*` …), `classic`/`hummingbird`, `vendor`, `node_modules`, `dist`, `*.min.js` ir sukompiliuoto `theme.js`. | Klaida (`correctness` kategorija) eilutėje, kurią commit'as prideda ar keičia. Įspėjimai ir klaidos senose eilutėse tik suskaičiuojami. |
 
-- Abu įrankiai – host'o programos (asana.local installer'is jas įdeda į `~/.local/bin`). Neįdiegtas įrankis
-  praleidžiamas su įspėjimu, commit'as nesustoja.
+- Abu įrankiai – host'o programos setup'o kataloge `.tools/` (bendros visiems projektams). `make setup` (`ENV=local`) ir
+  `make git-hooks` jas atsisiunčia iš GitHub release'o, kai versija skiriasi, ir patikrina sha256 (`docker/hook_tools.py`;
+  Linux ir macOS, x64 ir arm64). Neįdiegtas įrankis praleidžiamas su įspėjimu, commit'as nesustoja.
 - Numatyti nustatymai – setup'o `docker/config/gitleaks/gitleaks.toml`, `docker/config/oxlint/scope.txt` ir
   `oxlintrc.json`. Projektas juos pakeičia aplinkos repozitorijos `config/gitleaks/` ir `config/oxlint/` failais
   (pradėk nuo setup'o kopijos), pvz. `!modules/<modulis>` eilute trečiosios šalies moduliui, kurio bundle'ai stabdo

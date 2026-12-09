@@ -28,7 +28,8 @@ change (say how). An empty section still releases a patch.
   (stops on a secret, printed redacted) and, in the shop, oxlint on the staged JavaScript of `config/oxlint/scope.txt`
   (the shop's own places: never the PrestaShop core, its native modules and themes, vendor or built files), which stops
   only for an error on a line the commit adds or changes. Measured on Anodas and Think2: about 1-1.6 s a commit. Both
-  are host binaries the asana.local installer puts in `~/.local/bin`; a missing one is skipped with a warning.
+  are pinned host binaries in `.tools/` of the setup checkout, which `make setup` and `make git-hooks` fetch
+  (`docker/hook_tools.py`, sha256-checked); a missing one is skipped with a warning.
   Defaults in `docker/config/gitleaks/` and `docker/config/oxlint/`, a project's own in `config/gitleaks/` and
   `config/oxlint/`. A pre-commit is now written even without a schema check; run `make git-hooks` in a working clone.
 

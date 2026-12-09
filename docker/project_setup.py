@@ -19,10 +19,12 @@ def git_hooks(project):
     if project.environment != 'local':
         return
     from git_hooks import install_git_hooks
+    from hook_tools import ensure_tools
     try:
         install_git_hooks(project)
     except (ValueError, OSError, subprocess.CalledProcessError) as error:
         print(f'Git hooks not installed: {error}')
+    ensure_tools()
 
 
 def run_setup(project, timeout=90):

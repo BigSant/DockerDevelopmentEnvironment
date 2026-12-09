@@ -745,6 +745,8 @@ def main():
             run_phpunit(project, args.module, args.test_filter, sync=not args.no_sync)
         elif args.action == "git-hooks":
             from git_hooks import install_git_hooks
+            from hook_tools import ensure_tools
+            ensure_tools()
             install_git_hooks(project)
         elif args.action in ("schema-export", "schema-check", "schema-hook-install"):
             {"schema-export": export_schema, "schema-check": check_schema,

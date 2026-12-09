@@ -131,13 +131,15 @@ class OrchestratorTest(unittest.TestCase):
     def test_setup_installs_the_git_hooks_on_local_and_leaves_a_hook_manager_alone(self):
         from types import SimpleNamespace
         local = SimpleNamespace(environment='local', settings={'SCHEMA_DIRECTORY': 'app/database/schema'})
-        with patch('git_hooks.install_git_hooks') as install:
+        with patch('git_hooks.install_git_hooks') as install, patch('hook_tools.ensure_tools') as tools:
             project_setup.git_hooks(local)
             project_setup.git_hooks(SimpleNamespace(environment='test', settings=local.settings))
         install.assert_called_once_with(local)
+        tools.assert_called_once_with()  # the pre-commit's gitleaks and oxlint, local only
         with patch('git_hooks.install_git_hooks', side_effect=ValueError('core.hooksPath is configured')), \
-                contextlib.redirect_stdout(io.StringIO()) as output:
+                patch('hook_tools.ensure_tools') as tools, contextlib.redirect_stdout(io.StringIO()) as output:
             project_setup.git_hooks(local)
+        tools.assert_called_once_with()
         self.assertIn('Git hooks not installed: core.hooksPath', output.getvalue())
 
 if __name__ == '__main__':

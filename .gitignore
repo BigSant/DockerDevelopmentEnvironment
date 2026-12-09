@@ -3,3 +3,4 @@
 .*-memory-session
 __pycache__/
 .test-work/
+.tools/

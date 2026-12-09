@@ -89,7 +89,7 @@ help:
 	@echo 'db-import file=dump.sql skip=1: leave out the data of tables the registry marks skip (default: everything)'
 	@echo 'schema-export / schema-check: export DB table definitions / compare with staged Git files'
 	@echo 'schema-hook-install: pre-commit hook that exports the schema and stops a commit that changes it'
-	@echo 'git-hooks: pre-commit (schema check, then bin/pre-commit) and pre-push (bin/pre-push) in this clone'
+	@echo 'git-hooks: pre-commit (.gitignore, gitleaks and oxlint on staged changes, schema check, then bin/pre-commit) and pre-push (bin/pre-push) in this clone; fetches gitleaks and oxlint into .tools/'
 	@echo 'schema-resolve: classify database tables the table registry does not know (include / drop)'
 	@echo 'db-migrate [dry=1]: apply pending guarded migrations (database/migrations; dry=1 prints the SQL)'
 	@echo 'migration-draft [name=short-name]: export the schema and draft the migrations from the last commit (no commit needed)'
