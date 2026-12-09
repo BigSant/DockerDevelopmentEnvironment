@@ -113,6 +113,15 @@ class UpdateSetupTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "v2.4.0 does not contain the current commit .*v2.4.0 lacks b-v1"):
             check_target(self.setup, "v2.4.0")
 
+    def test_a_descendant_with_a_lower_version_is_refused_unless_forced(self):
+        git(self.seed, "checkout", "-q", "-b", "lowered", "v2.7.0")
+        lowered = self.commit("2.6.5", OFFERED["2.7.0"])
+        self.publish()
+        git(self.setup, "checkout", "-q", "--detach", "v2.7.0")
+        with self.assertRaisesRegex(ValueError, r"has VERSION 2\.6\.5, older than the current 2\.7\.0"):
+            check_target(self.setup, lowered)
+        check_target(self.setup, lowered, force=True)
+
     def test_the_check_command_answers_with_its_exit_status(self):
         git(self.setup, "checkout", "-q", "--detach", "v2.7.0")
         root = ["--root", str(self.setup)]

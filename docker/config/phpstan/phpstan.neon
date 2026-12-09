@@ -13,6 +13,11 @@ parameters:
             - '*/tests/*'
             - '*/translations/*'
             - '*/upgrade/*'
+    # PrestaShop's autoloader: the runtime aliases (class Carrier extends CarrierCore), alias.php's functions (pSQL)
+    # and vendor/. Without it PHPStan reports every core class a module uses as "not found".
+    bootstrapFiles:
+        - /var/www/html/config/defines.inc.php
+        - /var/www/html/config/autoload.php
     scanDirectories:
         - /var/www/html/classes
         - /var/www/html/controllers

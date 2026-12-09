@@ -21,6 +21,10 @@ fi
 if [[ "${CACHE_MODE:-off}" == off ]]; then
     sed -i -E 's/^[[:space:]]*open_file_cache[[:space:]].*/    open_file_cache off;/' /etc/nginx/nginx.conf
 fi
+if [[ "${SETUP_ENV:-}" == test ]]; then
+    # Compression over the local Docker bridge only wastes CPU during e2e runs.
+    sed -i -E 's/^[[:space:]]*gzip[[:space:]]+on;/    gzip off;/' /etc/nginx/nginx.conf
+fi
 
 domain="$1"
 timeout="$2"

@@ -40,9 +40,15 @@ def capabilities(root, commit, run=subprocess.run):
     return set(match[1].split()) if match else set()
 
 
+def version_at(root, commit, run=subprocess.run):
+    """The VERSION file at commit, or '' when absent."""
+    result = run(['git', '-C', str(root), 'show', f'{commit}:VERSION'], capture_output=True, text=True)
+    return result.stdout.strip() if result.returncode == 0 else ''
+
+
 def check_target(root, target, force=False, run=subprocess.run):
     """Refuse (ValueError) moving the checkout at root to target when that goes back: target does not contain the
-    current commit, or lacks a capability the current commit advertises. force: a person allowed it."""
+    current commit, lacks a capability the current commit advertises, or carries a lower VERSION. force: a person allowed it."""
     head = git(root, 'rev-parse', '--verify', 'HEAD^{commit}', run=run).strip()
     commit = git(root, 'rev-parse', '--verify', f'{target}^{{commit}}', run=run).strip()
     if force or commit == head:
@@ -56,6 +62,10 @@ def check_target(root, target, force=False, run=subprocess.run):
     missing = capabilities(root, head, run) - capabilities(root, commit, run)
     if missing:
         reasons.append(f'{target} lacks {", ".join(sorted(missing))}, which this setup offers (make setup-capabilities)')
+    current_version, target_version = version_at(root, head, run), version_at(root, commit, run)
+    current_tuple, target_tuple = version_tuple(current_version), version_tuple(target_version)
+    if current_tuple is not None and target_tuple is not None and target_tuple < current_tuple:
+        reasons.append(f'{target} has VERSION {target_version}, older than the current {current_version}')
     if reasons:
         raise ValueError(f'Refusing to move setup at {root} back to {target}: {"; ".join(reasons)}. Projects and '
                          f'Server OPS may rely on what would be lost; a person can allow it ({FORCE_VARIABLE}=1 for a '

@@ -85,12 +85,20 @@ no env/<env>.env needed): they read the committed env files with `project_env_fi
    FPM pool, memcached/redis memory), OPcache's size, PS_SSL, DATABASE_PERFORMANCE_SCHEMA. Results go into the process
    environment used for Compose interpolation. OPcache is sized once for every PHP version: `PHP_OPCACHE_MEMORY`
    (empty: 512m, at most half of `PHP_MEMORY`) becomes `PHP_OPCACHE_MEMORY_MB` and `PHP_OPCACHE_INTERNED_STRINGS_MB`
-   (an eighth) for `runtime/php-policy/90-cache.ini`, which also sets `max_accelerated_files` and
-   `max_wasted_percentage`; no per-version `php.ini` sets these (a test guards it). Its shared memory is part of the
+   (an eighth) for `runtime/php-policy/90-cache.ini`, which also sets `max_accelerated_files`,
+   `max_wasted_percentage`, `opcache.enable_file_override` (`1` in `ENV=test` with OPcache on and timestamp validation
+   off, else `0`) and `realpath_cache_size` (`16M` in `ENV=test`, else `4096K`); no per-version `php.ini` sets the
+   OPcache sizing keys (a test guards it). Its shared memory is part of the
    php-fpm container, so with OPcache on the derived `PHP_FPM_MAX_CHILDREN` is
    `(PHP_MEMORY − max(128 MB, PHP_OPCACHE_MEMORY)) // PHP_FPM_PROCESS_MEMORY` (2 to 256); with it off, 128 MB for the master.
-   ENV=test has its own defaults where its e2e runs need them (`TEST_RESOURCES`: `PHP_MEMORY` 1536m, 8 FPM children
-   beside a 512 MB OPcache for 3-4 Playwright workers and their AJAX) and `XDEBUG_MODE` off (local: debug).
+   ENV=test runs a frozen copy of the shop, so `CACHE_MODE=auto` defaults to `on` (`PHP_OPCACHE_VALIDATE_TIMESTAMPS=off`,
+   `PS_SMARTY_COMPILE=never`, `XDEBUG_MODE=off`; an explicit `CACHE_MODE=off` still overrides it), `TEST_RESOURCES` sets
+   `PHP_MEMORY` 1536m with `PHP_FPM_PROCESS_MEMORY` 96m (10 pre-forked FPM children beside a 512 MB OPcache, or 5 at 1g,
+   with `start/min/max_spare = max_children` unless overridden), Apache disables `mod_deflate` and `proxy_fcgi:trace2`,
+   `nginx-proxy` disables `gzip` (and uses `http2 on;` + `proxy_buffering on;` everywhere), and
+   `runtime/database-entrypoint.sh` writes `ENV=test`-only `zz-test.cnf` (`innodb_doublewrite = OFF`,
+   `innodb_flush_log_at_trx_commit = 0`, `tmp_table_size = 128M`, `max_heap_table_size = 128M`), leaving `local`,
+   `stage` and `prod` untouched.
    On a developer machine (local/test) `project_health.check_engine_memory` warns when the limits of the containers
    that start, with Playwright for an e2e run, add up to more than the Docker engine's memory (`docker info` MemTotal,
    less 512 MB for the engine itself): Docker Desktop runs them all in one VM, and when their real use passes it, the
@@ -948,11 +956,14 @@ through the verified Docker endpoint and the containers its checks found, given 
 the output stays in `.generated/test/facts.json` (where `tf resolve` reads it) and a 0600 copy goes to the data
 directory; a developer's run copies that to `<work>/facts.json` and sets `TF_FACTS` (a caller's value is dropped). A
 session gets them only after its own `make autotest-prepare` (below), a stage/live run none. Its last step warms the shop (`/` and the
-BO login, 2xx/3xx or exit 4); the answer's body is kept in a 0600 temporary file, and a refused warm-up first prints
+BO login, 2xx/3xx without PHP/PrestaShop fatal errors in the body or exit 4); the answer's body is kept in a 0600
+temporary file, and a refused warm-up (non-2xx/3xx or `shop_error.py --check-body` match) first prints
 what the shop said (`docker/autotest/shop_error.py`): the body's exception message (a Symfony error page's, else from
 PHP's error marker) and the last ERROR/CRITICAL/ALERT/EMERGENCY lines of the shop's `var/logs` (the 2 newest logs
 changed since the warm-up began, read by php-fpm), trimmed, with the run's passwords and anything credential-shaped
-`[redacted]`. `test-framework-v3` (the only capability of this setup's runner): before
+`[redacted]`. When the test database holds more than one active non-guest customer with an address,
+`010-e2e-session-accounts.sql`, `autotest-prepare` and `session-env.cjs` prepare up to 8 (`@example.test`, sharing
+`FO_PASSWORD`, with mandatory GDPR approvals) and pass them in `AUTOTEST_SHOPPER_POOL`. `test-framework-v3` (the only capability of this setup's runner): before
 the container of a developer's run (`--run-id`), `project_e2e.resolve_shared_suites` runs the framework's `runner/tf
 resolve` on the host with those facts and writes `data/playwright/resolved.json` (0600, replaced atomically; a failing
 `tf resolve` stops the run before Docker); `run-e2e.sh` copies it to `<work>/resolved.json` and sets `TF_RESOLVED`, from

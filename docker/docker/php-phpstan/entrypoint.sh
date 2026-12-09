@@ -3,7 +3,8 @@
 # Copy phpstan.neon to mounted volume if it doesn't exist yet
 if [ ! -f /tmp/phpstan/config/phpstan.neon ]; then
     cp /opt/phpstan/phpstan.neon /tmp/phpstan/config/phpstan.neon
-    echo "[init] Generated phpstan.neon in /tmp/phpstan/config/"
+    # stderr: stdout is the JSON report of make test kind=phpstan
+    echo "[init] Generated phpstan.neon in /tmp/phpstan/config/" >&2
 fi
 
 CONFIG=/tmp/phpstan/config/phpstan.neon

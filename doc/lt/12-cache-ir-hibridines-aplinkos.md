@@ -16,12 +16,12 @@ Pakeitus vieną, kiti nepersijungia. Pvz. lokaliai gali išbandyti produkcinį c
 
 | Nustatymas | local | test | stage | prod |
 | --- | --- | --- | --- | --- |
-| `CACHE_MODE=auto` | `off` | `off` | `on` | `on` |
-| PHP OPcache, APCu | išjungti | išjungti | įjungti | įjungti |
-| OPcache tikrina failų pakeitimus | taip | taip | ne | ne |
-| PS Smarty cache, CSS/JS cache | išjungti | išjungti | įjungti | įjungti |
-| PS šablonų kompiliavimas | tikrinti pakeitimus | tikrinti pakeitimus | nekompiliuoti iš naujo | nekompiliuoti iš naujo |
-| PS objektų cache | išjungtas | išjungtas | paliekamas parduotuvės pasirinkimas | paliekamas parduotuvės pasirinkimas |
+| `CACHE_MODE=auto` | `off` | `on` | `on` | `on` |
+| PHP OPcache, APCu | išjungti | įjungti | įjungti | įjungti |
+| OPcache tikrina failų pakeitimus | taip | ne | ne | ne |
+| PS Smarty cache, CSS/JS cache | išjungti | įjungti | įjungti | įjungti |
+| PS šablonų kompiliavimas | tikrinti pakeitimus | nekompiliuoti iš naujo | nekompiliuoti iš naujo | nekompiliuoti iš naujo |
+| PS objektų cache | išjungtas | paliekamas parduotuvės pasirinkimas | paliekamas parduotuvės pasirinkimas | paliekamas parduotuvės pasirinkimas |
 | `MAIL_MODE=auto` | `mailpit` arba `off` | `mailpit` arba `off` | `mailpit` arba `off` | `preserve` |
 | `HTTP_FORCE_HTTPS=auto` | `off` | `off` | `on` | `on` |
 
@@ -98,7 +98,7 @@ Nustatymas pritaikomas kiekvieną PHP startą ir po kiekvieno DB užkėlimo, tod
 | --- | --- |
 | `CACHE_MODE` | `auto`, `off`, `on`; numatyta `auto`. |
 | `PHP_OPCACHE`, `PHP_APCU` | `auto`, `off`, `on`; `auto` paveldi `CACHE_MODE`. |
-| `PHP_OPCACHE_VALIDATE_TIMESTAMPS` | `auto`, `off`, `on`; `auto` = `on` local/test, `off` stage/prod. |
+| `PHP_OPCACHE_VALIDATE_TIMESTAMPS` | `auto`, `off`, `on`; `auto` = `on` local, `off` test/stage/prod. |
 | `PHP_OPCACHE_REVALIDATE_FREQ` | Sekundės `0..1000000`; numatyta `0`. |
 | `PHP_OPCACHE_MEMORY` | OPcache atmintis, `64m`–`4g` sveikais MB (pvz. `768m`); tuščia – `512m`, bet ne daugiau pusės `PHP_MEMORY`. Žr. [OPcache dydis](#opcache-dydis). |
 | `PS_SMARTY_CACHE`, `PS_ASSET_CACHE` | `auto`, `off`, `on`; `auto` paveldi `CACHE_MODE`. Tik PS. |
@@ -171,14 +171,14 @@ Iš limitų apskaičiuojami vidiniai nustatymai, jei jų nenurodai aiškiai:
 | Vidinis nustatymas | Kaip apskaičiuojamas | Rankinis raktas |
 | --- | --- | --- |
 | InnoDB buffer pool | Didžiausias dydis, kurio MySQL neapvalina aukštyn, ne daugiau 70 % `DATABASE_MEMORY` (iki 1 GB – 128M kartotinis, nuo 1 GB – 1G kartotinis; ne mažiau 64M): 2g → `1024M`, 3g → `2048M` | `DATABASE_BUFFER_POOL` (pvz. `1024M`) |
-| FPM procesų skaičius | (`PHP_MEMORY` − rezervas) / `PHP_FPM_PROCESS_MEMORY` (numatyta `128m`), nuo 2 iki 256. Rezervas – `PHP_OPCACHE_MEMORY`, kai OPcache įjungtas, bet ne mažiau 128 MB (master procesas) | `PHP_FPM_MAX_CHILDREN` |
+| FPM procesų skaičius | (`PHP_MEMORY` − rezervas) / `PHP_FPM_PROCESS_MEMORY` (numatyta `128m`, `ENV=test` – `96m`), nuo 2 iki 256. Rezervas – `PHP_OPCACHE_MEMORY`, kai OPcache įjungtas, bet ne mažiau 128 MB (master procesas) | `PHP_FPM_MAX_CHILDREN` |
 | OPcache atmintis | `512m`, bet ne daugiau pusės `PHP_MEMORY` (ne mažiau `64m`) | `PHP_OPCACHE_MEMORY` |
-| FPM laisvi procesai | start ir min = ¼ procesų, max = ½ procesų (ne mažiau 1) | `PHP_FPM_START_SERVERS`, `PHP_FPM_MIN_SPARE_SERVERS`, `PHP_FPM_MAX_SPARE_SERVERS` |
+| FPM laisvi procesai | start ir min = ¼ procesų, max = ½ procesų (ne mažiau 1); `ENV=test` – visi procesai paleidžiami iškart (`start = min = max = MAX_CHILDREN`) | `PHP_FPM_START_SERVERS`, `PHP_FPM_MIN_SPARE_SERVERS`, `PHP_FPM_MAX_SPARE_SERVERS` |
 | FPM proceso pakeitimas | po 500 užklausų (`0` – niekada) | `PHP_FPM_MAX_REQUESTS` |
 | Memcached atmintis | ~90 % `MEMCACHED_MEMORY` | `MEMCACHED_CACHE_MB` |
 | Redis `maxmemory` | ~90 % `REDIS_MEMORY` | `REDIS_MAXMEMORY_MB` |
 
-Pavyzdžiui, `PHP_MEMORY=1g` duoda 7 FPM procesus be OPcache (local) ir 4 su OPcache (1024 − 512 MB); `PHP_MEMORY=4g` su OPcache (stage, prod) – 28. ENV=test numatytasis `1536m` duoda 8 procesus su OPcache ir 11 be jo: tiek reikia 3–4 lygiagretiems Playwright worker'iams ir jų AJAX užklausoms. Išmatuota PrestaShop 8 parduotuvėje (82 e2e atvejai): OPcache užėmė daugiausia 244 MB iš 512 MB (interned eilutės – 42 iš 64 MB), pataikė 99,8 % užklausų, vienas FPM procesas turėjo 19–33 MB savos atminties. FPM turi galioti `MIN_SPARE_SERVERS ≤ START_SERVERS ≤ MAX_SPARE_SERVERS ≤ MAX_CHILDREN`. Buffer pool gali perrašyti ir MySQL drop-in failu.
+Pavyzdžiui, `PHP_MEMORY=1g` duoda 7 FPM procesus be OPcache (local) ir 4 su OPcache (1024 − 512 MB); `PHP_MEMORY=4g` su OPcache (stage, prod) – 28. `ENV=test` numatytasis `1536m` su `CACHE_MODE=on` ir `96m` procesu duoda 10 iš anksto paleistų FPM procesų (5 prie `1g`), o su `CACHE_MODE=off` – 14; `ENV=test` papildomai įjungia `opcache.enable_file_override=1`, `realpath_cache_size=16M`, išjungia Apache/nginx glaudinimą bei pritaiko tik `ENV=test` skirtus MySQL/MariaDB greičio nustatymus (`innodb_doublewrite = OFF`, `innodb_flush_log_at_trx_commit = 0`, `tmp_table_size = 128M`, `max_heap_table_size = 128M`), neliesdamas `local`, `stage` ir `prod`. FPM turi galioti `MIN_SPARE_SERVERS ≤ START_SERVERS ≤ MAX_SPARE_SERVERS ≤ MAX_CHILDREN`. Buffer pool gali perrašyti ir MySQL drop-in failu.
 
 ### Docker variklio atmintis
 

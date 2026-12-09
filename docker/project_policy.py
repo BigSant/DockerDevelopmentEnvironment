@@ -42,7 +42,7 @@ DEFAULTS = {
     'PHP_FPM_MIN_SPARE_SERVERS': '',
     'PHP_FPM_MAX_SPARE_SERVERS': '',
     'PHP_FPM_MAX_REQUESTS': '500',
-    'PHP_FPM_PROCESS_MEMORY': '128m',
+    'PHP_FPM_PROCESS_MEMORY': '',
     'DATABASE_BUFFER_POOL': '',
     # Query statistics for the DB monitor; off saves several hundred MB of database memory.
     'DATABASE_PERFORMANCE_SCHEMA': 'off',
@@ -83,6 +83,9 @@ RESOURCES = {
 # phpMyAdmin of ENV=test is opened by hand now and then (14 MB measured): its 128m pays for the simulator's 128m, so
 # ENV=test with three workers still fits a 7.7 GiB Docker Desktop VM (project_health's engine warning).
 TEST_RESOURCES = {'PHP': ('1536m', '2'), 'MOCK': ('512m', '0.5'), 'PMA': ('128m', '0.5')}
+# Measured FPM child RSS with OPcache on is ~19-80 MB; 96m keeps 10 workers at 1536m (5 at 1g) without OOMing.
+FPM_PROCESS_MEMORY_DEFAULT = '128m'
+TEST_FPM_PROCESS_MEMORY = '96m'
 
 # Playwright workers of an e2e run: AUTOTEST_WORKERS (the run's: make autotest-e2e workers=N, make e2e
 # run_env="AUTOTEST_WORKERS=N"), else the project's AUTOTEST_WORKERS_DEFAULT, else this default of the environment.
@@ -196,6 +199,8 @@ def resolve_resources(settings, values, environment):
         raise ValueError('REDIS_MAXMEMORY_MB must be a positive number of megabytes')
     php_memory = megabytes(values['PHP_MEMORY'])
     opcache = resolve_opcache_memory(values, php_memory)
+    values['PHP_FPM_PROCESS_MEMORY'] = values['PHP_FPM_PROCESS_MEMORY'] or (
+        TEST_FPM_PROCESS_MEMORY if environment == 'test' else FPM_PROCESS_MEMORY_DEFAULT)
     process = megabytes(values['PHP_FPM_PROCESS_MEMORY'])
     # OPcache's shared memory counts against the php-fpm container limit: the children share what is left.
     reserved = max(FPM_RESERVED_MB, opcache if values.get('PHP_OPCACHE') == 'on' else 0)
@@ -203,8 +208,14 @@ def resolve_resources(settings, values, environment):
     if re.fullmatch(r'\d+', children):
         count = int(children)
         spare = max(1, count // 4)
-        defaults = {'PHP_FPM_MAX_CHILDREN': children, 'PHP_FPM_START_SERVERS': str(spare),
-                    'PHP_FPM_MIN_SPARE_SERVERS': str(spare), 'PHP_FPM_MAX_SPARE_SERVERS': str(max(spare, count // 2))}
+        # ENV=test bursts parallel Playwright workers immediately: pre-fork every worker when none of the
+        # spare/start overrides were given so bursts pay zero fork latency and idle workers are not torn down.
+        test_static = environment == 'test' and not any(
+            values[k] for k in ('PHP_FPM_START_SERVERS', 'PHP_FPM_MIN_SPARE_SERVERS', 'PHP_FPM_MAX_SPARE_SERVERS'))
+        defaults = {'PHP_FPM_MAX_CHILDREN': children,
+                    'PHP_FPM_START_SERVERS': str(count if test_static else spare),
+                    'PHP_FPM_MIN_SPARE_SERVERS': str(count if test_static else spare),
+                    'PHP_FPM_MAX_SPARE_SERVERS': str(count if test_static else max(spare, count // 2))}
         for key, value in defaults.items():
             values[key] = values[key] or value
     return values
@@ -268,12 +279,16 @@ def resolve_policy(settings, environment):
     values = {key: str(settings.get(key) or default) for key, default in DEFAULTS.items()}
     development = environment in ('local', 'test')
     cache = choice(values, 'CACHE_MODE', ('auto', 'off', 'on'))
-    values['CACHE_MODE'] = ('off' if development else 'on') if cache == 'auto' else cache
+    # Only local defaults to uncached (live code edits); ENV=test runs a frozen copy and needs full caching.
+    values['CACHE_MODE'] = ('off' if environment == 'local' else 'on') if cache == 'auto' else cache
     for name in ('PHP_OPCACHE', 'PHP_APCU', 'PS_SMARTY_CACHE', 'PS_ASSET_CACHE'):
         if choice(values, name, ('auto', 'off', 'on')) == 'auto':
             values[name] = values['CACHE_MODE']
     if choice(values, 'PHP_OPCACHE_VALIDATE_TIMESTAMPS', ('auto', 'off', 'on')) == 'auto':
-        values['PHP_OPCACHE_VALIDATE_TIMESTAMPS'] = 'on' if development else 'off'
+        values['PHP_OPCACHE_VALIDATE_TIMESTAMPS'] = 'on' if environment == 'local' else 'off'
+    values['PHP_OPCACHE_FILE_OVERRIDE'] = ('1' if environment == 'test' and values['PHP_OPCACHE'] == 'on'
+                                           and values['PHP_OPCACHE_VALIDATE_TIMESTAMPS'] == 'off' else '0')
+    values['PHP_REALPATH_CACHE_SIZE'] = '16M' if environment == 'test' else '4096K'
     if choice(values, 'PS_SMARTY_COMPILE', ('auto', 'never', 'check', 'always')) == 'auto':
         values['PS_SMARTY_COMPILE'] = 'check' if values['CACHE_MODE'] == 'off' else 'never'
     if choice(values, 'PS_OBJECT_CACHE', ('auto', 'preserve', 'off', 'on')) == 'auto':

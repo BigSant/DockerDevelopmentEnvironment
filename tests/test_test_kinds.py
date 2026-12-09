@@ -448,5 +448,92 @@ class PinnedPhpunit(unittest.TestCase):
         self.assertFalse((web / '.setup-tools/phpunit-10.5.67.phar').exists())
 
 
+class PsalmTaintAndPhpstanGuards(unittest.TestCase):
+    """kind=psalm-taint never turns a missing/empty report, 0-files run or crash into a green pass."""
+
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.root, True)
+        self.qa = self.root / '.generated'
+        self.psalm_dir = self.qa / 'psalm'
+        self.psalm_dir.mkdir(parents=True)
+        self.web = self.root / 'public'
+        (self.web / 'modules/prdemo').mkdir(parents=True)
+        self.work = self.root / 'work'
+        self.work.mkdir()
+        self.project = mock.Mock()
+        self.project.environment = 'local'
+        self.project.settings = {'PROJECT_NAME': 'demo'}
+        self.project.process_env = {'PROJECT_QA_DIRECTORY': str(self.qa), 'PROJECT_WEB_DIRECTORY': str(self.web)}
+
+    def run_psalm(self, given, fake_run):
+        import contextlib
+        import io
+        stderr = io.StringIO()
+        with mock.patch.object(kinds, 'tool_project', return_value=self.project), \
+                mock.patch.object(kinds, 'in_session', return_value=None), \
+                mock.patch('project_commands.run_qa', side_effect=fake_run), \
+                contextlib.redirect_stderr(stderr):
+            code, results = kinds.kind_psalm(self.project, given, self.work, Path('/tf'))
+        return code, results, stderr.getvalue()
+
+    def test_missing_or_empty_or_invalid_report_never_passes(self):
+        code, _, err = self.run_psalm({}, lambda *a: None)
+        self.assertEqual(code, 1)
+        self.assertIn('no taint-report.json', err)
+
+        for body in ('', '   \n', '{not-json', '{}'):
+            with self.subTest(body=body):
+                def write_bad(*_):
+                    (self.psalm_dir / 'taint-report.json').write_text(body)
+                code, _, err = self.run_psalm({}, write_bad)
+                self.assertEqual(code, 1)
+                self.assertIn('empty or not a JSON list', err)
+
+    def test_zero_files_analyzed_fails_even_with_empty_json_list(self):
+        def write_zero(*_):
+            (self.psalm_dir / 'taint-report.json').write_text('[]')
+            (self.psalm_dir / 'taint-run.log').write_text('No files analyzed\n')
+        code, _, err = self.run_psalm({}, write_zero)
+        self.assertEqual(code, 1)
+        self.assertIn('analyzed 0 files', err)
+
+    def test_module_selection_fails_on_nonzero_crash_with_empty_issues_but_passes_when_issues_are_elsewhere(self):
+        def crash_with_empty(*_):
+            (self.psalm_dir / 'taint-report.json').write_text('[]')
+            raise subprocess.CalledProcessError(2, ['psalm'])
+        code, _, err = self.run_psalm({'module': 'prdemo'}, crash_with_empty)
+        self.assertEqual(code, 2)
+        self.assertIn('no reported issues', err)
+
+        def other_module_issue(*_):
+            (self.psalm_dir / 'taint-report.json').write_text(json.dumps([
+                {'file_path': '/var/www/html/modules/other/x.php', 'severity': 'error', 'type': 'TaintedSql'}
+            ]))
+            raise subprocess.CalledProcessError(2, ['psalm'])
+        code, results, _ = self.run_psalm({'module': 'prdemo'}, other_module_issue)
+        self.assertEqual(code, 0)
+        self.assertEqual(json.loads(results[0][1].read_text()), [])
+
+    def test_clean_run_passes(self):
+        def clean(*_):
+            (self.psalm_dir / 'taint-report.json').write_text('[]')
+            (self.psalm_dir / 'taint-run.log').write_text('No errors found!\n')
+        code, _, err = self.run_psalm({}, clean)
+        self.assertEqual(code, 0)
+        self.assertEqual(err, '')
+
+    def test_phpstan_bootstrap_stderr_and_psalm_makefile_guards(self):
+        neon = (ROOT / 'docker/config/phpstan/phpstan.neon').read_text()
+        self.assertIn('/var/www/html/config/defines.inc.php', neon)
+        self.assertIn('/var/www/html/config/autoload.php', neon)
+        entry = (ROOT / 'docker/docker/php-phpstan/entrypoint.sh').read_text()
+        self.assertIn('Generated phpstan.neon in /tmp/phpstan/config/" >&2', entry)
+        makefile = (ROOT / 'docker/docker/php-psalm/Makefile').read_text()
+        self.assertIn('Psalm was killed (SIGKILL)', makefile)
+        self.assertIn('No files analyzed', makefile)
+        self.assertIn('taint-report.json', makefile)
+
+
 if __name__ == '__main__':
     unittest.main()

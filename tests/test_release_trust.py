@@ -6,6 +6,7 @@ project mounts one of them; setup's own removals there go through a held descrip
 import json
 import os
 from pathlib import Path
+import stat
 import subprocess
 import sys
 import tempfile
@@ -14,7 +15,26 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / "docker"), str(Path(__file__).resolve().parent)]
-from release_sandbox import check_trusted
+from release_sandbox import chain, check_trusted
+
+REAL_LSTAT = os.lstat
+
+
+def trust_host_ancestors(top):
+    """Isolate TrustTest from the developer machine's directory permissions strictly above `top`
+    (e.g. a group-writable ~/Projects under umask 002) while keeping real lstat checks on `top` and everything below it."""
+    ancestors = {os.path.normpath(directory) for directory in chain(Path(top).parent)}
+
+    def lstat(path, *args, **kwargs):
+        result = REAL_LSTAT(path, *args, **kwargs)
+        if not args and not kwargs and os.path.normpath(os.fspath(path)) in ancestors:
+            fields = list(result)
+            fields[0] = stat.S_IFDIR | 0o755
+            fields[4] = 0
+            return os.stat_result(fields)
+        return result
+
+    return patch("os.lstat", side_effect=lstat)
 
 
 class TrustTest(unittest.TestCase):
@@ -25,13 +45,19 @@ class TrustTest(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         self.top = Path(temporary.name)
         self.top.chmod(0o755)
+        patcher = trust_host_ancestors(self.top)
+        patcher.start()
+        self.addCleanup(patcher.stop)
         self.build = self.top / "build/app"
         (self.build / ".generated/release/stage/code").mkdir(parents=True)
         self.deploy = self.top / "srv/stage"
         self.code = self.deploy / "app/public"
         self.code.mkdir(parents=True)
         (self.deploy / "data").mkdir()
-        for directory in (self.top / "build", self.build, self.top / "srv", self.deploy, self.deploy / "app"):
+        for directory in (self.top / "build", self.build, self.build / ".generated",
+                          self.build / ".generated/release", self.build / ".generated/release/stage",
+                          self.build / ".generated/release/stage/code",
+                          self.top / "srv", self.deploy, self.deploy / "app"):
             directory.chmod(0o755)
         self.paths = [self.build.parent, self.build / ".generated/release/stage/code", self.code.parent]
 
@@ -71,6 +97,10 @@ class TrustTest(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, f"{self.deploy / 'app'} is group- or world-writable"):
                     self.check(self.model(self.code))
                 (self.deploy / "app").chmod(0o755)
+        self.top.chmod(0o775)
+        self.addCleanup(self.top.chmod, 0o755)
+        with self.assertRaisesRegex(ValueError, f"{self.top} is group- or world-writable"):
+            self.check(self.model(self.code))
 
     def test_a_symlinked_ancestor_is_refused(self):
         (self.top / "srv").rename(self.top / "srv-real")
@@ -168,11 +198,18 @@ class TrustTest(unittest.TestCase):
         holder.setUp()
         self.addCleanup(holder.doCleanups)
         holder.project.settings.update({"RELEASE_ISOLATION": "container", "PROFILE": ""})
+        for path in (holder.root, holder.project.root, holder.project.directory, holder.target.parent):
+            for directory in chain(path):
+                candidate = Path(directory)
+                if candidate == holder.root or holder.root in candidate.parents:
+                    if candidate.exists() and not candidate.is_symlink():
+                        candidate.chmod(0o755)
         holder.target.parent.chmod(0o777)
         self.addCleanup(holder.target.parent.chmod, 0o755)
-        with patch("release_sandbox.Sandbox", side_effect=AssertionError("no container before the check")), \
+        with trust_host_ancestors(holder.root), \
+                patch("release_sandbox.Sandbox", side_effect=AssertionError("no container before the check")), \
                 patch("project_deploy.build_code", side_effect=AssertionError("nothing built before the check")), \
-                self.assertRaisesRegex(ValueError, "is group- or world-writable"):
+                self.assertRaisesRegex(ValueError, f"{holder.target.parent} is group- or world-writable"):
             from project_deploy import deploy_code
             deploy_code(holder.project, ref="v1")
 
