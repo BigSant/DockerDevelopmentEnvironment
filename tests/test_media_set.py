@@ -81,7 +81,8 @@ class MediaSetTest(unittest.TestCase):
         # project.settings holds only what docker/project-settings.yaml renders: a setting missing there is never read,
         # so a project's MEDIA_SET_PATHS (img/p/ …) and MEDIA_SET_MB were silently ignored.
         known = set(re.findall(r'^\s+([A-Z][A-Z0-9_]*):', (ROOT / 'docker/project-settings.yaml').read_text(), re.M))
-        for name in (project_media.SETTING, project_media.LIMIT_SETTING, 'DEPLOY_PROTECTED_PATHS'):
+        for name in (project_media.SETTING, project_media.LIMIT_SETTING, project_media.EXCLUDE_SETTING,
+                     'DEPLOY_PROTECTED_PATHS'):
             self.assertIn(name, known)
 
     def test_the_rows_of_named_tables_are_read_with_their_quoting(self):
@@ -129,6 +130,38 @@ class MediaSetTest(unittest.TestCase):
         self.assertIn("no data set stage, the named paths alone", output.getvalue())
         self.assertTrue((self.root / "out/.media-stage-prod").is_dir())
 
+    def test_excluded_paths_and_names_are_left_out(self):
+        public = self.target / "app/public"
+        for name in ("img/cms/banner.jpg", "img/cms/Blog/post.jpg", "img/cms/pages/a.png", "img/cms/slider/clip.mp4",
+                     "img/cms/clip.MP4", "img/logo.png", "img/big-banner.png", "img/sub/keep.png"):
+            (public / name).parent.mkdir(parents=True, exist_ok=True)
+            (public / name).write_text(name)
+        self.project.settings.update({"MEDIA_SET_PATHS": "img/cms/ img/*.png img/sub/",
+                                      "MEDIA_SET_EXCLUDE": "img/cms/Blog/ *.mp4 img/big-*.png"})
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            path = build_media_set(self.project, "stage", self.root / "out/stage.tar.gz")
+        self.assertEqual(self.names(path), {
+            "img/cms/banner.jpg", "img/cms/pages/a.png", "img/cms/clip.MP4", "img/logo.png", "img/sub/keep.png",
+            "modules/uploader/files/a.pdf"})
+        meta = json.loads((path.parent / "stage.tar.gz.json").read_text())
+        self.assertEqual(meta["excluded"], ["/img/cms/Blog/", "*.mp4", "/img/big-*.png"])
+        self.assertIn("left out (MEDIA_SET_EXCLUDE): /img/cms/Blog/ *.mp4 /img/big-*.png", output.getvalue())
+        # A later run with a narrower set drops what is now excluded from the mirror, so the archive never keeps it.
+        self.project.settings["MEDIA_SET_EXCLUDE"] = "img/cms/Blog/ *.mp4 img/big-*.png img/cms/pages/"
+        with contextlib.redirect_stdout(io.StringIO()):
+            path = build_media_set(self.project, "stage", self.root / "out/stage.tar.gz")
+        self.assertNotIn("img/cms/pages/a.png", self.names(path))
+        self.assertFalse((self.root / "out/.media-stage-prod/img/cms/pages").exists())
+
+    def test_an_exclusion_that_is_no_plain_path_or_name_is_refused(self):
+        for entry in ("../img/", "img/../config/", "*", "/*/", "img/$(x)/", "img//cms/", "img/c?s/"):
+            self.project.settings["MEDIA_SET_EXCLUDE"] = entry
+            with self.subTest(entry=entry), self.assertRaisesRegex(ValueError, "MEDIA_SET_EXCLUDE entry"), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                build_media_set(self.project, "stage", self.root / "out/stage.tar.gz")
+        self.assertFalse((self.root / "out/stage.tar.gz").exists())
+
     def test_without_database_as_code_the_named_paths_alone_are_copied(self):
         del self.project.settings["SCHEMA_DIRECTORY"]
         with contextlib.redirect_stdout(io.StringIO()):
@@ -139,7 +172,7 @@ class MediaSetTest(unittest.TestCase):
         self.project.settings["MEDIA_SET_MB"] = "1"
         for name in ("big.bin", "big2.bin"):
             (self.target / "app/public/upload" / name).write_bytes(b"x" * 700000)
-        with self.assertRaisesRegex(ValueError, "name fewer paths in MEDIA_SET_PATHS"), \
+        with self.assertRaisesRegex(ValueError, r"name fewer paths in MEDIA_SET_PATHS \(or leave more out with MEDIA_SET_EXCLUDE\)"), \
                 contextlib.redirect_stdout(io.StringIO()):
             build_media_set(self.project, "stage", self.root / "out/stage.tar.gz")
         self.assertFalse((self.root / "out/stage.tar.gz").exists())

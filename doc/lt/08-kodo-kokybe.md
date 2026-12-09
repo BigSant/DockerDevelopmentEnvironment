@@ -52,6 +52,13 @@ MEDIA_SET_MB=3072
 MEDIA_SET_PATHS="img/p/*.jpg img/c/ img/m/ img/su/ img/st/ img/cms/ img/l/ img/os/ img/s/ img/logo*.jpg"
 ```
 
+**Išimtys (`MEDIA_SET_EXCLUDE`).** Ko iš `MEDIA_SET_PATHS` (ir `DEPLOY_PROTECTED_PATHS`) nereikia – dideli vaizdo įrašai, blogo įrašų paveikslėliai, šaknyje įkelti baneriai – išimama, ne surašoma po vieną: įrašas su `/` yra kelias nuo kodo šaknies (`img/cms/Blog/` – katalogas, `img/*.png` – vieno katalogo failai), be `/` – failo vardas bet kuriame gylyje (`*.mp4`). Kaip ir `MEDIA_SET_PATHS`, leidžiami tik `A-Z a-z 0-9 . _ * -` (`*` – viename varde, taip pat vietoj tarpo: `img/cms/Paulinos*blogpost/`). Naujas serverio turinys patenka į rinkinį pats, išimtys galioja ir jau esamam veidrodžiui (`--delete-excluded`), `.json` jas rašo `excluded`.
+
+```dotenv
+MEDIA_SET_PATHS="img/p/*.jpg img/c/ img/m/ img/su/ img/st/ img/cms/ img/l/ img/os/ img/s/ img/*.jpg img/*.png"
+MEDIA_SET_EXCLUDE="*.mp4 img/cms/Blog/ img/cms/Blogposts/ img/Website-banner-*"
+```
+
 Puslapiai, nuorodos, išdėstymas ir CLS nesikeičia (adresai sudaromi iš `id_image`, paveikslėlis to paties dydžio). Kodas, kuris tikrina patį failą diske (pvz. feed'as praleidžia prekę be failo, grąžinimo forma nerodo paveikslėlio, prekės kopijavimas BO kopijuoja tik esamus failus), be jo elgiasi kitaip: tokį atvejį testas paruošia pats – prekę su įkeltu paveikslėliu.
 
 ```bash
@@ -59,7 +66,7 @@ make media-set ENV=stage set=stage      # .generated/media/stage.tar.gz ir stage
 make test-prepare backup=/kelias/worker-stage-….sql.gz media=.generated/media/stage.tar.gz
 ```
 
-Niekada nekopijuojama: PHP ir kiti vykdomi ar konfigūracijos failai (`*.php`, `.htaccess`, `.env*`, raktai, `config/`, `app/config/`, `var/`), nuorodos (link'ai). Daugiausia `MEDIA_SET_MB` (numatyta 1024) MB, kitaip nieko neįrašoma. Server OPS backup sesijai (`--db=backup:stage`) naudoja aplinkos vardo media rinkinį (`stage`) ir jį pats atnaujina iš tos aplinkos (reikia setup su `media-set-v2`).
+Niekada nekopijuojama: PHP ir kiti vykdomi ar konfigūracijos failai (`*.php`, `.htaccess`, `.env*`, raktai, `config/`, `app/config/`, `var/`), nuorodos (link'ai). Daugiausia `MEDIA_SET_MB` (numatyta 1024) MB, kitaip nieko neįrašoma (sumažinti – `MEDIA_SET_EXCLUDE`). Server OPS backup sesijai (`--db=backup:stage`) naudoja aplinkos vardo media rinkinį (`stage`) ir jį pats atnaujina iš tos aplinkos (reikia setup su `media-set-v2`).
 
 Serveryje (setup-server testų sesija) nėra mkcert CA ir sudo hosts įrašui ar host Nginx. Tam `env/test.env`:
 

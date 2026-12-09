@@ -6,7 +6,8 @@ with it miss the files those rows name: the sample's product images, the categor
 flags, the language packs (translations/<locale>/), the files modules write on the server (DEPLOY_PROTECTED_PATHS).
 This copies exactly those from the Deploy target (read only, rsync, as make files-backup does; a files target's
 DEPLOY_PATH is the code root) into a tar.gz: the image ids, categories, manufacturers and languages come from the data
-set's own files, the paths from this checkout's settings (MEDIA_SET_PATHS adds a project's own).
+set's own files, the paths from this checkout's settings (MEDIA_SET_PATHS adds a project's own; MEDIA_SET_EXCLUDE
+leaves out what they would take: a path such as img/cms/Blog/ or img/*.png, or a name at any depth such as *.mp4).
 Without a data set of that name (a project whose test database is a server backup, e.g. set=stage for
 test-prepare backup=<a STAGE backup>) the set holds the paths alone: MEDIA_SET_PATHS (e.g. "img/p/ img/c/") and
 DEPLOY_PROTECTED_PATHS; with neither a data set nor a path it is refused.
@@ -35,6 +36,7 @@ from project_environments import is_server
 
 SETTING = 'MEDIA_SET_PATHS'
 LIMIT_SETTING = 'MEDIA_SET_MB'
+EXCLUDE_SETTING = 'MEDIA_SET_EXCLUDE'
 DEFAULT_LIMIT_MB = 1024
 VANISHED = 24  # rsync: some source files vanished while it ran
 CHUNK = 1024 * 1024
@@ -137,9 +139,26 @@ def media_patterns(project, dataset):
     return patterns, counts, [pattern for pattern in patterns if pattern not in sample]
 
 
-def filter_rules(patterns):
-    """rsync merge-file rules: the exclusions first, then every pattern with the directories on its way."""
+def exclude_patterns(project):
+    """MEDIA_SET_EXCLUDE as rsync patterns: an entry with a / is a code tree path anchored at the code root, as in
+    MEDIA_SET_PATHS (img/cms/Blog/ a directory, img/*.png the files of one); one without is a name at any depth (*.mp4)."""
+    from project_deploy import PROTECTED_PATH
+    patterns = []
+    for entry in (project.settings.get(EXCLUDE_SETTING) or '').split():
+        parts = entry.strip('/').split('/')
+        if not PROTECTED_PATH.fullmatch(entry) or any(part in ('', '.', '..') for part in parts) or \
+                not parts[0].strip('*'):
+            raise ValueError(f'{EXCLUDE_SETTING} entry is not a plain path inside the code tree or a file name: {entry!r} '
+                             '(e.g. img/cms/Blog/ for a directory, img/*.png for files, *.mp4 for a name anywhere)')
+        patterns.append('/' + entry.lstrip('/') if '/' in entry else entry)
+    return list(dict.fromkeys(patterns))
+
+
+def filter_rules(patterns, excludes=()):
+    """rsync merge-file rules: the exclusions first (setup's, then MEDIA_SET_EXCLUDE), then every pattern with the
+    directories on its way."""
     rules = [f'- {name}' for name in EXCLUDED_NAMES] + [f'- /{root}/' for root in EXCLUDED_ROOTS]
+    rules += [f'- {pattern}' for pattern in excludes]
     seen = set()
     for pattern in patterns:
         parts = pattern.strip('/').split('/')
@@ -187,6 +206,7 @@ def build_media_set(project, dataset='dev', destination=None):
     if not is_server(environment):
         raise ValueError('media-set copies a server environment\'s files: ENV=prod, stage or one STAGE_ENVIRONMENTS lists')
     patterns, counts, listed = media_patterns(project, dataset)
+    excludes = exclude_patterns(project)
     limit = limit_bytes(project)
     _, deploy_path = release_settings(project, remote=False)
     target = Path(destination).expanduser().absolute() if destination else (
@@ -210,8 +230,10 @@ def build_media_set(project, dataset='dev', destination=None):
     else:
         print(f'==> media set {dataset} from {source.label}{path}: no data set {dataset}, the named paths alone '
               f'({SETTING}, DEPLOY_PROTECTED_PATHS): {" ".join(listed)}', flush=True)
+    if excludes:
+        print(f'    left out ({EXCLUDE_SETTING}): {" ".join(excludes)}', flush=True)
     with tempfile.NamedTemporaryFile('w', dir=target.parent, prefix='.media-filter-', suffix='.txt') as rules:
-        rules.write('\n'.join(filter_rules(patterns)) + '\n')
+        rules.write('\n'.join(filter_rules(patterns, excludes)) + '\n')
         rules.flush()
         try:
             source.pull(f'{path}/', f'{mirror}/', '-rt', '--no-links', '--no-devices', '--no-specials', '--delete',
@@ -226,6 +248,7 @@ def build_media_set(project, dataset='dev', destination=None):
     files, size = tree_size(mirror)
     if size > limit:
         smaller = 'make the data set\'s sample smaller' if counts['data_set'] else f'name fewer paths in {SETTING}'
+        smaller += f' (or leave more out with {EXCLUDE_SETTING})'
         raise ValueError(f'The media set would hold {size_text(size)}, over {LIMIT_SETTING} '
                          f'({size_text(limit)}); nothing written. Raise it or {smaller}')
     if not files:
@@ -233,7 +256,7 @@ def build_media_set(project, dataset='dev', destination=None):
     archived, archive_size = write_archive(mirror, target)
     meta = {'set': dataset, 'from': environment, 'created_at': datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'),
             'files': files, 'bytes': size, 'archive_bytes': archive_size, **counts,
-            'paths': listed}
+            'paths': listed, 'excluded': excludes}
     temporary = target.with_name(target.name + '.json.tmp')
     temporary.write_text(json.dumps(meta, indent=1, sort_keys=True) + '\n')
     os.chmod(temporary, 0o600)
