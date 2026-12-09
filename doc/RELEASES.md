@@ -11,7 +11,9 @@ Every merge to `master` is released by itself once its CI passed (`.github/workf
 `## Unreleased (minor)` something new with nothing to change in projects, `## Unreleased (major)` projects must
 change (say how). An empty section still releases a patch.
 
-## Unreleased (minor)
+## Unreleased
+
+## 10.5.0
 
 - **`make test kind=phpstan` (and `make phpstan`) analyses the whole shop again, without false constant errors.**
   The `tmpfs` over the shop's `var/cache` took the mode of the shop's own directory (775, root), so a module that
