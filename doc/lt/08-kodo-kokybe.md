@@ -930,13 +930,13 @@ kataloge, o setup'o hook'as jas tik paleidžia:
 
 | Hook'as | Ką paleidžia |
 | --- | --- |
-| `pre-commit` | PrestaShop parduotuvės vieno `.gitignore` patikrą (žr. žemiau), setup'o schemos patikrą ([DB kaip kodas](07-duomenu-baze.md#b-schema-git-ir-commit-hookas)), tada `bin/pre-commit`. Nepraėjus patikrai projekto scriptas nepaleidžiamas. |
+| `pre-commit` | PrestaShop parduotuvės vieno `.gitignore` patikrą (žr. žemiau), naujų pakeitimų patikrą (gitleaks ir oxlint, žr. žemiau), setup'o schemos patikrą ([DB kaip kodas](07-duomenu-baze.md#b-schema-git-ir-commit-hookas)), tada `bin/pre-commit`. Nepraėjus patikrai projekto scriptas nepaleidžiamas. |
 | `pre-push` | `bin/pre-push`. Git jam perduoda remote'o vardą ir adresą argumentais, o push'inamas šakas – įvestimi (`<vietinė šaka> <sha> <remote šaka> <sha>`). |
 
 - Scriptas turi būti vykdomas (`chmod +x`). Jo išėjimo kodas sustabdo commit'ą ar push'ą.
 - Hook'as scriptą randa tik paleistas, todėl naują ar pakeistą `bin/` scriptą perinstaliuoti nereikia. Tik visai
   naujam hook'ui (pvz. projektas pirmą kartą pridėjo `bin/pre-push`) paleisk `make git-hooks`.
-- Hook'as nerašomas, jei jam nėra ką paleisti (nei schemos patikros, nei projekto scripto).
+- `pre-commit` rašomas visada (naujų pakeitimų patikra). `pre-push` nerašomas, jei nėra `bin/pre-push`.
 - Kieno nors kito hook'o, symlink'o ar `core.hooksPath` tvarkyklės setup neliečia: praneša ir palieka. Setup'o
   hook'ą atpažįsta iš žymės `# Shared setup git hook v1` (ir senesnio schemos hook'o) ir perrašo.
 - Kartą praleisti: `git commit --no-verify`, push'o atveju – ta pati `--no-verify` parinktis.
@@ -950,6 +950,23 @@ failus pašalinti (`git rm`). Savo `.gitignore` palieka tik composer paketai `ve
 būtų repozitorijoje: sekami ir nauji, neignoruojami `.gitignore`. Kai parduotuvė turi savo repozitoriją
 (`app/public/.git`), setup jai įrašo atskirą `pre-commit` (tik ši patikra); kai ji yra aplinkos repozitorijos
 katalogas, patikra eina aplinkos `pre-commit` su keliu (pvz. `public/`). Generic profilis netikrinamas.
+
+**Naujų pakeitimų patikra (gitleaks, oxlint).** `pre-commit` tikrina tik tai, ką commit'as prideda: ne istoriją ir
+ne visą medį (tai CI darbas), todėl sena problema commit'o nestabdo.
+
+| Įrankis | Ką tikrina | Kada sustabdo |
+| --- | --- | --- |
+| gitleaks | Užstagintą diff'ą (`gitleaks git --pre-commit --staged`), išvestyje paslaptis paslėpta. | Rasta paslaptis (raktas, tokenas, slaptažodis). |
+| oxlint | Užstagintus JS/TS/Vue failus parduotuvėje, tik `config/oxlint/scope.txt` apimtyje: `override`, `modules`, `themes/*` be PS core, native modulių (`ps_*`, `blockwishlist`, `dash*`, `stats*` …), `classic`/`hummingbird`, `vendor`, `node_modules`, `dist`, `*.min.js` ir sukompiliuoto `theme.js`. | Klaida (`correctness` kategorija) eilutėje, kurią commit'as prideda ar keičia. Įspėjimai ir klaidos senose eilutėse tik suskaičiuojami. |
+
+- Abu įrankiai – host'o programos (asana.local installer'is jas įdeda į `~/.local/bin`). Neįdiegtas įrankis
+  praleidžiamas su įspėjimu, commit'as nesustoja.
+- Numatyti nustatymai – setup'o `docker/config/gitleaks/gitleaks.toml`, `docker/config/oxlint/scope.txt` ir
+  `oxlintrc.json`. Projektas juos pakeičia aplinkos repozitorijos `config/gitleaks/` ir `config/oxlint/` failais
+  (pradėk nuo setup'o kopijos), pvz. `!modules/<modulis>` eilute trečiosios šalies moduliui, kurio bundle'ai stabdo
+  jo atnaujinimo commit'ą.
+- Klaidingas gitleaks radinys savo kode: `gitleaks:allow` komentaras toje eilutėje.
+- oxlint skaito darbinį failą, ne indeksą: dalinai užstagintas failas tikrinamas toks, koks yra diske.
 
 Pavyzdys: projektas, kurio push'as į `master` deploy'ina, `bin/pre-push` faile paleidžia testus tik tokiam push'ui:
 
@@ -966,5 +983,5 @@ exit 0
 | Kas | Kur |
 | --- | --- |
 | Modulio PHPUnit rinkinys | Modulyje, keliauja kartu su moduliu (parduotuvės repozitorijoje). |
-| E2e, PHPStan, php-lint, Psalm, Semgrep, sqlmap, PHP-CS konfigūracija | Aplinkos repozitorijoje: `config/playwright/`, `config/phpstan/`, `config/php-lint/` (`scope.txt`, `baseline.json`), `config/psalm/` (su `baseline.xml`), `config/semgrep/` (`scope.txt`, `baseline.yml`, `*.yml` taisyklės), `config/security/sqlmap-targets.txt`, `config/php-cs/`; e2e testai – `tests/playwright/`. |
+| E2e, PHPStan, php-lint, Psalm, Semgrep, sqlmap, PHP-CS, gitleaks, oxlint konfigūracija | Aplinkos repozitorijoje: `config/gitleaks/gitleaks.toml`, `config/oxlint/` (`scope.txt`, `oxlintrc.json`), `config/playwright/`, `config/phpstan/`, `config/php-lint/` (`scope.txt`, `baseline.json`), `config/psalm/` (su `baseline.xml`), `config/semgrep/` (`scope.txt`, `baseline.yml`, `*.yml` taisyklės), `config/security/sqlmap-targets.txt`, `config/php-cs/`; e2e testai – `tests/playwright/`. |
 | Rezultatai, cache, ataskaitos | `data/<įrankis>/` (testui – `.generated/test/data/`, ten ir sqlmap; `make phpstan ps=` – `data/phpstan/prestashop-<versija>/`), php-lint, Psalm ir Semgrep – `.generated/php-lint/`, `.generated/psalm/`, `.generated/semgrep/`. Ne Git. |

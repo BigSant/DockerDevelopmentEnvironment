@@ -1,0 +1,15 @@
+# Secrets check of setup's pre-commit hook (docker/staged_checks.py): gitleaks' own rules on the staged changes, minus
+# third-party and built files. A project replaces it with config/gitleaks/gitleaks.toml in the environment repository
+# (start from this file; keep [extend] so gitleaks' rules stay). A false positive in the project's own code gets a
+# "gitleaks:allow" comment on its line instead.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Third-party and built files"
+paths = [
+  '''(^|/)vendor/''',
+  '''(^|/)node_modules/''',
+  '''\.min\.(js|css)$''',
+  '''(^|/)var/(cache|logs)/''',
+]

@@ -54,10 +54,14 @@ class GitHooksTest(unittest.TestCase):
         self.script("pre-push", "exit 0\n")
         self.assertEqual(install_git_hooks(self.project), ["pre-commit", "pre-push"])
 
-    def test_nothing_to_run_writes_nothing(self):
+    def test_without_a_schema_the_pre_commit_runs_the_staged_checks_and_pre_push_is_not_written(self):
         self.project.settings = {"SCHEMA_DIRECTORY": ""}  # DATABASE_AS_CODE=off
-        self.assertEqual(install_git_hooks(self.project), [])
-        self.assertFalse((self.hooks / "pre-commit").exists())
+        self.assertEqual(install_git_hooks(self.project), ["pre-commit"])
+        hook = (self.hooks / "pre-commit").read_text()
+        self.assertIn("staged_checks.py --config", hook)
+        self.assertNotIn("--prefix", hook, "no shop here: gitleaks only, no oxlint")
+        self.assertNotIn("schema-commit", hook)
+        self.assertFalse((self.hooks / "pre-push").exists())
 
     def test_the_project_script_gets_the_arguments_stdin_and_decides_the_status(self):
         self.project.settings = {}
@@ -177,12 +181,16 @@ class ShopGitignoreTest(unittest.TestCase):
                                                   "modules/a/a.php": "<?php\n"})
         for directory in (environment, shop):
             git(directory, "init", "-q")
-        self.assertEqual(self.install(environment, shop, profile=""), [], "a generic application may keep several")
+        self.assertEqual(self.install(environment, shop, profile=""), ["pre-commit"],
+                         "a generic application may keep several .gitignore files; the secrets check still runs")
         self.assertFalse((shop / ".git/hooks/pre-commit").exists())
-        self.assertEqual(self.install(environment, shop), ["shop pre-commit"])
-        self.assertFalse((environment / ".git/hooks/pre-commit").exists(), "the environment repository has nothing to run")
+        self.assertEqual(self.install(environment, shop), ["pre-commit", "shop pre-commit"])
+        self.assertNotIn("--prefix", (environment / ".git/hooks/pre-commit").read_text(),
+                         "the environment repository's hook leaves the shop to the shop's own hook")
         hook = (shop / ".git/hooks/pre-commit").read_text()
         self.assertIn("gitignore_check.py", hook)
+        self.assertIn("staged_checks.py --config", hook)
+        self.assertIn("--prefix ''", hook)
         self.assertNotIn("bin/pre-commit", hook, "the environment repository's scripts are not the shop's")
         git(shop, "add", "-A")
         stopped = git(shop, "commit", "-qm", "v1", check=False)
@@ -201,7 +209,9 @@ class ShopGitignoreTest(unittest.TestCase):
                                                     "public/modules/a/.gitignore": "tests\n"})
         git(environment, "init", "-q")
         self.assertEqual(self.install(environment, environment / "public"), ["pre-commit"])
-        self.assertIn("--prefix public/", (environment / ".git/hooks/pre-commit").read_text())
+        hook = (environment / ".git/hooks/pre-commit").read_text()
+        self.assertIn("gitignore_check.py --prefix public/", hook)
+        self.assertIn("--prefix public/ || exit", hook, "oxlint checks the shop folder too")
         git(environment, "add", "-A")
         stopped = git(environment, "commit", "-qm", "v1", check=False)
         self.assertNotEqual(stopped.returncode, 0)

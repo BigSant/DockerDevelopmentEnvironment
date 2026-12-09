@@ -11,7 +11,16 @@ Every merge to `master` is released by itself once its CI passed (`.github/workf
 `## Unreleased (minor)` something new with nothing to change in projects, `## Unreleased (major)` projects must
 change (say how). An empty section still releases a patch.
 
-## Unreleased
+## Unreleased (minor)
+
+- **pre-commit checks what a commit adds for secrets and JavaScript errors.** Every pre-commit setup writes (the
+  environment repository's, and a shop repository's own) runs `docker/staged_checks.py`: gitleaks on the staged diff
+  (stops on a secret, printed redacted) and, in the shop, oxlint on the staged JavaScript of `config/oxlint/scope.txt`
+  (the shop's own places: never the PrestaShop core, its native modules and themes, vendor or built files), which stops
+  only for an error on a line the commit adds or changes. Measured on Anodas and Think2: about 1-1.6 s a commit. Both
+  are host binaries the asana.local installer puts in `~/.local/bin`; a missing one is skipped with a warning.
+  Defaults in `docker/config/gitleaks/` and `docker/config/oxlint/`, a project's own in `config/gitleaks/` and
+  `config/oxlint/`. A pre-commit is now written even without a schema check; run `make git-hooks` in a working clone.
 
 - **A large rerun is no longer refused by `make e2e`.** Server OPS's `rerun_not_run` passes a grep of every test a
   stopped run left (up to 60000 characters), but `make e2e` took a grep or grep_invert of at most 1000 and stopped

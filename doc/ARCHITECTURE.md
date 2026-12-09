@@ -399,7 +399,13 @@ fingerprint is outdated; it removes only with `apply=1`.
   (`make schema-hook-install`) exports it, stops the commit on change and drafts a guarded migration.
   Before it, a PrestaShop shop's pre-commit runs `gitignore_check.py`: a .gitignore other than the shop root's
   (vendor/ packages excepted) stops the commit with what to merge; a shop with a repository of its own gets a
-  pre-commit there with that check alone (`git_hooks.shop_gitignore`).
+  pre-commit there with that check and the staged-change checks (`git_hooks.shop_gitignore`).
+  Every pre-commit then runs `staged_checks.py` on what the commit adds, never on history or the whole tree (CI's):
+  `gitleaks git --pre-commit --staged` (secrets, redacted) and, in the shop folder, `oxlint` on the staged
+  JavaScript of `config/oxlint/scope.txt` (the shop's own places, never the core, native modules or bundles), which
+  stops only for an error on a line the commit adds or changes. The environment repository's `config/gitleaks/`
+  and `config/oxlint/` replace the defaults in `docker/config/`; both tools are host binaries (the asana.local
+  installer puts them in `~/.local/bin`), and a missing one is skipped with a warning.
   It only warns when the DB is unreachable. With one database the files are flat; with
   `DATABASE_EXTRA_SCHEMAS` every schema has its own directory (`<DATABASE_NAME>/`, `<schema>/`; the
   manifest names an extra schema's table `schema.table`). Only the export picks the layout (a change is a

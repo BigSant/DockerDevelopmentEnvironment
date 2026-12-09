@@ -1,0 +1,45 @@
+# What the pre-commit hook's oxlint checks, relative to the shop root: one shell glob per line. The shop's own places
+# only (override, modules, themes), never the PrestaShop core (admin, classes, controllers, js, src, vendor …), its
+# native modules and themes, nor bundled or built JavaScript. Lines starting with ! are left out wherever they match (a
+# file or directory name, or a path). A project replaces it with config/oxlint/scope.txt in the environment repository,
+# e.g. adding ! lines for a third-party module whose bundles stop its commits.
+override
+modules
+themes/*
+!vendor
+!node_modules
+!tests
+!translations
+!dist
+!build
+!lib
+!libs
+!plugins
+!*.min.js
+!*.bundle.js
+# PrestaShop's native modules (shipped with the release):
+!modules/ps_*
+!modules/autoupgrade
+!modules/blockreassurance
+!modules/blockwishlist
+!modules/contactform
+!modules/dash*
+!modules/gamification
+!modules/graphnvd3
+!modules/gridhtml
+!modules/gsitemap
+!modules/pagesnotfound
+!modules/productcomments
+!modules/psaddonsconnect
+!modules/psassistant
+!modules/psgdpr
+!modules/psshipping
+!modules/psxmarketingwithgoogle
+!modules/stats*
+!modules/welcome
+!themes/core.js
+!*-chunk.js
+!themes/classic
+!themes/hummingbird
+!themes/*/assets/js/theme.js
+!themes/*/assets/cache

@@ -1,10 +1,11 @@
 """Git hooks setup writes into the project's repository (make setup on ENV=local, make git-hooks).
 
-pre-commit runs setup's checks (a PrestaShop shop's one .gitignore, gitignore_check.py; the schema, database as
-code) and then the project's own bin/pre-commit; pre-push runs the project's bin/pre-push. A shop in a repository of
-its own (app/public/.git) gets a pre-commit there that runs the .gitignore check alone. A clone does not carry .git/hooks, so a project that keeps its checks in bin/
-gets them in every clone without anyone linking them by hand. The hook looks the project script up when it
-runs, so a script added or changed later needs no reinstall; a hook that has neither part is not written.
+pre-commit runs setup's checks (a PrestaShop shop's one .gitignore, gitignore_check.py; secrets and JavaScript errors
+in the staged changes, staged_checks.py; the schema, database as code) and then the project's own bin/pre-commit;
+pre-push runs the project's bin/pre-push. A shop in a repository of its own (app/public/.git) gets a pre-commit there
+that runs the .gitignore and staged-change checks. A clone does not carry .git/hooks, so a project that keeps its
+checks in bin/ gets them in every clone without anyone linking them by hand. The hook looks the project script up
+when it runs, so a script added or changed later needs no reinstall; a pre-push with no project script is not written.
 A hook somebody else wrote, a symlink, or a core.hooksPath hook manager is left alone and reported."""
 
 import os
@@ -68,14 +69,24 @@ def gitignore_line(prefix):
     return shlex.join(command) + ' || exit $?'
 
 
+def staged_line(project, prefix):
+    """gitleaks and oxlint on the staged changes (staged_checks.py); prefix: the shop folder, None when no shop."""
+    command = [sys.executable, str(Path(__file__).with_name('staged_checks.py')),
+               '--config', str(Path(project.directory) / 'config')] + (['--prefix', prefix] if prefix is not None else [])
+    return shlex.join(command) + ' || exit $?'
+
+
 def hook_text(project, name, schema, gitignore=None, script=True):
-    """The hook: setup's part (the .gitignore and schema checks before a commit), then the project's bin/<name>.
-    gitignore: the shop folder prefix the check takes ('' for the repository root), None for no check."""
+    """The hook: setup's part (the .gitignore, staged-change and schema checks before a commit), then the project's
+    bin/<name>. gitignore: the shop folder prefix the checks take ('' for the repository root), None for no shop."""
     lines = ['#!/bin/sh', f'{MARKER} ({name})',
              f'# Written by setup (make setup, make git-hooks) and replaced by it; the project\'s checks go in bin/{name}.'
-             if script else '# Written by setup (make setup, make git-hooks) and replaced by it: the shop keeps one .gitignore.']
+             if script else '# Written by setup (make setup, make git-hooks) and replaced by it: one .gitignore, '
+                            'no secrets, no new JavaScript errors.']
     if gitignore is not None:
         lines.append(gitignore_line(gitignore))
+    if name == 'pre-commit':
+        lines.append(staged_line(project, gitignore))
     if schema:
         command = [sys.executable, str(Path(__file__).with_name('project.py')),
                    '--docker-directory', str(project.directory), '--project-directory', str(project.root),
@@ -90,13 +101,13 @@ def hook_text(project, name, schema, gitignore=None, script=True):
 
 def wanted(project, names=HOOKS, gitignore=None):
     """{hook: (runs the schema check, the .gitignore check prefix or None)}, for the hooks this project has
-    something to run in."""
+    something to run in: pre-commit always (the staged-change checks)."""
     schema = bool(project.settings.get('SCHEMA_DIRECTORY'))
     hooks = {}
     for name in names:
         part = schema and name == 'pre-commit'
         check = gitignore if name == 'pre-commit' else None
-        if part or check is not None or project_script(project, name).is_file():
+        if name == 'pre-commit' or project_script(project, name).is_file():
             hooks[name] = (part, check)
     return hooks
 
@@ -126,12 +137,13 @@ def install_git_hooks(project, names=HOOKS):
     if installed:
         print(f'Git hooks in {root}: ' + ', '.join(installed) + '.')
     if shop and shop[0] == 'own' and 'pre-commit' in names:
-        # The shop repository's own pre-commit: the .gitignore check, nothing of the environment repository.
+        # The shop repository's own pre-commit: the .gitignore and staged-change checks, nothing of the environment
+        # repository's.
         shop_installed = []
         write_hook(hooks_directory(shop[1]) / 'pre-commit', hook_text(project, 'pre-commit', False, '', script=False),
                    shop_installed, preserved, 'pre-commit')
         if shop_installed:
-            print(f'Git hooks in {shop[1]}: pre-commit (one .gitignore).')
+            print(f'Git hooks in {shop[1]}: pre-commit (one .gitignore, staged changes).')
             installed.append('shop pre-commit')
     if preserved:
         raise ValueError('Existing hook preserved: ' + ', '.join(preserved)
