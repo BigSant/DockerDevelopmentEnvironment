@@ -331,12 +331,14 @@ def kind_secrets(project, given, work, tf):
     """gitleaks over the whole Git history of the shop and the environment repository (nightly or by hand: minutes).
     The pinned host binary when there is one, else the pinned image (no network, the repositories read-only); always
     --redact (tf check secrets), its redacted reports in .generated/gitleaks/. Config: the project's
-    config/gitleaks/gitleaks.toml, else setup's default."""
+    config/gitleaks/gitleaks.toml, else setup's default. Baseline: config/gitleaks/shop.gitleaksignore and
+    app.gitleaksignore of the environment repository, never a file in the shop (its tree goes to LIVE)."""
     refuse_in_session(project, 'secrets')
     version = pin(project, 'GITLEAKS_VERSION')
     app, web = project.process_env['PROJECT_APP_DIRECTORY'], project.process_env['PROJECT_WEB_DIRECTORY']
     roots = sorted({repository_root(app, 'the environment repository'), repository_root(web, 'the shop')})
-    own = Path(project.process_env.get('PROJECT_CONFIG_DIRECTORY', '')) / 'gitleaks/gitleaks.toml'
+    baselines = Path(project.process_env.get('PROJECT_CONFIG_DIRECTORY', '')) / 'gitleaks'
+    own = baselines / 'gitleaks.toml'
     config = own if own.is_file() else DOCKER_DEFAULTS / 'gitleaks/gitleaks.toml'
     report = Path(project.process_env.get('PROJECT_DOCKER_DIRECTORY') or app) / '.generated/gitleaks'
     report.mkdir(parents=True, exist_ok=True)
@@ -344,15 +346,17 @@ def kind_secrets(project, given, work, tf):
     if binary and found == version:
         command = binary
     else:
-        mounts = [f'{path}:{path}:ro' for path in [*roots, str(config.parent)]] + [f'{report}:{report}']
+        # The baseline directory only when it exists: docker run -v would create a missing one as root.
+        shown = [*roots, str(config.parent)] + ([str(baselines)] if baselines.is_dir() else [])
+        mounts = [f'{path}:{path}:ro' for path in dict.fromkeys(shown)] + [f'{report}:{report}']
         command = ' '.join(shlex.quote(part) for part in [
             'docker', 'run', '--rm', '--network', 'none', '--user', f'{os.getuid()}:{os.getgid()}', '-e', 'HOME=/tmp',
             '-e', 'GIT_CONFIG_COUNT=1', '-e', 'GIT_CONFIG_KEY_0=safe.directory', '-e', 'GIT_CONFIG_VALUE_0=*',
             *[a for mount in mounts for a in ('-v', mount)], GITLEAKS_IMAGE.format(version)])
         print(f'==> gitleaks {version}: {"host binary is " + found if binary else "no host binary"}; the image runs it', flush=True)
     out = work / 'cases.json'
-    arguments = ['--shop', web, '--env-repo', app, '--config', str(config), '--gitleaks-command', command,
-                 '--report-dir', str(report)]
+    arguments = ['--shop', web, '--env-repo', app, '--config', str(config), '--baseline-dir', str(baselines),
+                 '--gitleaks-command', command, '--report-dir', str(report)]
     return tf_check(tf, 'secrets', arguments, out), [('cases', out, None)]
 
 

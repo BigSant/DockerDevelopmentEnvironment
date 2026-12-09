@@ -22,7 +22,9 @@ change (say how). An empty section still releases a patch.
   `docs/08-check-kinds.md`). `secrets` runs gitleaks (`GITLEAKS_VERSION=8.30.1`: the host binary, else the pinned
   image) over the whole Git history of the shop and the environment repository, always redacted, with the project's
   `config/gitleaks/gitleaks.toml` (else setup's), the admin theme, native modules and fixtures left out, and
-  `.gitleaksignore` fingerprints with a reason as the baseline; it needs a full clone and takes no `module=` or
+  fingerprints with a reason as the baseline in the environment repository (`config/gitleaks/shop.gitleaksignore`,
+  `app.gitleaksignore`; never a `.gitleaksignore` in the shop, whose tree goes to LIVE: one at a repository root
+  fails); it needs a full clone and takes no `module=` or
   `changed=` (about 2-18 minutes: for nightly or manual runs). `duplicates` runs jscpd (`JSCPD_VERSION=5.4.3`) over the
   shop's own code (`config/jscpd/scope.txt`) against the base revision and fails only on a new clone; it needs
   `changed=<base>` and refuses a run without it. Both are refused in a test session (no Git history). Who runs them in

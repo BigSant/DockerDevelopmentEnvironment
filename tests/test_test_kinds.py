@@ -227,6 +227,8 @@ class HistoryKinds(unittest.TestCase):
         self.assertEqual(call[call.index('--gitleaks-command') + 1], '/usr/bin/gitleaks')
         self.assertEqual(call[call.index('--config') + 1], str(ROOT / 'docker/config/gitleaks/gitleaks.toml'))
         self.assertEqual(call[call.index('--report-dir') + 1], str(self.app / '.generated/gitleaks'))
+        self.assertEqual(call[call.index('--baseline-dir') + 1], str(self.app / 'config/gitleaks'),
+                         "the baseline lives in the environment repository, never in the shop (its tree goes to LIVE)")
         self.assertNotIn('--changed', call)
         (self.app / 'config/gitleaks/gitleaks.toml').write_text('[extend]\nuseDefault = true\n')
         with mock.patch.object(kinds, 'in_session', return_value=None), \
@@ -243,6 +245,9 @@ class HistoryKinds(unittest.TestCase):
             self.assertIn('--network none', command)
             self.assertIn(f'-v {self.app}:{self.app}:ro', command)
             self.assertIn(f'.generated/gitleaks:{self.app}/.generated/gitleaks', command)
+            baselines = self.app / 'config/gitleaks'
+            self.assertEqual(f'{baselines}:{baselines}:ro' in command, baselines.is_dir(),
+                             'the baseline directory is mounted only when it exists (docker would create it as root)')
 
     def test_duplicates_needs_the_pinned_jscpd_and_passes_the_base_revision_and_the_projects_scope(self):
         with mock.patch.object(kinds, 'in_session', return_value=None):
