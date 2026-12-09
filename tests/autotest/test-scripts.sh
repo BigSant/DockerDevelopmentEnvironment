@@ -255,6 +255,20 @@ check "multi-customer pool writes AUTOTEST_SHOPPER_POOL to autotest.env" \
   grep -qx 'AUTOTEST_SHOPPER_POOL=customer2@example.test,customer5@example.test,customer9@example.test' "$P/.generated/test/data/playwright/autotest.env"
 got_pool="$(sh -c '. "$1"; load_autotest_env "$2" && printf %s "$AUTOTEST_SHOPPER_POOL"' sh "$RT/e2e-lib.sh" "$P/.generated/test/data/playwright/autotest.env")"
 eq "load_autotest_env exports AUTOTEST_SHOPPER_POOL" "$got_pool" "customer2@example.test,customer5@example.test,customer9@example.test"
+check "the shopper pool leaves a seeded test customer's own address alone" grep -q "c.email NOT LIKE '%@example.test' OR c.email=CONCAT('customer', c.id_customer, '@example.test') OR c.id_customer=2" "$T/sql"
+check "single employee => no AUTOTEST_BO_POOL emitted" test -z "$(grep AUTOTEST_BO_POOL "$P/.generated/test/data/playwright/autotest.env")"
+prepare FAKE_BO_IDS='1\n3\n4'
+eq "multi-employee prepare: exit" "$rc" "0"
+check "multi-employee pool gives extra SuperAdmins @example.test, BO_HASH and the primary's language" \
+  test -n "$(grep "SET e.email='employee3@example.test', e.passwd='.*', e.id_lang=p.id_lang, e.default_tab=p.default_tab WHERE e.id_employee=3;" "$T/sql")" -a -n "$(grep "SET e.email='employee4@example.test'" "$T/sql")"
+check "the employee pool leaves a seeded test employee's own address alone" grep -q "e.email NOT LIKE '%@example.test' OR e.email=CONCAT('employee', e.id_employee, '@example.test') OR e.id_employee=1" "$T/sql"
+check "multi-employee pool writes AUTOTEST_BO_POOL to autotest.env" \
+  grep -qx 'AUTOTEST_BO_POOL=employee1@example.test,employee3@example.test,employee4@example.test' "$P/.generated/test/data/playwright/autotest.env"
+check "without a gatoken column the pool's UPDATE names none" test -z "$(grep "gatoken=''" "$T/sql")"
+got_pool="$(sh -c '. "$1"; load_autotest_env "$2" && printf %s "$AUTOTEST_BO_POOL"' sh "$RT/e2e-lib.sh" "$P/.generated/test/data/playwright/autotest.env")"
+eq "load_autotest_env exports AUTOTEST_BO_POOL" "$got_pool" "employee1@example.test,employee3@example.test,employee4@example.test"
+prepare FAKE_BO_IDS='1\n3' FAKE_GATOKEN=1
+check "a shop with the gatoken column: the pool's employees lose their 2FA token" grep -q "e.default_tab=p.default_tab, e.gatoken='' WHERE e.id_employee=3;" "$T/sql"
 refused "INTEGRATIONS_ENABLED in the environment" "INTEGRATIONS_ENABLED is set" INTEGRATIONS_ENABLED=couriers
 write_test_env 'INTEGRATIONS_ENABLED="couriers"'
 refused "INTEGRATIONS_ENABLED in env/test.env" 'INTEGRATIONS_ENABLED="couriers"'
@@ -867,7 +881,8 @@ exports.createConnection = async (o) => {
     end: async () => undefined,
     query: async (sql) => {
       if (/^SHOW DATABASES/.test(sql)) return [db.schemas.map((n) => ({ Database: n }))];
-      if (/ps_employee/.test(sql)) return [[{ email: db.bo, gatoken: db.gatoken ?? '' }]];
+      if (/ps_employee/.test(sql) && /CONCAT\('employee'/.test(sql)) return [[{ id_employee: 1, email: db.bo, gatoken: db.gatoken ?? '', id_lang: 1 }, ...(db.extraBo || [])]];
+      if (/ps_employee/.test(sql)) return [[{ email: db.bo, gatoken: db.gatoken ?? '', id_lang: 1 }]];
       if (/ps_gdpr_approval/.test(sql)) {
         const m = sql.match(/x\.id_customer = (\d+)\)/);
         if (!m || !/is_mandatory = 1 AND ga\.type = 'default'/.test(sql)) throw new Error('unexpected gdpr SQL ' + sql);
@@ -932,6 +947,11 @@ JS
   eq "session-env: multi-customer pool" "$rc" "0"
   check "session-env: AUTOTEST_SHOPPER_POOL keeps only dev-set customers with GDPR approvals" \
     grep -qx 'AUTOTEST_SHOPPER_POOL=customer2@example.test,customer5@example.test,customer9@example.test' <<<"$out"
+  check "session-env: one employee => no AUTOTEST_BO_POOL" test -z "$(grep AUTOTEST_BO_POOL <<<"$out")"
+  senv '{"schemas":["alpha_test"],"bo":"employee1@example.test","fo":"customer2@example.test","lastname":"Autotestabcdefghijklmnop","extraBo":[{"id_employee":3,"email":"employee3@example.test","gatoken":"","id_lang":1},{"id_employee":4,"email":"employee4@example.test","gatoken":"ABC","id_lang":1},{"id_employee":5,"email":"autotest-login@example.test","gatoken":"","id_lang":1},{"id_employee":6,"email":"employee6@example.test","gatoken":"","id_lang":2},{"id_employee":7,"email":"employee7@example.test","gatoken":"","id_lang":1}]}'
+  eq "session-env: multi-employee pool" "$rc" "0"
+  check "session-env: AUTOTEST_BO_POOL keeps employee<id>@example.test SuperAdmins without 2FA in the primary's language" \
+    grep -qx 'AUTOTEST_BO_POOL=employee1@example.test,employee3@example.test,employee7@example.test' <<<"$out"
 fi
 
 # ══ the probe's OWN code (config/playwright/e2e-probe.cjs) with the real node, local listeners (item 11) ══

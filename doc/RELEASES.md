@@ -11,8 +11,14 @@ Every merge to `master` is released by itself once its CI passed (`.github/workf
 `## Unreleased (minor)` something new with nothing to change in projects, `## Unreleased (major)` projects must
 change (say how). An empty section still releases a patch.
 
-## Unreleased
+## Unreleased (minor)
 
+- **Per-worker back-office employee pool (`AUTOTEST_BO_POOL`).** `010-e2e-session-accounts.sql`, `make autotest-prepare`
+  and `session-env.cjs` prepare up to 8 active SuperAdmins (`employee<id>@example.test`, sharing `BO_PASSWORD`, the
+  primary's language and landing tab, no Google Authenticator token; `BO_USER` first and unchanged) and expose
+  `AUTOTEST_BO_POOL` when more than one exists; `run-e2e.sh` passes it to the framework. Both pools now leave an account
+  that already has another `@example.test` address (a seeded test customer or employee) with its own address and
+  password.
 - **`ENV=test` defaults to full caching and high-throughput web/DB tuning for fast e2e runs.** `ENV=test` runs a frozen
   copy of the shop, so `CACHE_MODE=auto` now resolves to `on` there (`PHP_OPCACHE=on`,
   `PHP_OPCACHE_VALIDATE_TIMESTAMPS=off`, `PHP_APCU=on`, `PS_SMARTY_CACHE=on`, `PS_SMARTY_COMPILE=never`,

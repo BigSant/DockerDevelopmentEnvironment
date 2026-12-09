@@ -66,7 +66,10 @@ async function main(dirs) {
     if (names.length !== 1 || !/^[A-Za-z0-9_]+_test$/.test(names[0])) throw new Error(`the gate account sees ${JSON.stringify(names)}, not exactly one *_test schema`);
     const db = names[0];
     const q = async (sql) => (await conn.query(sql))[0];
-    const bo = await q(`SELECT email, gatoken FROM \`${db}\`.\`ps_employee\` WHERE active = 1 AND id_profile = 1 ORDER BY id_employee LIMIT 1`);
+    const bo = await q(`SELECT email, gatoken, id_lang FROM \`${db}\`.\`ps_employee\` WHERE active = 1 AND id_profile = 1 ORDER BY id_employee LIMIT 1`);
+    // The employees 010 added to the pool: employee<id>@example.test addresses (a seeded test employee keeps its own).
+    const boExtra = await q(`SELECT id_employee, email, gatoken, id_lang FROM \`${db}\`.\`ps_employee\` WHERE active = 1 AND id_profile = 1
+      AND email = CONCAT('employee', id_employee, '@example.test') ORDER BY id_employee LIMIT 8`);
     const fo = await q(`SELECT c.id_customer, c.email, c.lastname FROM \`${db}\`.\`ps_customer\` c WHERE c.active = 1 AND c.is_guest = 0 AND c.deleted = 0
       AND EXISTS (SELECT 1 FROM \`${db}\`.\`ps_address\` a WHERE a.id_customer = c.id_customer AND a.deleted = 0) ORDER BY c.id_customer LIMIT 8`);
     const boEmail = String(bo[0]?.email ?? '');
@@ -86,10 +89,20 @@ async function main(dirs) {
     };
     const missing = await missingGdpr(fo[0].id_customer);
     if (missing !== 0) throw new Error(`the FO test customer lacks ${missing} mandatory gdpr approval(s) - the shop would send it to module/gdpr/privacy (010-e2e-session-accounts.sql)`);
+    // Pool accounts share the session password only with the address 010 gave them (customer<id>@example.test): a
+    // seeded test account of its own (a project's checkout customer) has its own password.
     const shopperPool = [foEmail];
     for (const candidate of fo.slice(1)) {
       const email = String(candidate?.email ?? '');
-      if (DEV_EMAIL.test(email) && (await missingGdpr(candidate.id_customer)) === 0) shopperPool.push(email);
+      if (DEV_EMAIL.test(email) && email === `customer${Number(candidate.id_customer)}@example.test`
+        && (await missingGdpr(candidate.id_customer)) === 0) shopperPool.push(email);
+    }
+    // ... and the employees that sign in like the primary one: no 2FA token, the same language.
+    const boPool = [boEmail];
+    for (const candidate of boExtra) {
+      const email = String(candidate?.email ?? '');
+      if (email !== boEmail && DEV_EMAIL.test(email) && email === `employee${Number(candidate.id_employee)}@example.test` && String(candidate?.gatoken ?? '') === ''
+        && String(candidate?.id_lang) === String(bo[0]?.id_lang) && boPool.length < 8) boPool.push(email);
     }
     const addrs = await shopAddresses(host);
     // The outside-service simulator (setup's mock service, unless MOCKS=off): its address on the session network,
@@ -119,6 +132,7 @@ async function main(dirs) {
       AUTOTEST_DB_HOST: 'database', AUTOTEST_DB_NAME: db, AUTOTEST_DB_USER: 'autotest_gate', AUTOTEST_DB_PASSWORD: '', AUTOTEST_DB_PREFIX: 'ps_',
       BO_USER: boEmail, BO_PASSWORD: DEV_PASSWORD, FO_USER: foEmail, FO_PASSWORD: DEV_PASSWORD,
       ...(shopperPool.length > 1 ? { AUTOTEST_SHOPPER_POOL: shopperPool.join(',') } : {}),
+      ...(boPool.length > 1 ? { AUTOTEST_BO_POOL: boPool.join(',') } : {}),
       AUTOTEST_TIE_MARKER: marker, AUTOTEST_WEB_ADDRESSES: [...new Set(addrs)].join(','),
       ...(mockAddrs.length ? { AUTOTEST_MOCK_ADDRESSES: mockAddrs.join(',') } : {}),
       ...(mailAddrs.length ? { AUTOTEST_MAIL_API: 'mailpit:8025', AUTOTEST_MAIL_API_ADDRESSES: mailAddrs.join(',') } : {}),

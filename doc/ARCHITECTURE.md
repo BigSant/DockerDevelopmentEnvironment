@@ -963,7 +963,12 @@ PHP's error marker) and the last ERROR/CRITICAL/ALERT/EMERGENCY lines of the sho
 changed since the warm-up began, read by php-fpm), trimmed, with the run's passwords and anything credential-shaped
 `[redacted]`. When the test database holds more than one active non-guest customer with an address,
 `010-e2e-session-accounts.sql`, `autotest-prepare` and `session-env.cjs` prepare up to 8 (`@example.test`, sharing
-`FO_PASSWORD`, with mandatory GDPR approvals) and pass them in `AUTOTEST_SHOPPER_POOL`. `test-framework-v3` (the only capability of this setup's runner): before
+`FO_PASSWORD`, with mandatory GDPR approvals) and pass them in `AUTOTEST_SHOPPER_POOL`; the same for active SuperAdmin
+employees (`employee<id>@example.test`, sharing `BO_PASSWORD`, given the primary's language and landing tab, no Google
+Authenticator token) in `AUTOTEST_BO_POOL`, so each Playwright worker signs in to the back office as an employee of its
+own (per-employee grid filters, `ps_admin_filter`). In both pools the primary account (`FO_USER`, `BO_USER`) is first
+and unchanged, and an account that already has another `@example.test` address (a seeded test account of a project or
+the framework) keeps its own address and password. `test-framework-v3` (the only capability of this setup's runner): before
 the container of a developer's run (`--run-id`), `project_e2e.resolve_shared_suites` runs the framework's `runner/tf
 resolve` on the host with those facts and writes `data/playwright/resolved.json` (0600, replaced atomically; a failing
 `tf resolve` stops the run before Docker); `run-e2e.sh` copies it to `<work>/resolved.json` and sets `TF_RESOLVED`, from
