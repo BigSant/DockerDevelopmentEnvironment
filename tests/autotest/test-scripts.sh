@@ -246,6 +246,15 @@ eq "real account addresses are not a refusal" "$rc" "0"
 check "the BO account gets employee<id>@example.test in the transaction" grep -q "SET email='employee1@example.test', passwd=" "$T/sql"
 check "the FO account gets customer<id>@example.test in the transaction" grep -q "SET email='customer2@example.test', passwd=" "$T/sql"
 check "the framework signs in with those addresses" grep -qx 'BO_USER=employee1@example.test' "$P/.generated/test/data/playwright/autotest.env"
+check "single customer => no AUTOTEST_SHOPPER_POOL emitted" test -z "$(grep AUTOTEST_SHOPPER_POOL "$P/.generated/test/data/playwright/autotest.env")"
+prepare FAKE_FO_IDS='2\n5\n9'
+eq "multi-customer prepare: exit" "$rc" "0"
+check "multi-customer pool updates extra shoppers with @example.test and FO_HASH" \
+  test -n "$(grep "SET email='customer5@example.test', passwd=" "$T/sql")" -a -n "$(grep "SET email='customer9@example.test', passwd=" "$T/sql")"
+check "multi-customer pool writes AUTOTEST_SHOPPER_POOL to autotest.env" \
+  grep -qx 'AUTOTEST_SHOPPER_POOL=customer2@example.test,customer5@example.test,customer9@example.test' "$P/.generated/test/data/playwright/autotest.env"
+got_pool="$(sh -c '. "$1"; load_autotest_env "$2" && printf %s "$AUTOTEST_SHOPPER_POOL"' sh "$RT/e2e-lib.sh" "$P/.generated/test/data/playwright/autotest.env")"
+eq "load_autotest_env exports AUTOTEST_SHOPPER_POOL" "$got_pool" "customer2@example.test,customer5@example.test,customer9@example.test"
 refused "INTEGRATIONS_ENABLED in the environment" "INTEGRATIONS_ENABLED is set" INTEGRATIONS_ENABLED=couriers
 write_test_env 'INTEGRATIONS_ENABLED="couriers"'
 refused "INTEGRATIONS_ENABLED in env/test.env" 'INTEGRATIONS_ENABLED="couriers"'
@@ -860,10 +869,16 @@ exports.createConnection = async (o) => {
       if (/^SHOW DATABASES/.test(sql)) return [db.schemas.map((n) => ({ Database: n }))];
       if (/ps_employee/.test(sql)) return [[{ email: db.bo, gatoken: db.gatoken ?? '' }]];
       if (/ps_gdpr_approval/.test(sql)) {
-        if (!/x\.id_customer = 2\)/.test(sql) || !/is_mandatory = 1 AND ga\.type = 'default'/.test(sql)) throw new Error('unexpected gdpr SQL ' + sql);
-        return [[{ missing: db.missing ?? 0 }]];
+        const m = sql.match(/x\.id_customer = (\d+)\)/);
+        if (!m || !/is_mandatory = 1 AND ga\.type = 'default'/.test(sql)) throw new Error('unexpected gdpr SQL ' + sql);
+        const cid = Number(m[1]);
+        const missingById = db.missingById || {};
+        return [[{ missing: missingById[cid] ?? (cid === 2 ? (db.missing ?? 0) : 0) }]];
       }
-      if (/ps_customer/.test(sql)) return [[{ id_customer: 2, email: db.fo, lastname: db.lastname }]];
+      if (/ps_customer/.test(sql)) {
+        const rows = [{ id_customer: 2, email: db.fo, lastname: db.lastname }, ...(db.extraFo || [])];
+        return [rows];
+      }
       throw new Error('unexpected SQL ' + sql);
     },
   };
@@ -913,6 +928,10 @@ JS
   eq "session-env: a test DB a session's make autotest-prepare wrote" "$rc" "0"
   check "session-env: the same accounts, password and marker as the prepare's autotest.env" \
     test "$(grep -E '^(BO_USER|BO_PASSWORD|FO_USER|FO_PASSWORD|AUTOTEST_TIE_MARKER)=' <<<"$out" | sort)" = "$SESSION_PREPARED_ENV"
+  senv '{"schemas":["alpha_test"],"bo":"employee1@example.test","fo":"customer2@example.test","lastname":"Autotestabcdefghijklmnop","extraFo":[{"id_customer":5,"email":"customer5@example.test","lastname":"A"},{"id_customer":6,"email":"real@example.com","lastname":"B"},{"id_customer":7,"email":"customer7@example.test","lastname":"C"},{"id_customer":9,"email":"customer9@example.test","lastname":"D"}],"missingById":{"7":1}}'
+  eq "session-env: multi-customer pool" "$rc" "0"
+  check "session-env: AUTOTEST_SHOPPER_POOL keeps only dev-set customers with GDPR approvals" \
+    grep -qx 'AUTOTEST_SHOPPER_POOL=customer2@example.test,customer5@example.test,customer9@example.test' <<<"$out"
 fi
 
 # ══ the probe's OWN code (config/playwright/e2e-probe.cjs) with the real node, local listeners (item 11) ══
