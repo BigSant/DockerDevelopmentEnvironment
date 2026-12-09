@@ -321,21 +321,33 @@ report_excluded() {
 GATE_CACHE="$DATA/.gate-cache"
 cached_unit_gates() {
   _gc_key=""
+  _gc_manifest="$DATA/tmp/.gate-cache-manifest.json"
+  rm -f "$_gc_manifest"
   if [ "${TF_SKIP_GATE_CACHE:-}" != 1 ] && [ "${AUTOTEST_GATE_CACHE:-on}" != off ]; then
-    _gc_key="$(TF_GATE_LINES="$TF_GATES" node "$CONFIG/gate-cache.cjs" key "$1" "$TFW" "$PW" "$WORK/project.json" \
+    _gc_key="$(TF_GATE_LINES="$TF_GATES" node "$CONFIG/gate-cache.cjs" key --manifest "$_gc_manifest" "$1" "$TFW" "$PW" "$WORK/project.json" \
       "$WORK/facts.json" "$WORK/resolved.json" "$MODULES/.package-lock.json")" || _gc_key=""
   fi
   _gc_short="${_gc_key%"${_gc_key#????????}"}"
   if [ -n "$_gc_key" ] && [ -f "$GATE_CACHE/$_gc_key" ]; then
     echo "run-e2e: [gate-cache] hit $_gc_short - the $1 unit gates passed with these inputs before, not run again"
+    rm -f "$_gc_manifest"
     return 0
   fi
+  if [ -n "$_gc_key" ] && [ -d "$GATE_CACHE" ]; then
+    _gc_prev="$(ls -1t "$GATE_CACHE" 2>/dev/null | head -n 1 || true)"
+    if [ -n "$_gc_prev" ] && [ -s "$GATE_CACHE/$_gc_prev" ]; then
+      _gc_prev_short="${_gc_prev%"${_gc_prev#????????}"}"
+      _gc_diff="$(node "$CONFIG/gate-cache.cjs" diff "$GATE_CACHE/$_gc_prev" "$_gc_manifest" 2>/dev/null || true)"
+      [ -z "$_gc_diff" ] || echo "run-e2e: [gate-cache] miss $_gc_short (prev $_gc_prev_short: changed $_gc_diff)"
+    fi
+  fi
   # shellcheck disable=SC2086
-  tf_unit_gates "$1" "$UNIT_CONFIG" "$GATE_JS" "$WORK" $SPEC_DIRS || return 1
+  tf_unit_gates "$1" "$UNIT_CONFIG" "$GATE_JS" "$WORK" $SPEC_DIRS || { rm -f "$_gc_manifest"; return 1; }
   if [ -n "$_gc_key" ] && [ -z "$TF_EXCLUDED" ]; then
-    mkdir -p "$GATE_CACHE" && : > "$GATE_CACHE/$_gc_key" && echo "run-e2e: [gate-cache] stored $_gc_short"
+    mkdir -p "$GATE_CACHE" && cp "$_gc_manifest" "$GATE_CACHE/$_gc_key" && echo "run-e2e: [gate-cache] stored $_gc_short"
     find "$GATE_CACHE" -type f -mtime +7 -delete 2>/dev/null || true
   fi
+  rm -f "$_gc_manifest"
 }
 cd "$TFW/$TF_CWD"
 if [ "$EXTERNAL" = 1 ]; then

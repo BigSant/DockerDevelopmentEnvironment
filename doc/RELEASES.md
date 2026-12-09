@@ -13,6 +13,8 @@ change (say how). An empty section still releases a patch.
 
 ## Unreleased
 
+- **Pre-run unit-gate cache (`gate-cache.cjs`, `run-e2e.sh`) ignores per-run sizing/run-id environment variables and logs what changed on a miss.** Changing `AUTOTEST_WORKERS`, `AUTOTEST_SHARD`, `PLAYWRIGHT_MEMORY`, `PLAYWRIGHT_CPUS` or run-id variables no longer invalidates the cache, and a cache miss after an earlier entry prints `[gate-cache] miss <new> (prev <old>: changed ...)` naming the exact input or variable that differed.
+
 ## 10.6.0
 
 - **Opt-in `TEST_TMPFS` for `ENV=test` (`off` by default).** `cache` keeps PrestaShop's `var/cache` in a tmpfs volume
