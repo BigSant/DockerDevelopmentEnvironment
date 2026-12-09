@@ -56,6 +56,24 @@ class Selection(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'is not a valid value'):
                 kinds.check_selection(kind, {name: value})
 
+    def test_secrets_scans_the_whole_history_and_duplicates_needs_a_base_revision(self):
+        with self.assertRaisesRegex(ValueError, r'kind=secrets does not take changed= \(it takes: none\)'):
+            kinds.check_selection('secrets', {'changed': 'origin/master'})
+        with self.assertRaisesRegex(ValueError, r'kind=secrets does not take module= \(it takes: none\)'):
+            kinds.check_selection('secrets', {'module': 'prdemo'})
+        self.assertEqual(kinds.check_selection('secrets', {}), {})
+        with self.assertRaisesRegex(ValueError, r'kind=duplicates needs changed= .*never scores the whole project'):
+            kinds.check_selection('duplicates', {})
+        with self.assertRaisesRegex(ValueError, r'kind=duplicates does not take module= \(it takes: changed\)'):
+            kinds.check_selection('duplicates', {'module': 'prdemo', 'changed': 'origin/master'})
+        with self.assertRaisesRegex(ValueError, 'is not a valid value'):
+            kinds.check_selection('duplicates', {'changed': 'main;rm -rf /'})
+        self.assertEqual(kinds.check_selection('duplicates', {'changed': 'origin/master'}), {'changed': 'origin/master'})
+
+    def test_every_required_argument_is_one_the_kind_takes(self):
+        for kind, names in kinds.REQUIRED.items():
+            self.assertLessEqual(set(names), kinds.APPLIES[kind], kind)
+
 
 class Report(unittest.TestCase):
     def setUp(self):
@@ -165,6 +183,91 @@ class Dispatch(unittest.TestCase):
         project.environment = 'test'
         with self.assertRaisesRegex(ValueError, 'runs from ENV=local'):
             kinds.run_test_kind(project, 'leaks', {})
+
+
+class HistoryKinds(unittest.TestCase):
+    """kind=secrets and kind=duplicates: the pins, the command each builds for tf and what a test session refuses."""
+
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.root, True)
+        self.app = self.root / 'app'
+        (self.app / 'config/gitleaks').mkdir(parents=True)
+        for repository in (self.app,):
+            subprocess.run(['git', 'init', '-q', str(repository)], check=True)
+        self.work = self.root / 'work'
+        self.work.mkdir()
+        self.tf = self.root / 'tf'
+        self.tf.write_text(FAKE_TF)
+        self.tf.chmod(0o755)
+        os.environ['FAKE_TF_LOG'] = str(self.root / 'calls.jsonl')
+        self.addCleanup(os.environ.pop, 'FAKE_TF_LOG', None)
+        self.project = mock.Mock()
+        self.project.settings = {}
+        self.project.process_env = {'PROJECT_APP_DIRECTORY': str(self.app), 'PROJECT_WEB_DIRECTORY': str(self.app),
+                                    'PROJECT_CONFIG_DIRECTORY': str(self.app / 'config'),
+                                    'PROJECT_DOCKER_DIRECTORY': str(self.app)}
+
+    def call(self):
+        return json.loads((self.root / 'calls.jsonl').read_text().splitlines()[-1])
+
+    def test_the_tools_are_pinned_in_docker_env(self):
+        env = (ROOT / 'docker/.env').read_text()
+        self.assertRegex(env, r'(?m)^GITLEAKS_VERSION=8\.30\.1 ')
+        self.assertRegex(env, r'(?m)^JSCPD_VERSION=5\.4\.3 ')
+        self.assertEqual((kinds.pin(self.project, 'GITLEAKS_VERSION'), kinds.pin(self.project, 'JSCPD_VERSION')), ('8.30.1', '5.4.3'))
+        self.assertTrue((ROOT / 'docker/config/gitleaks/gitleaks.toml').is_file())
+
+    def test_secrets_runs_the_pinned_host_binary_with_setups_config_and_redacted_reports_outside_the_repository(self):
+        with mock.patch.object(kinds, 'in_session', return_value=None), \
+                mock.patch.object(kinds, 'host_tool', return_value=('/usr/bin/gitleaks', '8.30.1')):
+            self.assertEqual(kinds.kind_secrets(self.project, {}, self.work, self.tf)[0], 0)
+        call = self.call()
+        self.assertEqual(call[:2], ['check', 'secrets'])
+        self.assertEqual(call[call.index('--gitleaks-command') + 1], '/usr/bin/gitleaks')
+        self.assertEqual(call[call.index('--config') + 1], str(ROOT / 'docker/config/gitleaks/gitleaks.toml'))
+        self.assertEqual(call[call.index('--report-dir') + 1], str(self.app / '.generated/gitleaks'))
+        self.assertNotIn('--changed', call)
+        (self.app / 'config/gitleaks/gitleaks.toml').write_text('[extend]\nuseDefault = true\n')
+        with mock.patch.object(kinds, 'in_session', return_value=None), \
+                mock.patch.object(kinds, 'host_tool', return_value=('/usr/bin/gitleaks', '8.30.1')):
+            kinds.kind_secrets(self.project, {}, self.work, self.tf)
+        self.assertEqual(self.call()[self.call().index('--config') + 1], str(self.app / 'config/gitleaks/gitleaks.toml'))
+
+    def test_secrets_runs_the_pinned_image_without_network_when_the_host_binary_is_not_the_pin(self):
+        for host in ((None, None), ('/usr/bin/gitleaks', '8.18.0')):
+            with mock.patch.object(kinds, 'in_session', return_value=None), mock.patch.object(kinds, 'host_tool', return_value=host):
+                kinds.kind_secrets(self.project, {}, self.work, self.tf)
+            command = self.call()[self.call().index('--gitleaks-command') + 1]
+            self.assertTrue(command.endswith(' ghcr.io/gitleaks/gitleaks:v8.30.1'), command)
+            self.assertIn('--network none', command)
+            self.assertIn(f'-v {self.app}:{self.app}:ro', command)
+            self.assertIn(f'.generated/gitleaks:{self.app}/.generated/gitleaks', command)
+
+    def test_duplicates_needs_the_pinned_jscpd_and_passes_the_base_revision_and_the_projects_scope(self):
+        with mock.patch.object(kinds, 'in_session', return_value=None):
+            with mock.patch.object(kinds, 'host_tool', return_value=(None, None)):
+                with self.assertRaisesRegex(ValueError, r'needs jscpd 5\.4\.3 \(not installed\): npm i -g jscpd@5\.4\.3'):
+                    kinds.kind_duplicates(self.project, {'changed': 'origin/master'}, self.work, self.tf)
+            with mock.patch.object(kinds, 'host_tool', return_value=('/usr/bin/jscpd', '5.3.0')):
+                with self.assertRaisesRegex(ValueError, r'found 5\.3\.0'):
+                    kinds.kind_duplicates(self.project, {'changed': 'origin/master'}, self.work, self.tf)
+            with mock.patch.object(kinds, 'host_tool', return_value=('/usr/bin/jscpd', '5.4.3')):
+                kinds.kind_duplicates(self.project, {'changed': 'origin/master'}, self.work, self.tf)
+                call = self.call()
+                self.assertEqual(call[call.index('--changed') + 1], 'origin/master')
+                self.assertNotIn('--scope', call)
+                (self.app / 'config/jscpd').mkdir()
+                (self.app / 'config/jscpd/scope.txt').write_text('override\n')
+                kinds.kind_duplicates(self.project, {'changed': 'origin/master'}, self.work, self.tf)
+                self.assertEqual(self.call()[self.call().index('--scope') + 1], str(self.app / 'config/jscpd/scope.txt'))
+
+    def test_a_test_session_refuses_both_before_anything_runs(self):
+        for kind in ('secrets', 'duplicates'):
+            with mock.patch.object(kinds, 'in_session', return_value={'app': self.app}):
+                with self.assertRaisesRegex(ValueError, f"kind={kind} needs the shop's Git history"):
+                    kinds.RUNNERS[kind](self.project, {'changed': 'origin/master'}, self.work, self.tf)
+        self.assertFalse((self.root / 'calls.jsonl').exists())
 
 
 class Session(unittest.TestCase):

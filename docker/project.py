@@ -518,7 +518,7 @@ def main():
     parser.add_argument('--filter', dest='test_filter', help='phpunit: --filter pattern')
     parser.add_argument('--no-sync', action='store_true', help='phpunit, test kind=phpunit|smarty: do not refresh the test application copy first')
     parser.add_argument('--kind', help='test: the check kind (e2e, unit-ts, phpunit, phpstan, psalm-taint, deps-audit, '
-                        'exposed-files, leaks, smarty, php-compat, migrations, integrity)')
+                        'exposed-files, leaks, smarty, php-compat, secrets, duplicates, migrations, integrity)')
     parser.add_argument('--area', help='test: the tests of this area (@area:A; PHPUnit group area:A)')
     parser.add_argument('--asana', help='test: the tests linked to this Asana task')
     parser.add_argument('--changed', help='test: what changed since this Git revision')

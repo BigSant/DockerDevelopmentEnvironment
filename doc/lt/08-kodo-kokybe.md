@@ -461,7 +461,7 @@ Naršyklė kreipiasi į `https://<testinis domenas>` (`BASE_URL`) projekto tinkl
 
 ### Visos patikrų rūšys viena komanda (`make test kind=`)
 
-Bendras testų framework'as (`tests/test-framework`, jo `docs/08-check-kinds.md`) turi 12 patikrų rūšių. Kiekviena
+Bendras testų framework'as (`tests/test-framework`, jo `docs/08-check-kinds.md`) turi 14 patikrų rūšių. Kiekviena
 paleidžiama ta pačia komanda, o rezultatas patenka į bendrą paleidimo ataskaitą (ta pati, kurią rašo
 `make autotest-e2e`: `.generated/test/data/playwright/report/index.html`):
 
@@ -472,9 +472,11 @@ make test kind=phpunit case=testTotal report=add   # pridėti prie jau esamos at
 ```
 
 - Rūšys: `e2e`, `unit-ts`, `phpunit`, `phpstan`, `psalm-taint`, `deps-audit`, `exposed-files`, `leaks`, `smarty`,
-  `php-compat`, `migrations`, `integrity`.
+  `php-compat`, `secrets`, `duplicates`, `migrations`, `integrity`.
 - Atrankos argumentai visoms rūšims reiškia tą patį: `area=`, `module=`, `asana=`, `changed=<bazė>`, `suite=`, `case=`.
   Jei rūšis argumento nepalaiko, komanda sustoja ir išvardija, ką palaiko.
+- `secrets` ir `duplicates` skaito Git istoriją, todėl testų sesijoje atmetamos. Aprašytos žemiau
+  ([secrets ir duplicates](#secrets-ir-duplicates)).
 - `report=add` prideda rezultatą prie esamos ataskaitos; be jo pradedama nauja ataskaita.
 - `sync=0` (phpunit, smarty): ENV=test kopija neatnaujinama iš darbinio medžio.
 - `ENV=test` PHPStan, Psalm ir php-lint (testų sesijoje) `config/<įrankis>/` mato tik skaitymui, o Psalm ir php-lint
@@ -483,6 +485,21 @@ make test kind=phpunit case=testTotal report=add   # pridėti prie jau esamos at
   `[taisyklė:]kelias  # priežastis`. Įrašas be priežasties patikrą sustabdo.
 - `leaks` kitų klientų vardų sąrašą skaito iš failo, kurį nurodo `TF_LEAKS_DENY`. Sąrašas niekada necommit'inamas.
 - PHPStan, Psalm ir php-lint konteineris įjungiamas tam paleidimui, jei `SERVICES` jo neturi.
+
+#### secrets ir duplicates
+
+```bash
+make test kind=secrets                        # gitleaks per VISĄ parduotuvės ir aplinkos repozitorijos istoriją
+make test kind=duplicates changed=origin/master   # nauji klonai, kurių nebuvo bazinėje šakoje (jscpd)
+```
+
+| Rūšis | Ką daro | Atranka | Laikas |
+|---|---|---|---|
+| `secrets` | gitleaks (`GITLEAKS_VERSION`, host binaris arba image) per visą istoriją, visada su `--redact`: radinyje failas, eilutė, taisyklė ir commit'as, niekada ne paslaptis. Reikia pilno klono (negilų atmeta). Konfigūracija: `config/gitleaks/gitleaks.toml`, kitaip setup'o numatytoji. Istorijai papildomai išimami `admin*/themes/default/`, PrestaShop native moduliai ir `tests/`. Baseline: `.gitleaksignore` (tik fingerprint'ai `<commit>:<failas>:<taisyklė>:<eilutė>`, kiekvienas su priežastimi komentare virš jo). Krenta nuo radinio, kurio baseline neturi; vienas case kiekvienam radiniui. | nepriima nei `module=`, nei `changed=` | Anodas ~100-170 s, Think2 ~18 min: naktiniam ar rankiniam paleidimui |
+| `duplicates` | jscpd (`JSCPD_VERSION`, `npm i -g jscpd@5.4.3`) lygina savą kodą su bazine revizija (`--baseline-from-ref`), krenta tik nuo naujo klono; vienas case kiekvienam naujam klonui. Visada su `changed=<bazė>`: be jo paleidimas atmetamas, nes visas projektas niekada nevertinamas. Apimtis: `config/jscpd/scope.txt` (formatas kaip `config/semgrep/scope.txt`), numatytoji: `override`, `modules/pr*` be `productcomments`, `prettyurls`, `preventcountdown`, ir projekto tema. Visada ignoruojama: vendor, node_modules, mails, lib/libs, `*.min.*`, translations, dist, build, cache. Ataskaitos: `.generated/jscpd/`. | tik `changed=` (privalomas) | Anodas ~72 s, ~2,2 GB RAM |
+
+Secrets ataskaitos (redagoti gitleaks JSON) rašomos į `.generated/gitleaks/`. Kas paleidžia šias rūšis (per PR,
+naktį ar prieš deploy), dar nenuspręsta.
 
 ## D. PHPStan
 

@@ -104,7 +104,7 @@ help:
 	@echo 'test-sync: refresh the ENV=test application copy from the working tree (PhpStorm runs it before tests)'
 	@echo 'phpunit [module=NAME] [filter=PATTERN] [sync=0]: run PHPUnit suites in ENV=test only (e2e also runs there)'
 	@echo 'test kind=KIND [area=] [module=] [asana=] [changed=BASE] [suite=] [case=] [report=add] [sync=0]: one check kind of the shared test framework'
-	@echo '        (e2e unit-ts phpunit phpstan psalm-taint deps-audit exposed-files leaks smarty php-compat migrations integrity) into the run report'
+	@echo '        (e2e unit-ts phpunit phpstan psalm-taint deps-audit exposed-files leaks smarty php-compat secrets duplicates migrations integrity) into the run report'
 	@echo 'release ENV=stage|prod|<extra>: build images here from committed setup, write the image lock and release compose'
 	@echo 'deploy-images ENV=stage|prod|<extra> [transfer=0]: load the release images into DEPLOY_CONTEXT and start them there'
 	@echo 'deploy ENV=stage|prod|<extra> ref=TAG [backup=1] | rollback=1 [to=COMMIT] [vars="NAME=value ..."]: release the code, (back up), rsync, the after-rsync scripts, migrate, the after-deploy scripts (cache, OPcache: the project'"'"'s)'

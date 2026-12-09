@@ -287,6 +287,8 @@ Paprastai laikomos bendrame setup `.env`. Projektas gali perrašyti bet kurią `
 | `PHPCSUTILS_VERSION`, `PHPCSUTILS_SHA256` | `1.2.3`, žr. `.env` | PHPCSUtils (PHPCompatibility priklausomybė), keičiami kartu. |
 | `PHP_LINT_TOOL_PHP_VERSION` | `8.4` | PHP, kuriuo veikia phpcs (4.x: 7.2+). `php -l` vykdo projekto `PHP_VERSION` arba `php=` PHP. |
 | `SEMGREP_VERSION` | `1.187.0` | `semgrep` serviso oficialaus image'o tag'as. |
+| `GITLEAKS_VERSION` | `8.30.1` | `make test kind=secrets`: host binaris ta versija, kitaip image `ghcr.io/gitleaks/gitleaks:v<versija>`. |
+| `JSCPD_VERSION` | `5.4.3` | `make test kind=duplicates`: host binaris (`npm i -g jscpd@<versija>`). |
 | `SQLMAP_VERSION`, `SQLMAP_SHA256` | `1.10.12`, žr. `.env` | `sqlmap` serviso šaltinių archyvas, keičiami kartu. |
 | `SQLMAP_PYTHON_VERSION` | `3.13` | `python:<versija>-alpine`, kuriuo veikia sqlmap. |
 | `PSALM_PHP_VERSION` | `8.4` | PHP, kuriuo veikia Psalm (6.x: 8.1–8.5). Kodas analizuojamas projekto `PHP_VERSION`. |
