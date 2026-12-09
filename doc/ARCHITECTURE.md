@@ -513,6 +513,16 @@ container is the one network container a session's test-prepare starts; it is na
 setup-server's budget does not count it (as `make e2e-install`'s). A session's ENV=local builds nothing (`make app-build`
 refuses there). `setup-capabilities` adds `app-build-v1`.
 
+`TEST_TMPFS` (`project_test_tmpfs`, opt-in, `off` by default) puts parts of ENV=test in memory for faster e2e runs:
+`cache` mounts one tmpfs volume at PrestaShop's `var/cache`, shared by php-fpm and cron; `on` (or `all`) also replaces
+the database's `/var/lib/mysql` bind with a tmpfs owned by the service's user and adds a 512m `/tmp`. The caps
+(`TEST_TMPFS_CACHE_SIZE`, default 512m; `TEST_TMPFS_DB_SIZE`, default twice `DATABASE_MEMORY`, at least 1g) are added
+to each container's `mem_limit` (tmpfs pages are charged to the container), so a full tmpfs is a full disk, not an OOM
+kill; the overlay joins before the session overlay, so a session's `session-budget.json` counts them. Every other
+environment resolves the setting to `off`. A tmpfs is empty again after its container is recreated or restarted: with
+`on` the test database must then be loaded again (`make test-prepare`; `make autotest-prepare` says so when it finds
+no accounts), so set it before `make test-prepare`.
+
 ## 7. Release and deploy (D model)
 
 `make release ENV=stage|prod|<extra>` builds the images here from committed setup and writes

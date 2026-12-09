@@ -13,6 +13,11 @@ change (say how). An empty section still releases a patch.
 
 ## Unreleased (minor)
 
+- **Opt-in `TEST_TMPFS` for `ENV=test` (`off` by default).** `cache` keeps PrestaShop's `var/cache` in a tmpfs volume
+  shared by php-fpm and cron; `on` / `all` also keeps the test database's data and `/tmp` in memory. The caps
+  (`TEST_TMPFS_CACHE_SIZE` 512m, `TEST_TMPFS_DB_SIZE` twice `DATABASE_MEMORY`, at least 1g) are added to the containers'
+  memory limits. `local`, `stage` and `prod` always resolve it to `off`. A recreated or restarted database container
+  starts empty: set it before `make test-prepare`.
 - **Pre-run unit gates are cached per input (`run-e2e.sh`, `gate-cache.cjs`).** A clean pass is kept in
   `$DATA/.gate-cache/<sha256>` (mode, node, Playwright, the work copy, packages and environment); a later run with the
   same inputs prints `[gate-cache] hit <sha8>` and skips the gates (a test session's later runs: 20-45 s each). Failures

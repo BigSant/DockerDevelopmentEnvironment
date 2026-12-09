@@ -148,7 +148,7 @@ sql() { printf '%s\n%s\n' "$DB_PASS" "$1" | dk exec -i "$DB_CT" sh -c 'IFS= read
 # ── 4. Read-only checks on the test database ─────────────────────────────────────────────────────
 BO_ID="$(sql "SELECT id_employee FROM \`${PREFIX}employee\` WHERE active=1 AND id_profile=1 ORDER BY id_employee LIMIT 1")"
 FO_ID="$(sql "SELECT c.id_customer FROM \`${PREFIX}customer\` c WHERE c.active=1 AND c.is_guest=0 AND c.deleted=0 AND EXISTS (SELECT 1 FROM \`${PREFIX}address\` a WHERE a.id_customer=c.id_customer AND a.deleted=0) ORDER BY c.id_customer LIMIT 1" | head -n 1)"
-[[ "$BO_ID" =~ ^[0-9]+$ && "$FO_ID" =~ ^[0-9]+$ ]] || die "no active SuperAdmin employee or customer with an address in $DB_NAME"
+[[ "$BO_ID" =~ ^[0-9]+$ && "$FO_ID" =~ ^[0-9]+$ ]] || die "no active SuperAdmin employee or customer with an address in $DB_NAME (with TEST_TMPFS=on the test database lives in memory: a recreated or restarted database container starts empty - run make test-prepare again)"
 # The accounts the framework signs in with get @example.test addresses in the write transaction below (a server
 # backup loaded as is keeps real ones): a real address would let shoputils POST the BO login to a CRM and
 # the shop mail a real person. Two separate, anchored checks of what is written (x@example.test.other.lt is NOT one).
