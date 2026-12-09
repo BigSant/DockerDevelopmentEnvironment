@@ -51,6 +51,8 @@ DEFAULTS = {
     # Where nginx-proxy publishes its ports: loopback behind DirectAdmin / the host Nginx,
     # or one interface address (e.g. a VPN) that clients reach directly.
     'PUBLISH_ADDRESS': '127.0.0.1',
+    # nginx-proxy's connect/send/read timeout towards the site, in seconds (empty: WEBSERVICE_TIMEOUT_DEFAULT).
+    'WEBSERVICE_TIMEOUT': '',
     # The project's Playwright workers of an e2e run when the run names none (E2E_WORKERS_DEFAULT per environment).
     'AUTOTEST_WORKERS_DEFAULT': '',
 }
@@ -88,6 +90,12 @@ TEST_RESOURCES = {'PHP': ('1536m', '2'), 'MOCK': ('512m', '0.5'), 'PMA': ('128m'
 # environments (url= runs against a real address) keep one worker.
 E2E_WORKERS_DEFAULT = {'test': 3}
 E2E_WORKERS_RANGE = (1, 8)
+# nginx-proxy's wait for the site when the project sets no WEBSERVICE_TIMEOUT. ENV=test drives the shop's own cron and
+# queue endpoints the way the server's cron does, without a proxy in front: a module's update URL that polls its queue
+# for 285 s (prgenericsync) got nginx-proxy's 504 at 90 s there, a limit only the test copy has. 330 s leaves it room;
+# Apache's Timeout/ProxyTimeout (300 s, docker/apache) still ends a request that hangs.
+WEBSERVICE_TIMEOUT_DEFAULT = {'test': '330'}
+WEBSERVICE_TIMEOUT_FALLBACK = '90'
 # The Playwright container's defaults: the test runner and the reporter, plus one Chromium and one worker process per
 # worker; a CPU per worker and one for the runner. Measured 2026-12-06 on 82 e2e cases of a PrestaShop 9 shop (its
 # heaviest back-office and checkout pages): the container's own use was at most 1326 MiB with one worker and 2131 MiB
@@ -283,6 +291,9 @@ def resolve_policy(settings, environment):
     if not re.fullmatch(r'[1-9]\d*[kmg]', values['CONTAINER_LOG_MAX_SIZE']):
         raise ValueError('CONTAINER_LOG_MAX_SIZE must be a positive size such as 10m')
     values['SETUP_DIRECT_CLIENTS'] = '1' if publish_address(values['PUBLISH_ADDRESS']) == 'direct' else '0'
+    values['WEBSERVICE_TIMEOUT'] = values['WEBSERVICE_TIMEOUT'] or WEBSERVICE_TIMEOUT_DEFAULT.get(environment, WEBSERVICE_TIMEOUT_FALLBACK)
+    if not re.fullmatch(r'[1-9]\d{0,3}', values['WEBSERVICE_TIMEOUT']) or int(values['WEBSERVICE_TIMEOUT']) > 3600:
+        raise ValueError(f"WEBSERVICE_TIMEOUT must be seconds between 1 and 3600, got {values['WEBSERVICE_TIMEOUT']!r}")
     # Clients reach directly published ports themselves, so a trusted range that covers them would let
     # them forge X-Forwarded-For past every allowlist. Only an explicit override keeps such a list.
     direct_trust = str(settings.get('TRUSTED_PROXIES_DIRECT') or 'off')

@@ -90,6 +90,8 @@ services:
       LOCALHOST_PORT_SSL: ${LOCALHOST_PORT_SSL-0}
       # Host address nginx-proxy publishes both ports on; empty = 127.0.0.1 (behind DirectAdmin / the host Nginx).
       PUBLISH_ADDRESS: ${PUBLISH_ADDRESS-}
+      # nginx-proxy's wait for the site in seconds; empty = 90, ENV=test 330 (project_policy).
+      WEBSERVICE_TIMEOUT: ${WEBSERVICE_TIMEOUT-}
       DATA_DIRECTORY: ${DATA_DIRECTORY-}
       APP_SOURCE_DIRECTORY: ${APP_SOURCE_DIRECTORY-}
       # Database as code (schema snapshot, registry, migrations, data sets, commit hook): on unless off.

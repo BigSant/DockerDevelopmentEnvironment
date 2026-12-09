@@ -13,6 +13,12 @@ change (say how). An empty section still releases a patch.
 
 ## Unreleased (minor)
 
+- **ENV=test gives the shop 330 s behind nginx-proxy.** `WEBSERVICE_TIMEOUT` (nginx-proxy's connect/send/read timeout,
+  90 s) cut a module's cron/queue URL that the server's cron calls directly: prgenericsync's update URL polls its queue
+  for up to 285 s and got a 504 at 90 s in a test session. The setting moved from `docker/.env` into the resolved policy:
+  empty means 90 s, ENV=test 330 s; a project value (1–3600, `env/common.env` or `env/<env>.env`) still wins. Apache's
+  `Timeout`/`ProxyTimeout` of 300 s are unchanged, so 300 s is the real ceiling. The value is nginx-proxy's start
+  argument: a running stack (a Server OPS session) gets it when it is created again.
 - **`MEDIA_SET_EXCLUDE`: what `make media-set` leaves out of its paths.** An entry with a `/` is a code tree path
   (`img/cms/Blog/` a directory, `img/*.png` the files of one), one without a name at any depth (`*.mp4`); the same
   characters as `MEDIA_SET_PATHS`. So a shop whose `img/cms/` holds gigabytes of videos and blog pictures keeps the rest

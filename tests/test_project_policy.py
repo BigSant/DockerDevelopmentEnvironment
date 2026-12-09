@@ -41,6 +41,12 @@ class PolicyTest(unittest.TestCase):
             self.assertEqual(policy['MAIL_MODE'], 'preserve' if env=='prod' else 'off')
             self.assertEqual(policy['PRODUCT_IMAGE_FALLBACK'], 'on' if env in ('local','test') else 'off')
         self.assertEqual(resolve_policy({'SERVICES':'pma mailpit'},'local')['MAIL_MODE'],'mailpit')
+        self.assertEqual(resolve_policy({},'test')['WEBSERVICE_TIMEOUT'],'330')
+        self.assertEqual(resolve_policy({},'local')['WEBSERVICE_TIMEOUT'],'90')
+        self.assertEqual(resolve_policy({'WEBSERVICE_TIMEOUT':'120'},'test')['WEBSERVICE_TIMEOUT'],'120')
+        for wrong in ('0','90s','3601'):
+            with self.assertRaisesRegex(ValueError,'WEBSERVICE_TIMEOUT must be seconds'):
+                resolve_policy({'WEBSERVICE_TIMEOUT':wrong},'local')
         self.assertEqual(resolve_policy({'PRODUCT_IMAGE_FALLBACK':'off'},'test')['PRODUCT_IMAGE_FALLBACK'],'off')
         with self.assertRaisesRegex(ValueError,'PRODUCT_IMAGE_FALLBACK must be one of'):
             resolve_policy({'PRODUCT_IMAGE_FALLBACK':'yes'},'local')
@@ -48,6 +54,9 @@ class PolicyTest(unittest.TestCase):
             resolve_policy({'MAIL_MODE':'mailpit'},'local')
         with self.assertRaisesRegex(ValueError,'INTEGRATIONS_ENABLED'):
             resolve_policy({'INTEGRATIONS_ENABLED':'gtm;rm'},'local')
+        for env, seconds in (('local','90'),('test','330'),('stage','90')):
+            proxy=Project(self.app,env).model()['services']['nginx-proxy']
+            self.assertEqual(proxy['command'][-1] if isinstance(proxy['command'],list) else proxy['command'].split()[-1].strip("'"),seconds,env)
         local=Project(self.app);before=local.model()
         with (self.app/'env/local.env').open('a') as file: file.write('CACHE_MODE=on\nCOMPOSE_PROFILES=redis\n')
         hybrid=Project(self.app);after=hybrid.model()
