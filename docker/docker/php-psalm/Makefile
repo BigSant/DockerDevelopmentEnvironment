@@ -8,12 +8,16 @@ BASELINE=$(CONFIG)/baseline.xml
 # One thread by default: the taint graph is joined in one process, more threads only add memory.
 THREADS ?= 1
 REPORTS=--threads=$(THREADS) --report=$(CACHE)/taint-report.json --report=$(CACHE)/taint-report.txt
+# Psalm restarts PHP in a child process: a child killed by SIGKILL (the out-of-memory killer, Docker Desktop's VM
+# too) comes back as status 9 (or 137) with nothing printed. Say so, with the memory the container sees now.
+KILLED=if [ "$$status" = 9 ] || [ "$$status" = 137 ]; then echo "[error] Psalm was killed (SIGKILL), most likely out of memory: $$(awk '/MemAvailable/ {print int($$2 / 1024)}' /proc/meminfo) MB available now (limit PSALM_MEMORY). Free memory - on Docker Desktop raise its VM memory - and run it again."; fi;
 
 # Always the whole projectFiles of psalm.xml: a flow crosses files and classes (a path argument leaves out the
 # overrides a class extends, and Psalm then skips that class). Narrow the scope in psalm.xml instead.
 # Fails on a new tainted flow (one not in the baseline) and on an accepted one without a reason.
 taint:
 	@status=0; $(ENTRY_PATH) --taint-analysis --no-progress --use-baseline=$(BASELINE) $(REPORTS) || status=$$?; \
+	$(KILLED) \
 	$(REASONS) check $(BASELINE) || status=1; \
 	echo "[report] taint-report.json, taint-report.txt in .generated/psalm/ of the environment repository"; \
 	exit $$status

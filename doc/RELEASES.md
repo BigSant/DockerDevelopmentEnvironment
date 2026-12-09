@@ -21,6 +21,10 @@ change (say how). An empty section still releases a patch.
   (`prestashop-constants.php`): a plain literal keeps its value, a run-time one (`_DB_PREFIX_`, `_MYSQL_ENGINE_`,
   the theme and URI ones) gets a string, int or bool. On Anodas that removed 3,336 `Constant ... not found` errors.
   Projects change nothing; a PHPStan baseline made before may now hold entries that no longer match.
+- **`make test kind=psalm-taint` (and `make psalm`) says when Psalm was killed.** Psalm restarts PHP in a child
+  process, so an out-of-memory kill (on Docker Desktop its VM's, which the container is not marked for) ended the run
+  with status 9, no output and no report. The taint target now prints that Psalm was killed, most likely out of
+  memory, with the memory the container sees.
 - **The derived InnoDB buffer pool never outgrows the database container.** It was 0.6 x `DATABASE_MEMORY`, but MySQL
   rounds a pool UP to a multiple of chunk x instances and runs one of 1 GB or more as 8 instances: 2g gave 1228M, which
   became 2G in a 2 GiB container, and mysqld was killed during an import (`ERROR 2013` at about half the dump). It is now
