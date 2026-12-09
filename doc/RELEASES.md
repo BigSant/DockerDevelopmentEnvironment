@@ -13,6 +13,16 @@ change (say how). An empty section still releases a patch.
 
 ## Unreleased (minor)
 
+- **`make test kind=secrets` and `kind=duplicates`.** Two new check kinds of the shared test framework (its
+  `docs/08-check-kinds.md`). `secrets` runs gitleaks (`GITLEAKS_VERSION=8.30.1`: the host binary, else the pinned
+  image) over the whole Git history of the shop and the environment repository, always redacted, with the project's
+  `config/gitleaks/gitleaks.toml` (else setup's), the admin theme, native modules and fixtures left out, and
+  `.gitleaksignore` fingerprints with a reason as the baseline; it needs a full clone and takes no `module=` or
+  `changed=` (about 2-18 minutes: for nightly or manual runs). `duplicates` runs jscpd (`JSCPD_VERSION=5.4.3`) over the
+  shop's own code (`config/jscpd/scope.txt`) against the base revision and fails only on a new clone; it needs
+  `changed=<base>` and refuses a run without it. Both are refused in a test session (no Git history). Who runs them in
+  CI (per PR, nightly) is not decided here.
+
 - **pre-commit checks what a commit adds for secrets and JavaScript errors.** Every pre-commit setup writes (the
   environment repository's, and a shop repository's own) runs `docker/staged_checks.py`: gitleaks on the staged diff
   (stops on a secret, printed redacted) and, in the shop, oxlint on the staged JavaScript of `config/oxlint/scope.txt`

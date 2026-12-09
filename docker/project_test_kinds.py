@@ -12,7 +12,8 @@ selection never silently widens to the whole shop):
   area=A     the tests tagged @area:A (e2e), PHPUnit #[Group('area:A')]
   module=M   the module's tests, or modules/M/ of the shop code (static kinds), or the module's integrity checks
   asana=GID  the tests linked to that Asana task (e2e)
-  changed=B  what changed since Git revision B: the tests covering it (e2e), the changed files (static kinds)
+  changed=B  what changed since Git revision B: the tests covering it (e2e), the changed files (static kinds); duplicates
+             needs it (the base revision its new clones are counted against)
   suite=S    a framework suite (PHPUnit: the suite name - shop, project or a module; integrity: module.M)
   case=C     one case: its code (e2e), a PHPUnit --filter, a check id (integrity)
 
@@ -42,7 +43,7 @@ import sys
 from pathlib import Path
 
 KINDS = ('e2e', 'unit-ts', 'phpunit', 'phpstan', 'psalm-taint', 'deps-audit', 'exposed-files', 'leaks', 'smarty',
-         'php-compat', 'migrations', 'integrity')
+         'php-compat', 'secrets', 'duplicates', 'migrations', 'integrity')
 SELECTORS = ('area', 'module', 'asana', 'changed', 'suite', 'case')
 # Which selection arguments each kind honours (docs/08-check-kinds.md of the framework has the same table).
 APPLIES = {
@@ -56,9 +57,13 @@ APPLIES = {
     'leaks': {'module', 'changed'},
     'smarty': {'module', 'changed'},
     'php-compat': {'module', 'changed'},
+    'secrets': set(),
+    'duplicates': {'changed'},
     'migrations': set(),
     'integrity': {'module', 'suite', 'case'},
 }
+# Selection arguments a kind cannot run without: duplicates counts the clones a change adds, so it never scores the whole project.
+REQUIRED = {'duplicates': {'changed': 'a base revision to count the new clones against, for example changed=origin/master'}}
 # Kinds that act on ENV=test (its shop, copy or database); the others read the code and need no running stack.
 ON_TEST = {'e2e', 'phpunit', 'smarty', 'integrity', 'migrations'}
 FRAMEWORK = 'tests/test-framework'
@@ -81,6 +86,9 @@ def check_selection(kind, selection):
         if name not in APPLIES[kind]:
             takes = ', '.join(sorted(APPLIES[kind])) or 'none'
             raise ValueError(f'kind={kind} does not take {name}= (it takes: {takes})')
+    for name, meaning in REQUIRED.get(kind, {}).items():
+        if name not in given:
+            raise ValueError(f'kind={kind} needs {name}= ({meaning}): it never scores the whole project')
     patterns = {'module': MODULE, 'changed': REVISION, 'case': CASE, 'suite': CASE, 'area': AREA, 'asana': re.compile(r'^\d{6,20}$')}
     for name, value in given.items():
         if not patterns[name].fullmatch(value):
@@ -278,6 +286,91 @@ def kind_leaks(project, given, work, tf):
     if deny and not in_session(project):
         arguments += ['--deny-file', deny]
     return tf_check(tf, 'leaks', arguments, out), [('cases', out, None)]
+
+
+# secrets and duplicates read the Git history of the repositories, which a test session's code (no .git) does not have.
+DOCKER_DEFAULTS = Path(__file__).with_name('config')
+GITLEAKS_IMAGE = 'ghcr.io/gitleaks/gitleaks:v{}'
+
+
+def pin(project, name):
+    """A tool version pinned in docker/.env (GITLEAKS_VERSION, JSCPD_VERSION)."""
+    value = (getattr(project, 'settings', None) or {}).get(name)
+    if not value:
+        from project_env_files import read_dotenv
+        value = read_dotenv(Path(__file__).with_name('.env')).get(name)
+    if not value:
+        raise ValueError(f'{name} is not pinned in docker/.env')
+    return str(value).split()[0]
+
+
+def host_tool(name):
+    """The host binary of a tool (PATH, else ~/.local/bin where the asana.local installer puts it) and its version."""
+    binary = shutil.which(name) or shutil.which(str(Path.home() / '.local/bin' / name))
+    if not binary:
+        return None, None
+    done = subprocess.run([binary, '--version'] if name == 'jscpd' else [binary, 'version'], capture_output=True, text=True)
+    found = re.search(r'\d+\.\d+\.\d+', done.stdout + done.stderr)
+    return binary, found.group(0) if found else None
+
+
+def repository_root(path, what):
+    done = subprocess.run(['git', '-C', str(path), 'rev-parse', '--show-toplevel'], capture_output=True, text=True)
+    if done.returncode:
+        raise ValueError(f'{what} {path} is not a Git work tree: kind=secrets scans its history')
+    return done.stdout.strip()
+
+
+def refuse_in_session(project, kind):
+    if in_session(project):
+        raise ValueError(f'kind={kind} needs the shop\'s Git history, which a test session\'s code does not have')
+
+
+def kind_secrets(project, given, work, tf):
+    """gitleaks over the whole Git history of the shop and the environment repository (nightly or by hand: minutes).
+    The pinned host binary when there is one, else the pinned image (no network, the repositories read-only); always
+    --redact (tf check secrets), its redacted reports in .generated/gitleaks/. Config: the project's
+    config/gitleaks/gitleaks.toml, else setup's default."""
+    refuse_in_session(project, 'secrets')
+    version = pin(project, 'GITLEAKS_VERSION')
+    app, web = project.process_env['PROJECT_APP_DIRECTORY'], project.process_env['PROJECT_WEB_DIRECTORY']
+    roots = sorted({repository_root(app, 'the environment repository'), repository_root(web, 'the shop')})
+    own = Path(project.process_env.get('PROJECT_CONFIG_DIRECTORY', '')) / 'gitleaks/gitleaks.toml'
+    config = own if own.is_file() else DOCKER_DEFAULTS / 'gitleaks/gitleaks.toml'
+    report = Path(project.process_env.get('PROJECT_DOCKER_DIRECTORY') or app) / '.generated/gitleaks'
+    report.mkdir(parents=True, exist_ok=True)
+    binary, found = host_tool('gitleaks')
+    if binary and found == version:
+        command = binary
+    else:
+        mounts = [f'{path}:{path}:ro' for path in [*roots, str(config.parent)]] + [f'{report}:{report}']
+        command = ' '.join(shlex.quote(part) for part in [
+            'docker', 'run', '--rm', '--network', 'none', '--user', f'{os.getuid()}:{os.getgid()}', '-e', 'HOME=/tmp',
+            '-e', 'GIT_CONFIG_COUNT=1', '-e', 'GIT_CONFIG_KEY_0=safe.directory', '-e', 'GIT_CONFIG_VALUE_0=*',
+            *[a for mount in mounts for a in ('-v', mount)], GITLEAKS_IMAGE.format(version)])
+        print(f'==> gitleaks {version}: {"host binary is " + found if binary else "no host binary"}; the image runs it', flush=True)
+    out = work / 'cases.json'
+    arguments = ['--shop', web, '--env-repo', app, '--config', str(config), '--gitleaks-command', command,
+                 '--report-dir', str(report)]
+    return tf_check(tf, 'secrets', arguments, out), [('cases', out, None)]
+
+
+def kind_duplicates(project, given, work, tf):
+    """jscpd against the base revision (changed=): the clones a change adds to the shop's own code (config/jscpd/scope.txt,
+    else the framework's default). The pinned host binary only: npm i -g jscpd@<JSCPD_VERSION>. Reports in .generated/jscpd/."""
+    refuse_in_session(project, 'duplicates')
+    version = pin(project, 'JSCPD_VERSION')
+    binary, found = host_tool('jscpd')
+    if found != version:
+        raise ValueError(f'kind=duplicates needs jscpd {version} ({"found " + found if found else "not installed"}): '
+                         f'npm i -g jscpd@{version}')
+    scope = Path(project.process_env.get('PROJECT_CONFIG_DIRECTORY', '')) / 'jscpd/scope.txt'
+    report = Path(project.process_env.get('PROJECT_DOCKER_DIRECTORY') or project.process_env['PROJECT_APP_DIRECTORY']) / '.generated/jscpd'
+    report.mkdir(parents=True, exist_ok=True)
+    out = work / 'cases.json'
+    arguments = ['--shop', project.process_env['PROJECT_WEB_DIRECTORY'], '--jscpd-command', binary, '--report-dir', str(report),
+                 *(['--scope', str(scope)] if scope.is_file() else []), *selected(given, 'changed')]
+    return tf_check(tf, 'duplicates', arguments, out), [('cases', out, None)]
 
 
 def kind_exposed_files(project, given, work, tf):
@@ -597,7 +690,8 @@ def kind_e2e(project, given, report=None, workers=None):
 
 RUNNERS = {'unit-ts': kind_unit_ts, 'phpunit': kind_phpunit, 'phpstan': kind_phpstan, 'psalm-taint': kind_psalm,
            'deps-audit': kind_deps_audit, 'exposed-files': kind_exposed_files, 'leaks': kind_leaks, 'smarty': kind_smarty,
-           'php-compat': kind_php_compat, 'migrations': kind_migrations, 'integrity': kind_integrity}
+           'php-compat': kind_php_compat, 'secrets': kind_secrets, 'duplicates': kind_duplicates,
+           'migrations': kind_migrations, 'integrity': kind_integrity}
 
 
 def run_test_kind(project, kind, selection=None, report=None, report_dir=None, sync=True, workers=None):
@@ -614,6 +708,8 @@ def run_test_kind(project, kind, selection=None, report=None, report_dir=None, s
                              'writes a grant into the specs directory, which a session reads only')
         if report_dir:
             raise ValueError('report_dir= is not taken in a test session: its runs share data/playwright/report of ENV=test')
+        if kind in ('secrets', 'duplicates'):
+            refuse_in_session(project, kind)
         sync = False  # ENV=test's copy is what make test-prepare made of the session's code (release layer, build)
     if kind == 'e2e':
         if report_dir:

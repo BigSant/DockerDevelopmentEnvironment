@@ -904,7 +904,11 @@ honour, so a selection never widens silently. Around each kind `KindReport` runs
 `playwright-inbox`, `cases`), ends the kind and closes the report; a report failure never changes the kind's exit
 status. e2e is `make autotest-e2e` with the selection as Playwright arguments. Kinds on ENV=test (phpunit, smarty,
 integrity, migrations, exposed-files' HEAD half) use the prepared stack and never start or rebuild it; the static
-kinds need no stack. setup's PHPUnit phar is pinned (release + SHA-256, `PHPUNIT_PINS`) and built into a
+kinds need no stack. `secrets` (gitleaks over the whole Git history of the shop and environment repositories, always
+`--redact`, no `module=`/`changed=`) and `duplicates` (jscpd against the base revision, `changed=` required) read the
+Git history, so a test session refuses them; gitleaks runs as the pinned host binary or the pinned image
+(`GITLEAKS_VERSION`, no network, repositories read-only), jscpd as the pinned host binary (`JSCPD_VERSION`); reports
+in `.generated/gitleaks/` and `.generated/jscpd/`. setup's PHPUnit phar is pinned (release + SHA-256, `PHPUNIT_PINS`) and built into a
 `setup-phpunit:<release>` image (`docker/phpunit/Dockerfile`, `ADD --checksum`), never downloaded at run time.
 
 **The shared test framework** (`test-framework-v3`): setup's e2e runner runs `app/tests/test-framework` and nothing
