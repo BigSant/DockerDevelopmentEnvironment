@@ -13,6 +13,11 @@ change (say how). An empty section still releases a patch.
 
 ## Unreleased (minor)
 
+- **The derived InnoDB buffer pool never outgrows the database container.** It was 0.6 x `DATABASE_MEMORY`, but MySQL
+  rounds a pool UP to a multiple of chunk x instances and runs one of 1 GB or more as 8 instances: 2g gave 1228M, which
+  became 2G in a 2 GiB container, and mysqld was killed during an import (`ERROR 2013` at about half the dump). It is now
+  the largest size MySQL keeps as it is, at most 0.7 of the container: below 1 GB a multiple of 128M, from 1 GB a multiple
+  of 1 GB (2g -> 1024M, 3g -> 2048M, 8g -> 5120M). An explicit `DATABASE_BUFFER_POOL` is used as given.
 - **`make test kind=secrets` and `kind=duplicates`.** Two new check kinds of the shared test framework (its
   `docs/08-check-kinds.md`). `secrets` runs gitleaks (`GITLEAKS_VERSION=8.30.1`: the host binary, else the pinned
   image) over the whole Git history of the shop and the environment repository, always redacted, with the project's
