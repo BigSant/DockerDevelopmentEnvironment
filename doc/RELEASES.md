@@ -11,7 +11,9 @@ Every merge to `master` is released by itself once its CI passed (`.github/workf
 `## Unreleased (minor)` something new with nothing to change in projects, `## Unreleased (major)` projects must
 change (say how). An empty section still releases a patch.
 
-## Unreleased (minor)
+## Unreleased
+
+## 10.6.0
 
 - **Opt-in `TEST_TMPFS` for `ENV=test` (`off` by default).** `cache` keeps PrestaShop's `var/cache` in a tmpfs volume
   shared by php-fpm and cron; `on` / `all` also keeps the test database's data and `/tmp` in memory. The caps
