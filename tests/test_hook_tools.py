@@ -72,6 +72,12 @@ class HookToolsTest(unittest.TestCase):
         self.assertEqual(statuses[1], "gitleaks 8.30.1 installed")
         self.assertIn(f"Pre-commit tools in {self.tools}", output.getvalue())
 
+    def test_the_versions_match_the_pins_of_docker_env(self):
+        from project_env_files import read_dotenv
+        pins = read_dotenv(ROOT / "docker/.env")
+        for name, key in (("gitleaks", "GITLEAKS_VERSION"), ("jscpd", "JSCPD_VERSION")):
+            self.assertEqual(hook_tools.TOOLS[name]["version"], str(pins[key]).split()[0], key)
+
     def test_every_pinned_asset_has_a_sha256(self):
         for name, spec in hook_tools.TOOLS.items():
             for platform_key, (asset, sha256) in spec["assets"].items():

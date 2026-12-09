@@ -1,5 +1,6 @@
-"""The host tools setup's pre-commit runs (staged_checks.py): gitleaks and oxlint, pinned, in .tools/ of the setup
-checkout, shared by every project on this machine.
+"""The host tools setup runs: gitleaks and oxlint in the pre-commit (staged_checks.py), gitleaks and jscpd in make test
+kind=secrets / kind=duplicates (project_test_kinds.py). Pinned, in .tools/ of the setup checkout, shared by every
+project on this machine; the versions match GITLEAKS_VERSION and JSCPD_VERSION in docker/.env.
 
 make setup (ENV=local) and make git-hooks fetch them from their GitHub releases when the version there differs, check
 each archive against the sha256 below (a mismatch writes nothing) and unpack the one binary. Linux and macOS, x64 and
@@ -25,6 +26,17 @@ TOOLS = {
             ('Linux', 'arm64'): ('linux_arm64', 'e4a487ee7ccd7d3a7f7ec08657610aa3606637dab924210b3aee62570fb4b080'),
             ('Darwin', 'x64'): ('darwin_x64', 'dfe101a4db2255fc85120ac7f3d25e4342c3c20cf749f2c20a18081af1952709'),
             ('Darwin', 'arm64'): ('darwin_arm64', 'b40ab0ae55c505963e365f271a8d3846efbc170aa17f2607f13df610a9aeb6a5'),
+        },
+    },
+    'jscpd': {
+        'version': '5.4.3',
+        'url': 'https://github.com/kucherenko/jscpd/releases/download/v5.4.3/jscpd-{asset}.tar.gz',
+        'member': 'jscpd',
+        'assets': {
+            ('Linux', 'x64'): ('linux-x64-gnu', 'a19d719331b21a047a7537f982566dabcf6d6e5f51581c3b80d9c420979cc92c'),
+            ('Linux', 'arm64'): ('linux-arm64-gnu', '221a62a254ab4cc42f26e076943ca79ecd311ae41646a76a08e4b790ed8c5fbe'),
+            ('Darwin', 'x64'): ('darwin-x64', '7e5b81a0b30f1d261bf9cd8d8e72be43f0ce55a54a9374f1111123bb29362362'),
+            ('Darwin', 'arm64'): ('darwin-arm64', 'e119c4c5388118ad348a799c478589f7ad0fa707c0b7c819d6febc94f6f98522'),
         },
     },
     'oxlint': {

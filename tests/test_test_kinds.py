@@ -247,7 +247,7 @@ class HistoryKinds(unittest.TestCase):
     def test_duplicates_needs_the_pinned_jscpd_and_passes_the_base_revision_and_the_projects_scope(self):
         with mock.patch.object(kinds, 'in_session', return_value=None):
             with mock.patch.object(kinds, 'host_tool', return_value=(None, None)):
-                with self.assertRaisesRegex(ValueError, r'needs jscpd 5\.4\.3 \(not installed\): npm i -g jscpd@5\.4\.3'):
+                with self.assertRaisesRegex(ValueError, r'needs jscpd 5\.4\.3 \(not installed\): make git-hooks fetches it'):
                     kinds.kind_duplicates(self.project, {'changed': 'origin/master'}, self.work, self.tf)
             with mock.patch.object(kinds, 'host_tool', return_value=('/usr/bin/jscpd', '5.3.0')):
                 with self.assertRaisesRegex(ValueError, r'found 5\.3\.0'):

@@ -404,9 +404,10 @@ fingerprint is outdated; it removes only with `apply=1`.
   `gitleaks git --pre-commit --staged` (secrets, redacted) and, in the shop folder, `oxlint` on the staged
   JavaScript of `config/oxlint/scope.txt` (the shop's own places, never the core, native modules or bundles), which
   stops only for an error on a line the commit adds or changes. The environment repository's `config/gitleaks/`
-  and `config/oxlint/` replace the defaults in `docker/config/`. Both tools are pinned host binaries in `.tools/` of
-  the setup checkout (`hook_tools.py`: `make setup` on ENV=local and `make git-hooks` fetch them from the GitHub
-  release when the version differs, sha256-checked, Linux/macOS x64/arm64); a missing one is skipped with a warning.
+  and `config/oxlint/` replace the defaults in `docker/config/`. Both tools, and jscpd for `make test
+  kind=duplicates`, are pinned host binaries in `.tools/` of the setup checkout (`hook_tools.py`: `make setup` on
+  ENV=local and `make git-hooks` fetch them from the GitHub release when the version differs, sha256-checked,
+  Linux/macOS x64/arm64; the versions match `docker/.env`); a missing one is skipped with a warning.
   It only warns when the DB is unreachable. With one database the files are flat; with
   `DATABASE_EXTRA_SCHEMAS` every schema has its own directory (`<DATABASE_NAME>/`, `<schema>/`; the
   manifest names an extra schema's table `schema.table`). Only the export picks the layout (a change is a

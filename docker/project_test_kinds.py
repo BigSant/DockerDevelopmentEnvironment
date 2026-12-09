@@ -305,8 +305,9 @@ def pin(project, name):
 
 
 def host_tool(name):
-    """The host binary of a tool (PATH, else ~/.local/bin where the asana.local installer puts it) and its version."""
-    binary = shutil.which(name) or shutil.which(str(Path.home() / '.local/bin' / name))
+    """The host binary of a tool (setup's pinned .tools/, hook_tools.py; else PATH) and its version."""
+    from hook_tools import TOOLS_DIR
+    binary = shutil.which(str(TOOLS_DIR / name)) or shutil.which(name)
     if not binary:
         return None, None
     done = subprocess.run([binary, '--version'] if name == 'jscpd' else [binary, 'version'], capture_output=True, text=True)
@@ -357,13 +358,13 @@ def kind_secrets(project, given, work, tf):
 
 def kind_duplicates(project, given, work, tf):
     """jscpd against the base revision (changed=): the clones a change adds to the shop's own code (config/jscpd/scope.txt,
-    else the framework's default). The pinned host binary only: npm i -g jscpd@<JSCPD_VERSION>. Reports in .generated/jscpd/."""
+    else the framework's default). The pinned host binary only (.tools/jscpd, make git-hooks). Reports in .generated/jscpd/."""
     refuse_in_session(project, 'duplicates')
     version = pin(project, 'JSCPD_VERSION')
     binary, found = host_tool('jscpd')
     if found != version:
         raise ValueError(f'kind=duplicates needs jscpd {version} ({"found " + found if found else "not installed"}): '
-                         f'npm i -g jscpd@{version}')
+                         f'make git-hooks fetches it into .tools/')
     scope = Path(project.process_env.get('PROJECT_CONFIG_DIRECTORY', '')) / 'jscpd/scope.txt'
     report = Path(project.process_env.get('PROJECT_DOCKER_DIRECTORY') or project.process_env['PROJECT_APP_DIRECTORY']) / '.generated/jscpd'
     report.mkdir(parents=True, exist_ok=True)

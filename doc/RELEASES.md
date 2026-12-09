@@ -29,7 +29,8 @@ change (say how). An empty section still releases a patch.
   (the shop's own places: never the PrestaShop core, its native modules and themes, vendor or built files), which stops
   only for an error on a line the commit adds or changes. Measured on Anodas and Think2: about 1-1.6 s a commit. Both
   are pinned host binaries in `.tools/` of the setup checkout, which `make setup` and `make git-hooks` fetch
-  (`docker/hook_tools.py`, sha256-checked); a missing one is skipped with a warning.
+  (`docker/hook_tools.py`, sha256-checked, with jscpd for `make test kind=duplicates`; `kind=secrets` and
+  `kind=duplicates` look there first); a missing one is skipped with a warning.
   Defaults in `docker/config/gitleaks/` and `docker/config/oxlint/`, a project's own in `config/gitleaks/` and
   `config/oxlint/`. A pre-commit is now written even without a schema check; run `make git-hooks` in a working clone.
 
