@@ -11,7 +11,9 @@ Every merge to `master` is released by itself once its CI passed (`.github/workf
 `## Unreleased (minor)` something new with nothing to change in projects, `## Unreleased (major)` projects must
 change (say how). An empty section still releases a patch.
 
-## Unreleased (minor)
+## Unreleased
+
+## 10.4.0
 
 - **ENV=test gives the shop 330 s behind nginx-proxy.** `WEBSERVICE_TIMEOUT` (nginx-proxy's connect/send/read timeout,
   90 s) cut a module's cron/queue URL that the server's cron calls directly: prgenericsync's update URL polls its queue
