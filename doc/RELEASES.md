@@ -19,6 +19,21 @@ change (say how). An empty section still releases a patch.
   of it (new server content included) under `MEDIA_SET_MB` without listing files one by one. The rules come before the
   paths, the mirror drops what is now excluded, the set's `.json` lists them as `excluded`, and an over-the-cap set says
   to name fewer paths or exclude more. Empty (default): nothing changes.
+- **A developer's `make autotest-e2e` is no longer refused as a stale run.** The run grant
+  (`tests/playwright/.autotest-run/<run id>`) had to be at most 120 s old when the container read it, and on a loaded
+  machine `tf resolve` alone took about 66 s, so runs were refused at 136–138 s. `make e2e` now writes the grant's time
+  again right before `docker compose run`, so the 120 s count from the container's start. Only an existing, well-formed
+  grant of that run (not a link) is refreshed; it is still written only by `autotest-e2e`, one-time, read-only in the
+  container and removed at the end. The kit's unit gates get 120 s per test (Chromium starts past 30 s under load).
+- **The hygiene gate's report no longer leaks into the nested runs of its unit tests.** The gate wrote its JSON through
+  `PLAYWRIGHT_JSON_OUTPUT_FILE`, which the kit's own unit tests passed on to the Playwright runs they start, so their
+  reports overwrote the gate's and every run stopped at the gate. The gate now writes with its own reporter
+  (`docker/runtime/e2e/gate-report.cjs`, `TF_GATE_JSON`) and runs without that variable.
+- **Rate-limit counters are cleared in ENV=test.** Playwright workers reach the shop from one address, so a module's
+  per-IP counter left by an earlier run refused the next one. `make autotest-prepare` and every ENV=test `make e2e` of a
+  PrestaShop project remove `var/cache/<env>/ratelimit/` inside php-fpm (that exact name only, no links followed) and say
+  what they cleared; a failure is reported and the run goes on. STAGE/LIVE are never cleared; counters kept in the
+  database are not touched (the cases keep within their budget, `shares: ratelimit:<…>`).
 - **`make schema-resolve` and `make db-import` settle many unknown tables at once.** Besides `i`/`e`/`d`/`s` for one
   table: `n` includes a table without data (its suggested group, `empty skip`); capital `I`, `N`, `S` apply to this and
   every remaining table; a star (`i*`, `n*`, `e*`, `s*`, `d*`) applies to every remaining table of the same module (the

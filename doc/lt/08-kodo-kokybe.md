@@ -213,6 +213,13 @@ Kaip paleidžiama:
   parašomas išvestyje („left out of this run: …“) ir bendroje ataskaitoje (būsena `excluded`, su priežastimi). Kit'o
   failas, `shop.ts`, spec'ų pagalbinis failas ar kitokia vartų klaida (pvz. izoliacijos testai) paleidimą stabdo kaip
   anksčiau;
+- vartų testams duodama po 120 s (lėtame ar apkrautame kompiuteryje Chromium startas viršydavo 30 s), o vartų
+  ataskaita rašoma savo reporteriu (`gate-report.cjs`, `TF_GATE_JSON`), ne per `PLAYWRIGHT_JSON_OUTPUT_FILE`, kurį
+  paveldėtų vartų testų vidiniai Playwright paleidimai;
+- `make autotest-e2e` paleidimo leidimas (`tests/playwright/.autotest-run/<run id>`) galioja 120 s nuo Playwright
+  konteinerio starto: `make e2e` atnaujina jo laiką prieš pat `docker compose run`, todėl ilgas `tf resolve` lėtame
+  kompiuteryje jo nebepasendina. Leidimas lieka vienkartinis, skirtas tik tam paleidimui, ir atnaujinamas tik esamas
+  taisyklingas failas (ne nuoroda);
 - `SHOP_CONFIG_DIR` visada `<work>/playwright` – ir STAGE/LIVE (`url=`) paleidimuose;
 - `make autotest-e2e` sukuria bendrą paleidimo ataskaitą `.generated/test/data/playwright/report/` (`tf report`, hoste
   reikia `python3`); ataskaitos klaida paleidimo rezultato nekeičia;
