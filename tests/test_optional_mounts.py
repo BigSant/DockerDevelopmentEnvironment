@@ -72,3 +72,18 @@ class OptionalMountsTest(unittest.TestCase):
             with self.subTest(settings=settings), self.assertRaises(ValueError):
                 resolve_policy(settings, 'local')
         self.assertEqual(resolve_policy({'PHP_FPM_MAX_REQUESTS':'0', **{'PHP_MEMORY':'1g','PHP_CPUS':'1','DATABASE_MEMORY':'2g','DATABASE_CPUS':'1','WEBSERVER_MEMORY':'256m','WEBSERVER_CPUS':'1','PROXY_MEMORY':'128m','PROXY_CPUS':'0.5'}}, 'prod')['PHP_FPM_MAX_REQUESTS'], '0')
+
+    def test_empty_qa_config_dirs_are_omitted_in_test_environment(self):
+        (self.app / 'env/test.env').write_text((self.app / 'env/local.env').read_text())
+        with (self.app / 'env/common.env').open('a') as env:
+            env.write('SERVICES=php-phpstan php-psalm php-lint\n')
+        for tool in ('phpstan', 'psalm', 'php-lint'):
+            (self.app / 'config' / tool).mkdir(parents=True, exist_ok=True)
+        model = Project(self.app, 'test').model()['services']
+        for svc, target in (('php-phpstan', '/tmp/phpstan/config'),
+                            ('php-psalm', '/tmp/psalm/config'),
+                            ('php-lint-compat', '/tmp/php-lint/config')):
+            self.assertNotIn(target, [v['target'] for v in model[svc].get('volumes', [])], svc)
+        (self.app / 'config/phpstan/phpstan.neon').write_text('parameters:\n  level: 1\n')
+        model2 = Project(self.app, 'test').model()['services']
+        self.assertIn('/tmp/phpstan/config', [v['target'] for v in model2['php-phpstan'].get('volumes', [])])

@@ -41,15 +41,20 @@ def attach_optional_config_mounts(project):
         defaults.setdefault((service, common), set()).add(root / component)
         defaults.setdefault((service, selected), set()).add(root / component / project.environment)
     optional = lambda service, volume: Path(volume.get('source', '')) in defaults.get((service, volume.get('target')), ())
+    qa_readonly = {('php-phpstan', '/tmp/phpstan/config'), ('php-phpstan-ps', '/tmp/phpstan/config'),
+                   ('php-psalm', '/tmp/psalm/config'), ('php-lint-compat', '/tmp/php-lint/config')}
     lines = ['services:']
     for service, config in project.model()['services'].items():
         volumes = config.get('volumes', [])
         kept = []
         for volume in volumes:
             source = Path(volume.get('source', ''))
-            if (volume.get('type') == 'bind' and optional(service, volume)
-                    and not source.exists() and not source.is_symlink()):
-                continue
+            if volume.get('type') == 'bind' and optional(service, volume):
+                if not source.exists() and not source.is_symlink():
+                    continue
+                if (project.environment == 'test' and (service, volume.get('target')) in qa_readonly
+                        and source.is_dir() and not source.is_symlink() and not any(source.iterdir())):
+                    continue
             kept.append(volume)
         if len(kept) != len(volumes):
             # Compose interpolates again when reading this overlay; preserve literal dollars.

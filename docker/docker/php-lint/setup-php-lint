@@ -33,6 +33,12 @@ function fail(string $message): never
     exit(2);
 }
 
+function config_file(string $name): string
+{
+    $project = CONFIG . "/$name";
+    return is_file($project) ? $project : DEFAULTS . "/$name";
+}
+
 function seed(): void
 {
     $mounts = @file_get_contents('/proc/self/mountinfo') ?: '';
@@ -42,6 +48,9 @@ function seed(): void
     }
     if (!is_dir(CONFIG) && !@mkdir(CONFIG, 0777, true)) {
         fail('cannot create ' . CONFIG);
+    }
+    if (!is_writable(CONFIG)) {
+        return;
     }
     foreach (['scope.txt', 'baseline.json'] as $name) {
         if (!is_file(CONFIG . "/$name")) {
@@ -78,7 +87,7 @@ function wanted(string $name): bool
 function scope(array $paths): array
 {
     $includes = $excludes = [];
-    foreach (file(CONFIG . '/scope.txt', FILE_IGNORE_NEW_LINES) ?: [] as $raw) {
+    foreach (file(config_file('scope.txt'), FILE_IGNORE_NEW_LINES) ?: [] as $raw) {
         $line = trim(explode('#', $raw, 2)[0]);
         if ($line === '') {
             continue;
@@ -214,7 +223,7 @@ function key_of(array $entry): string
 
 function read_baseline(): array
 {
-    $file = CONFIG . '/baseline.json';
+    $file = config_file('baseline.json');
     if (!is_file($file)) {
         return [];
     }

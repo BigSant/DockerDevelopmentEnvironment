@@ -214,10 +214,12 @@ def selected(given, *names):
 def with_tool(project, service):
     """The project with a QA tool's container (php-phpstan, php-psalm, php-lint) enabled for this run when SERVICES
     leaves it out: make test kind= supplies the kind's container (a tool profile, run --rm, never started by up)."""
-    # The tool seeds its configuration (scope, baseline, psalm.xml) into config/<tool>/: the developer's directory, not
-    # one Docker creates for root on the first mount.
-    folder = {'php-lint': 'php-lint', 'php-phpstan': 'phpstan', 'php-psalm': 'psalm'}[service]
-    (Path(project.process_env['PROJECT_CONFIG_DIRECTORY']) / folder).mkdir(parents=True, exist_ok=True)
+    # In writable environments the tool seeds its configuration (scope, baseline, psalm.xml) into config/<tool>/: create
+    # it as the developer's directory, not root's. In ENV=test config/<tool>/ is read-only (SETUP_QA_CONFIG_ACCESS=ro),
+    # so creating an empty directory would mount it :ro and prevent the tool from seeding its container-local defaults.
+    if project.environment != 'test':
+        folder = {'php-lint': 'php-lint', 'php-phpstan': 'phpstan', 'php-psalm': 'psalm'}[service]
+        (Path(project.process_env['PROJECT_CONFIG_DIRECTORY']) / folder).mkdir(parents=True, exist_ok=True)
     if service in project.settings.get('SERVICES', '').split():
         return project
     from project import Project
