@@ -10,12 +10,26 @@ if ! grep -q " $CONFIG " /proc/self/mountinfo; then
          "Create the directory to own the configuration and the baseline."
 fi
 # Seed the defaults into the mounted config directory once; the project then owns and may change them.
-for file in psalm.xml baseline.xml; do
-    if [ ! -f "$CONFIG/$file" ]; then
-        cp "/opt/psalm/$file" "$CONFIG/$file"
-        echo "[init] Generated $file in $CONFIG/ (config/psalm/ of the environment repository)"
-    fi
-done
+# When config/psalm/ is mounted read-only (ENV=test) and lacks a file, assemble a throwaway config under $CACHE.
+if [ ! -w "$CONFIG" ] && { [ ! -f "$CONFIG/psalm.xml" ] || [ ! -f "$CONFIG/baseline.xml" ]; }; then
+    EFFECTIVE="$CACHE/config"
+    mkdir -p "$EFFECTIVE"
+    for file in psalm.xml baseline.xml; do
+        if [ -f "$CONFIG/$file" ]; then
+            cp "$CONFIG/$file" "$EFFECTIVE/$file"
+        else
+            cp "/opt/psalm/$file" "$EFFECTIVE/$file"
+        fi
+    done
+    CONFIG="$EFFECTIVE"
+else
+    for file in psalm.xml baseline.xml; do
+        if [ ! -f "$CONFIG/$file" ]; then
+            cp "/opt/psalm/$file" "$CONFIG/$file"
+            echo "[init] Generated $file in $CONFIG/ (config/psalm/ of the environment repository)"
+        fi
+    done
+fi
 # PrestaShop's runtime aliases (class Tools extends ToolsCore {}), without the classes the shop overrides. Read as
 # code (extraFiles), not as a stub: a stub class whose parent is the project's override is never analysed.
 php /opt/psalm/prestashop-aliases.php /var/www/html > "$CACHE/prestashop/aliases.php"

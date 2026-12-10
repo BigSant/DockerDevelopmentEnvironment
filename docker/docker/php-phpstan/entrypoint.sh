@@ -1,13 +1,17 @@
 #!/bin/sh
 
-# Copy phpstan.neon to mounted volume if it doesn't exist yet
-if [ ! -f /tmp/phpstan/config/phpstan.neon ]; then
-    cp /opt/phpstan/phpstan.neon /tmp/phpstan/config/phpstan.neon
-    # stderr: stdout is the JSON report of make test kind=phpstan
-    echo "[init] Generated phpstan.neon in /tmp/phpstan/config/" >&2
-fi
-
 CONFIG=/tmp/phpstan/config/phpstan.neon
+# Copy phpstan.neon to mounted volume if it doesn't exist yet (unless mounted read-only)
+if [ ! -f "$CONFIG" ]; then
+    if [ -w /tmp/phpstan/config ]; then
+        cp /opt/phpstan/phpstan.neon "$CONFIG"
+        # stderr: stdout is the JSON report of make test kind=phpstan
+        echo "[init] Generated phpstan.neon in /tmp/phpstan/config/" >&2
+    else
+        CONFIG=/opt/phpstan/phpstan.neon
+        echo "[info] /tmp/phpstan/config/ is read-only; using default phpstan.neon" >&2
+    fi
+fi
 # make phpstan ps=<version>: the project's configuration as it is, with its own cache directory and without failing on
 # a baseline entry the other release no longer produces.
 if [ -n "${PHPSTAN_PS_VERSION:-}" ]; then
