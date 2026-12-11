@@ -43,13 +43,13 @@ FILES = {
 
 @unittest.skipUnless(APACHE and CLIENT, 'Set SETUP_APACHE_PRESTASHOP_TEST_IMAGE and SETUP_NGINX_TEST_IMAGE (curl client)')
 class ProductImageFallbackIntegrationTest(unittest.TestCase):
-    def start(self, fallback):
+    def start(self, fallback, files=FILES):
         scratch = ROOT / '.test-work'
         scratch.mkdir(exist_ok=True)
         temporary = tempfile.TemporaryDirectory(dir=scratch)
         self.addCleanup(temporary.cleanup)
         docroot = Path(temporary.name) / 'html'
-        for relative, content in FILES.items():
+        for relative, content in files.items():
             (docroot / relative).parent.mkdir(parents=True, exist_ok=True)
             (docroot / relative).write_text(content)
         for path in Path(temporary.name).rglob('*'):
@@ -86,6 +86,17 @@ class ProductImageFallbackIntegrationTest(unittest.TestCase):
         # img/.htaccess alone would deny (403) before the rewrite.
         self.assertEqual(self.get(name, '/56-home_default/a-product.jpg'), ('200', 'no picture home\n'))
         self.assertEqual(self.get(name, '/img/p/5/notes.txt')[0], '403')
+
+    def test_on_uses_the_language_that_has_no_picture_images_when_en_has_none(self):
+        # A shop without English (BEINITAS: lt, lv, ru) has only its own languages' "no picture" images.
+        files = {k: v for k, v in FILES.items() if not k.startswith('img/p/en')}
+        files.update({'img/p/lt-default-home_default.jpg': 'lt home\n', 'img/p/lt-default-large_default.jpg': 'lt large\n',
+                      'img/p/lt.jpg': 'lt original\n', 'img/p/ru-default-home_default.jpg': 'ru home\n'})
+        name = self.start('on', files)
+        self.assertEqual(self.get(name, '/34-home_default/a-product.jpg'), ('200', 'lt home\n'))
+        self.assertEqual(self.get(name, '/34-large_default/a-product.jpg'), ('200', 'lt large\n'))
+        self.assertEqual(self.get(name, '/img/p/3/4/34.jpg'), ('200', 'lt original\n'))
+        self.assertEqual(self.get(name, '/12-home_default/a-product.jpg'), ('200', 'real 12 home\n'))
 
     def test_off_leaves_a_missing_image_to_the_shop(self):
         name = self.start('off')
