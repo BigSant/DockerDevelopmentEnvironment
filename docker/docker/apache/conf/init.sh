@@ -51,7 +51,14 @@ fi
 defines=()
 if [[ "$PRODUCT_IMAGE_FALLBACK" == on ]]; then
   defines+=(-D SETUP_PRODUCT_IMAGE_FALLBACK)
-  echo "[init] Product image fallback: on"
+  # The "no picture" images exist only for the shop's languages: en when it has them, else the language with the most.
+  no_picture=en
+  if ! compgen -G '/var/www/html/img/p/en-default-*.jpg' > /dev/null; then
+    no_picture=$(find /var/www/html/img/p -maxdepth 1 -name '*-default-*.jpg' -printf '%f\n' 2>/dev/null \
+      | sed 's/-default-.*//' | sort | uniq -c | sort -k1,1nr -k2 | awk 'NR == 1 {print $2}')
+  fi
+  export SETUP_NO_PICTURE_LANG="${no_picture:-en}"
+  echo "[init] Product image fallback: on (img/p/${SETUP_NO_PICTURE_LANG}-default-<type>.jpg)"
 fi
 
 # ── Start Apache ──────────────────────────────────────────────────────────────

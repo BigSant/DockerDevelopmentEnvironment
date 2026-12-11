@@ -69,7 +69,7 @@ Runner'is skaito tik raktus, išvardytus [project-settings.yaml](../../docker/pr
 | `DOCUMENT_ROOT` | `/` | Poaplankis aplikacijos viduje, kurį aptarnauja Apache, pvz. `public`. |
 | `WEBSERVICE_TIMEOUT` | `90`, `ENV=test` – `330` | Kiek nginx-proxy laukia svetainės atsakymo (sekundės, 1–3600). Testinėje aplinkoje ilgiau, nes testai kviečia parduotuvės cron ir eilės URL, kuriuos serverio cron kviečia tiesiogiai (pvz. modulio update URL laukia eilės iki 285 s). Apache `Timeout` 300 s lieka. |
 | `HTTP_FORCE_HTTPS` | `auto` | `auto` = `off` local/test, `on` stage/prod. `on` peradresuoja HTTP į HTTPS, jei užklausa neatėjo per HTTPS. |
-| `PRODUCT_IMAGE_FALLBACK` | `auto` | PrestaShop profilis. `auto` = `on` local/test, `off` stage/prod. `on`: prekės paveikslėlio, kurio kopijoje nėra (`img/p`), Apache atsako parduotuvės „nėra nuotraukos“ to paties tipo paveikslėliu (`img/p/en-default-<tipas>.jpg`, originalui – `img/p/en.jpg`), be PrestaShop `index.php`; tipo be tokio paveikslėlio – `404`. Esamas paveikslėlis (ir kopijoje įkeltas) atiduodamas koks yra. Žr. [media rinkinys](08-kodo-kokybe.md#a-paruošti-testinę-aplinką). |
+| `PRODUCT_IMAGE_FALLBACK` | `auto` | PrestaShop profilis. `auto` = `on` local/test, `off` stage/prod. `on`: prekės paveikslėlio, kurio kopijoje nėra (`img/p`), Apache atsako parduotuvės „nėra nuotraukos“ to paties tipo paveikslėliu (`img/p/en-default-<tipas>.jpg`, originalui – `img/p/en.jpg`; parduotuvė be anglų kalbos – kalbos, kurios `img/p/<kalba>-default-*.jpg` daugiausia, pvz. `lt`), be PrestaShop `index.php`; tipo be tokio paveikslėlio – `404`. Esamas paveikslėlis (ir kopijoje įkeltas) atiduodamas koks yra. Žr. [media rinkinys](08-kodo-kokybe.md#a-paruošti-testinę-aplinką). |
 
 ### Keli domenai
 
