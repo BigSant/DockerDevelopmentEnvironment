@@ -11,7 +11,16 @@ Every merge to `master` is released by itself once its CI passed (`.github/workf
 `## Unreleased (minor)` something new with nothing to change in projects, `## Unreleased (major)` projects must
 change (say how). An empty section still releases a patch.
 
-## Unreleased
+## Unreleased (minor)
+
+- Require matching recorded revisions before appending to a report. Older v3 framework pins retain exact
+  `case=` selection through the resolver. A non-unique short ID needs its suite prefix.
+- Advertise `session-report-v2` for revision-aware OPS reports and archetype overlays. Unified E2E shards now
+  require framework support for completion tracking. Update the framework pin before running a sharded report.
+
+- Include archetypes in session overlays. Preserve custom table prefixes and support MariaDB clients.
+- Isolate results per attempt, check native output and the report verdict, and import full-scope static
+  baselines. Rebuild the Psalm image to record its analysis exit for filtered findings.
 
 - Forward the requested CPU limit, lock the project before staging and keep Python bytecode out of the
   pre-run cache inputs. Verify carrier and checkout state around prepared session runs. Pass developer filters as separate Playwright arguments, reject focused tests

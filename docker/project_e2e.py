@@ -27,7 +27,7 @@ In a Server OPS test session (session-autotest-v1) make e2e takes the same: proj
 first and report=add for the others keep one unified report), and, once make autotest-prepare has run in the session, the shared suites
 resolved on the host by the trusted framework's `tf resolve` with its facts and the fresh accounts it wrote, read-only at
 /e2e/prepared (project_autotest). framework_content=<dir> (any ENV=test run of setup's runner): the framework's spec
-directories of another commit (modules/, core/, theme/, mocks/; regular files only) over the trusted framework's, in a
+directories of another commit (modules/, core/, theme/, mocks/, archetypes/; regular files only) over the trusted framework's, in a
 copy (.generated/e2e/framework-view) whose runner, kit and tf stay the trusted ones.
 """
 
@@ -80,7 +80,7 @@ PROJECTS_LIMIT = 12
 SHARD = re.compile(r'([1-9][0-9]{0,2})/([1-9][0-9]{0,2})')
 SHARDS_LIMIT = 64
 # framework_content=: the framework's spec directories a run may take from another commit (data only).
-FRAMEWORK_CONTENT = ('modules', 'core', 'theme', 'mocks')
+FRAMEWORK_CONTENT = ('modules', 'core', 'theme', 'mocks', 'archetypes')
 FRAMEWORK_CONTENT_FILES, FRAMEWORK_CONTENT_BYTES = 20000, 256 * 1024 * 1024
 FRAMEWORK_VIEW = '.generated/e2e/framework-view'
 # Playwright's own HTML report when the unified run report (data/playwright/report) is kept: elsewhere, because the HTML
@@ -158,7 +158,7 @@ def resolve_shared_suites(project, framework, arguments, state=None):
     the facts make autotest-prepare measured (data/playwright/facts.json) and the project's manifest and specs - on the
     host, before the container (the container has no python3). Written to data/playwright/resolved.json (0600, replaced
     atomically), which run-e2e.sh copies to <work>/resolved.json and names in TF_RESOLVED; the kit runs exactly the
-    shared specs resolved `run` and reports every other case with its status. A developer's run (make autotest-e2e, the
+    selected shared cases and marks blocked ones in the report. A developer's run (make autotest-e2e, the
     same runs that get the facts), and a session's run once make autotest-prepare has run in it (state: its
     .generated/test/autotest, where the facts are and the output goes; tf reads the session's project view); a url= run
     has none. framework: the trusted framework, or the run's framework view (framework_content=). A failing tf resolve
@@ -186,6 +186,9 @@ def resolve_shared_suites(project, framework, arguments, state=None):
             raise ValueError(f'tf resolve failed (exit {result.returncode}): {detail[-1] if detail else "no output"}')
         os.chmod(name, 0o600)
         os.replace(name, target)
+        resolution = json.loads(target.read_text())
+        if resolution.get('schema') != 1 or not isinstance(resolution.get('cases'), list):
+            raise ValueError('tf resolve returned an invalid resolution')
     finally:
         Path(name).unlink(missing_ok=True)
     lines = result.stdout.strip().splitlines()
@@ -553,7 +556,7 @@ def command_arguments(project, command):
 
 def checkout_state(test):
     """Fingerprint active shipping offers per shop and checkout policy in a prepared test copy."""
-    from project_test_kinds import container_name
+    from project_test_kinds import gate_client
     prefix = test.settings.get('PS_DATABASE_PREFIX') or 'ps_'
     if not re.fullmatch(r'[A-Za-z0-9_]+', prefix):
         raise ValueError('invalid test database prefix')
@@ -566,8 +569,7 @@ WHERE name IN ('PS_SHOP_ENABLE', 'PS_ORDER_MINIMUM', 'PS_GUEST_CHECKOUT_ENABLED'
 ORDER BY id_shop_group, id_shop, name, value;
 COMMIT;
 """
-    command = ['docker', 'exec', '-i', container_name(test, 'database'), 'mysql', '--batch',
-               '--user=autotest_gate', '--database=' + test.settings['DATABASE_NAME']]
+    command = gate_client(test)
     try:
         result = subprocess.run(command, input=query.encode(), capture_output=True, timeout=20, check=True)
     except (OSError, subprocess.SubprocessError):
@@ -659,9 +661,20 @@ def run(project, command=None, grep=None, grep_invert=None, files=None, json_rep
         if state is not None:
             check_attestation(test, state)
             env_options += ['--volume', f'{state}:{PREPARED_MOUNT}:ro']
+        if session(test) and state is None:
+            prefix = test.settings.get('PS_DATABASE_PREFIX') or 'ps_'
+            if not re.fullmatch(r'[A-Za-z0-9_]+', prefix):
+                raise ValueError('invalid test database prefix')
+            if prefix != 'ps_':
+                env_options += ['--env', f'AUTOTEST_DB_PREFIX={prefix}']
         if report and session(test) and not developer_run(arguments):
             env_options += ['--env', 'AUTOTEST_SESSION_REPORT=1']  # run-e2e.sh: the reporter's inbox in report/
         report = run_report(test, arguments, mode=report or None)
+        if report:
+            from project_test_kinds import report_commits
+            report.commits = report_commits(test, framework, bool(framework_content))
+            if shard:
+                report.configure_shard(shard, extra[:-1])
         resolve_shared_suites(test, framework, arguments, state)
         # Playwright joins the running ENV=test containers in the same Docker engine: say so when they may not fit it.
         from project_health import check_engine_memory
@@ -670,9 +683,9 @@ def run(project, command=None, grep=None, grep_invert=None, files=None, json_rep
         options = ['--entrypoint', arguments.pop(0), *(['--name', name] if name else []), *env_options, *mounts]
         # The shared Playwright service otherwise starts `tail -f /dev/null`.
         code = 1
+        if report:
+            report.begin()
         try:
-            if report:
-                report.begin()
             refresh_run_grant(test, arguments)
             with checkout_guard(test, state):
                 test.run(['run', '--rm', *options, 'playwright', *arguments, *extra, *reporter], profiles='playwright')
@@ -758,6 +771,20 @@ class RunReport:
 
     def __init__(self, tf, directory, run_id, project_name, add=False):
         self.tf, self.directory, self.run_id, self.project_name, self.add = tf, directory, run_id, project_name, add
+        self.commits = []
+        self.shard_args = []
+
+    def configure_shard(self, shard, selection):
+        from project import TEST_FRAMEWORK_CONTRACT
+        try:
+            contract = json.loads((self.tf.parents[1] / TEST_FRAMEWORK_CONTRACT).read_text())
+            supported = contract['report']['shards']
+        except (OSError, ValueError, TypeError, KeyError):
+            supported = False
+        if not supported:
+            raise ValueError('update tests/test-framework for shard accounting in the unified report')
+        fingerprint = json.dumps([self.project_name, selection, self.commits], sort_keys=True).encode()
+        self.shard_args = ['--shard', shard, '--selection', hashlib.sha256(fingerprint).hexdigest()]
 
     def call(self, *arguments, verdict=False):
         """tf report ARGUMENTS; verdict: its exit code is the report's result (close), not an error of its own."""
@@ -767,9 +794,9 @@ class RunReport:
         except (OSError, subprocess.SubprocessError) as error:
             print(f'tf report {arguments[0]}: {error}', flush=True)
             return False
-        if verdict and result.returncode in (0, 1) and result.stdout.strip():
-            print(result.stdout.strip().splitlines()[-1], flush=True)
-            return True
+        if verdict:
+            from project_test_kinds import report_verdict
+            return report_verdict(self.directory, 'e2e', self.add or bool(self.shard_args), result)
         if result.returncode:
             detail = (result.stderr or result.stdout).strip().splitlines()
             print(f'tf report {arguments[0]} failed: {detail[-1] if detail else result.returncode}', flush=True)
@@ -781,17 +808,25 @@ class RunReport:
 
     def begin(self):
         if self.add:
+            from project_test_kinds import check_report_commits
+            check_report_commits(self.directory, self.commits)
+            # Do not let a killed developer run supply results for the new plan. Keep the inbox for diagnosis.
+            inbox = self.directory / 'inbox/e2e'
+            if inbox.parent.is_symlink() or inbox.is_symlink():
+                raise ValueError('refusing a linked E2E inbox')
+            if inbox.is_dir() and any(inbox.iterdir()):
+                inbox.rename(inbox.with_name('interrupted-' + secrets.token_hex(8)))
             self.require('add', '--kind', 'e2e', '--begin')
             return
         self.directory.parent.mkdir(parents=True, exist_ok=True)
         self.require('init', '--run', self.run_id, '--project', self.project_name, '--target', 'test', '--kinds', 'e2e',
-                  '--force')
+                  '--force', *self.commits)
 
     def end(self, code):
         print('run-e2e: phase=import', flush=True)
         inbox = self.directory / 'inbox/e2e'
         source = ['--format', 'playwright-inbox', str(inbox)] if inbox.is_dir() else []
-        imported = self.call('add', '--kind', 'e2e', *source, '--end', '--exit-code', str(code))
+        imported = self.call('add', '--kind', 'e2e', *source, '--end', '--exit-code', str(code), *self.shard_args)
         closed = self.call('close', verdict=True)
         if not code and not (imported and closed):
             raise ValueError('tf report failed to record the E2E run')

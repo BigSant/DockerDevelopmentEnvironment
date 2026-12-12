@@ -14,6 +14,8 @@ jobs:
         with:
           persist-credentials: false
       - run: tests/run --verbose
+        env:
+          SETUP_TEST_FRAMEWORK_ROOT: ${{ vars.SETUP_TEST_FRAMEWORK_ROOT || env.SETUP_TEST_FRAMEWORK_ROOT }}
       - run: docker build -t setup-web-access-test --build-arg NGINX_VERSION=1.30.5 --target env-local -f docker/docker/nginx-proxy/Dockerfile docker
       - run: python3 -m unittest discover -s tests -p 'test_web_access_integration.py' -v
         env:

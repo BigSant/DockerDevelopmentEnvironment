@@ -17,7 +17,7 @@ KILLED=if [ "$$status" = 9 ] || [ "$$status" = 137 ]; then echo "[error] Psalm w
 # Fails on a new tainted flow (one not in the baseline), on an accepted one without a reason, and when Psalm
 # analyses 0 files or produces no valid report (never a false green pass).
 taint:
-	@rm -f $(CACHE)/taint-report.json $(CACHE)/taint-report.txt $(CACHE)/taint-run.log; \
+	@rm -f $(CACHE)/taint-report.json $(CACHE)/taint-report.txt $(CACHE)/taint-run.log $(CACHE)/taint-exit; \
 	status=0; $(ENTRY_PATH) --taint-analysis --no-progress --use-baseline=$(BASELINE) $(REPORTS) > $(CACHE)/taint-run.log 2>&1 || status=$$?; \
 	cat $(CACHE)/taint-run.log; \
 	$(KILLED) \
@@ -28,6 +28,7 @@ taint:
 		echo "[error] Psalm exited 0 without writing taint-report.json"; status=1; \
 	fi; \
 	$(REASONS) check $(BASELINE) || status=1; \
+	echo $$status > $(CACHE)/taint-exit || exit 1; \
 	echo "[report] taint-report.json, taint-report.txt in .generated/psalm/ of the environment repository"; \
 	exit $$status
 

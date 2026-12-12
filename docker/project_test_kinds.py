@@ -40,6 +40,7 @@ import shutil
 import stat
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 KINDS = ('e2e', 'unit-ts', 'phpunit', 'phpstan', 'psalm-taint', 'deps-audit', 'exposed-files', 'leaks', 'smarty',
@@ -122,11 +123,79 @@ def framework(project):
     return directory
 
 
+def report_commits(project, framework_root, overlay=False):
+    """Record only revisions known to represent the inputs. A missing stamp disables mutation proof."""
+    if in_session(project):
+        supplied = os.environ.get('TF_REPORT_COMMITS', '')
+        if not supplied:
+            return []
+        values = supplied.split(',')
+        if (any(not re.fullmatch(r'(shop|env|setup|framework|specs)=[0-9a-f]{40}', item) for item in values)
+                or len({v.split('=')[0] for v in values}) != len(values)):
+            raise ValueError('invalid session report revisions')
+    else:
+        if overlay:
+            return []
+        env = project.process_env
+        app = Path(env['PROJECT_APP_DIRECTORY'])
+        if not (app / '.git').exists() and not (app.parent / '.git').exists():
+            return []
+        roots = {'env': app, 'shop': Path(env.get('PROJECT_WEB_DIRECTORY') or app / 'public'),
+                 'framework': Path(framework_root), 'setup': Path(__file__).resolve().parents[1]}
+        from project_testing import clean_revision
+        values = []
+        for name, root in roots.items():
+            if name == 'shop' and root.parts[-3:] == ('.generated', 'test', 'app'):
+                stamp = root.parent / 'shop-commit'
+                try:
+                    sha = stamp.read_text().strip() if stamp.is_file() and not stamp.is_symlink() else None
+                except (OSError, ValueError):
+                    sha = None
+            else:
+                sha = clean_revision(root, environment=name == 'env')
+            if sha and re.fullmatch(r'[0-9a-f]{40}', sha):
+                values.append(f'{name}={sha}')
+    return [arg for value in sorted(values) for arg in ('--commit', value)]
+
+
+def check_report_commits(directory, commits):
+    """Do not append results to a different revision or mix stamped and unstamped inputs."""
+    try:
+        report = json.loads((directory / 'report.json').read_text())
+        recorded = report.get('run', {}).get('commits', {})
+    except (OSError, ValueError, AttributeError) as error:
+        raise ValueError('report=add: cannot read the previous report revisions') from error
+    current = dict(item.split('=', 1) for item in commits[1::2])
+    if recorded != current:
+        raise ValueError('report=add: input revisions changed or are unavailable, start a new report')
+
+
+def report_verdict(directory, kind, adding, result):
+    """Allow a red combined report only when the current append has its own passing verdict."""
+    if result.stdout.strip():
+        print(result.stdout.strip().splitlines()[-1], flush=True)
+    if result.returncode == 0:
+        return result.stdout.strip().startswith('tf report: pass ')
+    if not adding or result.returncode != 1 or not result.stdout.startswith('tf report: fail '):
+        return False
+    try:
+        data = json.loads((directory / 'report.json').read_text())
+        current = data['kinds'][kind]
+        attempt = current['attempt']
+        return (data['gate']['verdict'] == 'fail' and current['exitCode'] == 0 and current.get('ended')
+                and attempt.get('complete') is True and attempt.get('passed') is True
+                and attempt.get('number') == (len(current.get('passes', [])) or 1))
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return False
+
+
 class KindReport:
     """The unified run report around one kind: init (or, with add, the kind's next pass), the kind's native result
     through its adapter, the end and the close. A report failure must not look like a successful run."""
 
-    def __init__(self, tf, directory, kind, project_name, add=False):
+    def __init__(self, tf, directory, kind, project_name, add=False, baseline=None, commits=()):
+        self.commits = commits
+        self.baseline = baseline
         self.tf, self.directory, self.kind, self.project_name, self.add = tf, Path(directory), kind, project_name, add
 
     def call(self, *arguments, verdict=False):
@@ -136,9 +205,8 @@ class KindReport:
         except (OSError, subprocess.SubprocessError) as error:
             print(f'tf report {arguments[0]}: {error}', flush=True)
             return False
-        if verdict and result.returncode in (0, 1) and result.stdout.strip():
-            print(result.stdout.strip().splitlines()[-1], flush=True)
-            return True
+        if verdict:
+            return report_verdict(self.directory, self.kind, self.add, result)
         if result.returncode:
             detail = (result.stderr or result.stdout).strip().splitlines()
             print(f'tf report {arguments[0]} failed: {detail[-1] if detail else result.returncode}',
@@ -154,26 +222,36 @@ class KindReport:
             if not (self.directory / 'report.json').is_file():
                 raise ValueError(f'report=add: no report to add to ({self.directory}/report.json is missing) - run make test '
                                  'or make autotest-e2e without report=add first')
+            check_report_commits(self.directory, self.commits)
             self.require('add', '--kind', self.kind, '--begin')
             return
         self.directory.parent.mkdir(parents=True, exist_ok=True)
         self.require('init', '--run', secrets.token_hex(8), '--project', self.project_name, '--target', 'test',
-                  '--kinds', self.kind, '--force')
+                  '--kinds', self.kind, '--force', *self.commits)
         self.require('add', '--kind', self.kind, '--begin')
 
     def end(self, code, results):
         """results: [(format, file, suite or None)] of the kind's native outputs that exist."""
-        added = False
-        imported = True
-        for fmt, path, suite in results:
-            if Path(path).is_file() or Path(path).is_dir():
-                imported &= self.call('add', '--kind', self.kind, '--format', fmt, str(path),
-                                      *(['--suite', suite] if suite else []))
-                added = True
-        if not added:
-            print(f'{self.kind}: no result file to add to the report', flush=True)
-        recorded = added and imported
-        ended = self.call('add', '--kind', self.kind, '--end', '--exit-code', str(code if recorded else code or 2))
+        sources = [(fmt, path, suite) for fmt, path, suite in results if Path(path).is_file() or Path(path).is_dir()]
+        imported = bool(sources) and len(sources) == len(results)
+        if not imported:
+            print(f'{self.kind}: missing result file for this attempt', flush=True)
+        ended = False
+        for n, (fmt, path, suite) in enumerate(sources):
+            args = ['add', '--kind', self.kind, '--format', fmt, str(path)]
+            if suite:
+                args += ['--suite', suite]
+            if self.baseline and fmt in ('phpstan', 'psalm'):
+                args += ['--baseline', str(self.baseline)]
+            last = n == len(sources) - 1
+            if last:
+                args += ['--end', '--exit-code', str(code if imported else code or 2)]
+            ok = self.call(*args)
+            imported &= ok
+            ended = last and ok
+        if not ended:
+            self.call('add', '--kind', self.kind, '--end', '--exit-code', str(code or 2))
+        recorded = imported
         closed = self.call('close', verdict=True)
         print(f'Run report: {self.directory / "index.html"}', flush=True)
         if not code and not (recorded and ended and closed):
@@ -238,6 +316,12 @@ def with_tool(project, service):
 def test_environment(project):
     from project_testing import test_project
     return test_project(project)
+
+
+def gate_client(project):
+    return ['docker', 'exec', '-i', container_name(project, 'database'), 'sh', '-c',
+            'exec "$(command -v mariadb || command -v mysql)" "$@"', 'sh', '--batch',
+            '--default-character-set=utf8mb4', '--user=autotest_gate', '--database=' + project.settings['DATABASE_NAME']]
 
 
 def container_name(project, service):
@@ -428,8 +512,10 @@ def kind_integrity(project, given, work, tf):
     if in_session(project):
         # The session's own database container (its stack has its own name), read as the SELECT-only account.
         test = test_environment(project)
-        arguments += ['--db-command', f'docker exec -i {container_name(test, "database")} mysql --batch '
-                      f'--default-character-set=utf8mb4 --user=autotest_gate {test.settings["DATABASE_NAME"]}']
+        prefix = test.settings.get('PS_DATABASE_PREFIX') or 'ps_'
+        if not re.fullmatch(r'[A-Za-z0-9_]+', prefix):
+            raise ValueError('invalid test database prefix')
+        arguments += ['--db-command', shlex.join(gate_client(test)), '--prefix', prefix]
     if given.get('suite'):
         if not given['suite'].startswith('module.'):
             raise ValueError('kind=integrity suite= takes module.<module> (the suite of its checks)')
@@ -518,12 +604,14 @@ def changed_paths(project, given, suffix):
     web = Path(project.process_env['PROJECT_WEB_DIRECTORY'])
     if given.get('changed') and in_session(project):
         raise ValueError('changed= needs the shop\'s Git history, which a test session\'s code does not have: use module=')
+    if given.get('module') and given.get('changed'):
+        raise ValueError('give module= or changed= for a file selection, not both')
     if given.get('module'):
         if not (web / 'modules' / given['module']).is_dir():
             raise ValueError(f'module={given["module"]}: no modules/{given["module"]}/ in the shop')
         return [f'modules/{given["module"]}']
     if given.get('changed'):
-        done = subprocess.run(['git', '-C', str(web), 'diff', '--name-only', '--diff-filter=d', given['changed'], '--'],
+        done = subprocess.run(['git', '-C', str(web), 'diff', '--name-only', '--diff-filter=d', '--end-of-options', given['changed'], '--'],
                               capture_output=True, text=True)
         if done.returncode:
             raise ValueError(f'changed={given["changed"]}: {done.stderr.strip()[-200:]}')
@@ -566,6 +654,8 @@ def kind_psalm(project, given, work, tf):
     run_log = qa_dir / 'taint-run.log'
     report.unlink(missing_ok=True)
     run_log.unlink(missing_ok=True)
+    status = qa_dir / 'taint-exit'
+    status.unlink(missing_ok=True)
     code = 0
     try:
         run_qa(project, 'psalm')
@@ -596,9 +686,16 @@ def kind_psalm(project, given, work, tf):
         print(f'kind=psalm-taint: Psalm failed (exit {code}) with no reported issues; not treating selection as clean',
               file=sys.stderr, flush=True)
         return code, [('psalm', report, None)]
+    # Make returns 2 for any failed recipe. Narrow a failed run only for a proven Psalm findings exit.
+    if code and (code != 2 or not status.is_file() or status.read_text().strip() != '2'
+                 or not any(isinstance(i, dict) and i.get('severity') == 'error' for i in issues)):
+        return code, [('psalm', report, None)]
     # Psalm always analyses the whole projectFiles (a flow crosses files); the selection narrows what is reported.
-    kept = [i for i in issues if any(str(i.get('file_path') or i.get('file_name') or '').split('/var/www/html/')[-1]
-                                     .startswith(p) for p in paths)]
+    kept = []
+    for issue in issues:
+        file = str(issue.get('file_path') or issue.get('file_name') or '').split('/var/www/html/')[-1]
+        if not file or any(file == path or file.startswith(path + '/') for path in paths):
+            kept.append(issue)
     selected_report = work / 'taint-report.selected.json'
     selected_report.write_text(json.dumps(kept))
     return (1 if any(i.get('severity') == 'error' for i in kept) else 0), [('psalm', selected_report, None)]
@@ -611,7 +708,7 @@ def kind_phpunit(project, given, work, tf):
         raise ValueError('kind=phpunit: suite= and module= name the same PHPUnit suite; give one')
     if module and module.startswith('module.'):
         module = module[7:]
-    junit = work / 'junit'
+    junit = Path(tempfile.mkdtemp(prefix='junit-', dir=work))
     group = f'area:{given["area"]}' if given.get('area') else None
     code = 0
     try:
@@ -622,6 +719,8 @@ def kind_phpunit(project, given, work, tf):
         print(error, flush=True)
         code, suites = 1, None
     results = [('junit', path, f'phpunit.{path.stem}') for path in sorted(junit.glob('*.xml'))] if junit.is_dir() else []
+    if suites and {path.stem for _, path, _ in results} != set(suites):
+        raise ValueError('PHPUnit did not write a fresh JUnit report for each selected suite')
     if suites == []:
         results = [('cases', write_cases(work, 'phpunit', [na_case('phpunit', 'suites', 'n/a: no PHPUnit suite found')]), None)]
     return code, results
@@ -636,6 +735,9 @@ def kind_unit_ts(project, given, work, tf):
     modules = mount_points(project)
     report = work / 'report'
     report.mkdir(exist_ok=True)
+    inbox = report / 'inbox'
+    if inbox.exists():
+        shutil.rmtree(inbox)
     targets = ['kit/unit']
     if given.get('module'):
         if not (directory / 'modules' / given['module'] / 'unit').is_dir():
@@ -699,13 +801,51 @@ def write_cases(work, kind, cases):
     return out
 
 
+def legacy_case_locations(directory, app, case):
+    """Older v3 pins have tf resolve, including source lines, but no tf tags select --case."""
+    with tempfile.TemporaryDirectory() as work:
+        result = Path(work) / 'resolved.json'
+        command = [sys.executable, '-B', str(directory / 'runner/tf'), 'resolve', '--project', app, '--out', str(result)]
+        done = subprocess.run(command, capture_output=True, text=True)
+        if done.returncode or not result.is_file():
+            raise ValueError('tf resolve failed for case= on an older pin, update tests/test-framework')
+        cases = json.loads(result.read_text())['cases']
+    matches = [c for c in cases if case in (c['id'], c['id'].split('#', 1)[-1])]
+    if not matches:
+        raise ValueError('case= selects no test')
+    locations = set()
+    for c in matches:
+        if c.get('projectFile'):
+            path = 'specs/' + c['projectFile']
+        elif c.get('file', '').startswith('tf:'):
+            path = 'test-framework/' + c['file'][3:]
+        else:
+            raise ValueError('cannot locate case= on this pin, update tests/test-framework')
+        locations.add(f"{path}:{c['line']}")
+    if len({c['id'] for c in matches}) != 1 or (len(locations) > 1 and matches[0].get('projectFile')):
+        raise ValueError('ambiguous case, use a qualified id or location')
+    return locations
+
+
 def kind_e2e(project, given, report=None, workers=None):
     """make autotest-e2e with the selection as Playwright arguments; its report is the run report already."""
     directory = framework(project)
     arguments = []
+    app = project.process_env['PROJECT_APP_DIRECTORY']
     picks = [f'--{k}={given[k]}' for k in ('area', 'module', 'asana', 'changed') if given.get(k)]
+    legacy = None
+    if given.get('case'):
+        from project import TEST_FRAMEWORK_CONTRACT
+        try:
+            supported = json.loads((directory / TEST_FRAMEWORK_CONTRACT).read_text())['tags']['case']
+        except (OSError, ValueError, TypeError, KeyError):
+            supported = False
+        if supported:
+            picks.append('--case=' + given['case'])
+        else:
+            legacy = legacy_case_locations(directory, app, given['case'])
+    locations = sorted(legacy or ())
     if picks:
-        app = project.process_env['PROJECT_APP_DIRECTORY']
         command = [sys.executable, '-B', str(directory / 'runner/tf'), 'tags', '--project', app, 'select', '--json', *picks]
         if given.get('changed'):
             command += ['--shop', project.process_env['PROJECT_WEB_DIRECTORY']]
@@ -715,14 +855,16 @@ def kind_e2e(project, given, report=None, workers=None):
         locations = json.loads(done.stdout).get('locations')
         if not isinstance(locations, list) or not locations:
             raise ValueError('tf tags select: no matching test locations')
+        if legacy:
+            locations = [loc for loc in locations if loc in legacy]
+            if not locations:
+                raise ValueError('case= and the other filters select no common test')
+    if locations:
         for location in locations:
             if not isinstance(location, str) or not re.fullmatch(r'(?:test-framework|specs)/[\w./-]+\.spec\.ts:[1-9]\d*', location):
                 raise ValueError('tf tags select: invalid test location')
             path, line = location.rsplit(':', 1)
             arguments.append('/' + re.escape(path) + ':' + line)
-    if given.get('case'):
-        code = given['case'].split('#')[-1]
-        arguments += ['--grep', rf'(^|\s|\]){re.escape(code)}(?!\S)']
     setup = Path(__file__).resolve().parent
     environment = {**os.environ, 'AUTOTEST_PROJECT_ROOT': project.process_env['PROJECT_DOCKER_DIRECTORY'],
                    'SETUP_DIRECTORY': str(setup.parent), 'AUTOTEST_REPORT': report or '', 'AUTOTEST_RUN_WORKERS': workers or ''}
@@ -768,7 +910,14 @@ def run_test_kind(project, kind, selection=None, report=None, report_dir=None, s
             # The report directory is the session's Playwright data: no link a test left there is followed (project_autotest).
             from project_autotest import safe_output
             safe_output(test_environment(project), report_path)
-        rep = KindReport(tf, report_path, kind, project.settings['PROJECT_NAME'], add=report == 'add')
+        baseline = None
+        config = project.process_env.get('PROJECT_CONFIG_DIRECTORY')
+        if config and kind in ('phpstan', 'psalm-taint') and not (given.get('module') or given.get('changed')):
+            path = Path(config) / ('psalm/baseline.xml' if kind == 'psalm-taint' else 'phpstan/baseline.neon')
+            if path.is_file() and not path.is_symlink():
+                baseline = path
+        rep = KindReport(tf, report_path, kind, project.settings['PROJECT_NAME'], add=report == 'add', baseline=baseline,
+                         commits=report_commits(project, directory))
         rep.begin()
         work = work_directory(project, kind)
         if kind in ('phpunit', 'smarty'):

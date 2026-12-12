@@ -65,13 +65,23 @@ async function main(dirs) {
     const names = dbs.map((r) => String(Object.values(r)[0])).filter((n) => !['information_schema', 'performance_schema'].includes(n));
     if (names.length !== 1 || !/^[A-Za-z0-9_]+_test$/.test(names[0])) throw new Error(`the gate account sees ${JSON.stringify(names)}, not exactly one *_test schema`);
     const db = names[0];
+    const prefix = process.env.AUTOTEST_DB_PREFIX || 'ps_';
+    if (!/^[A-Za-z0-9_]+$/.test(prefix)) throw new Error('invalid test database prefix');
     const q = async (sql) => (await conn.query(sql))[0];
-    const bo = await q(`SELECT email, gatoken, id_lang FROM \`${db}\`.\`ps_employee\` WHERE active = 1 AND id_profile = 1 ORDER BY id_employee LIMIT 1`);
+    const [optional] = await q(`SELECT
+      (SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA='${db}' AND TABLE_NAME='${prefix}employee'
+        AND COLUMN_NAME='gatoken') AS tokenColumn,
+      (SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA='${db}'
+        AND TABLE_NAME IN ('${prefix}gdpr_approval','${prefix}gdpr_approval_shop','${prefix}gdpr_approval_customer')) AS gdprTables`);
+    const gdprTables = Number(optional.gdprTables);
+    if (![0, 3].includes(gdprTables)) throw new Error('incomplete GDPR approval schema');
+    const token = Number(optional.tokenColumn) === 0 ? 'NULL AS gatoken' : 'gatoken';
+    const bo = await q(`SELECT email, ${token}, id_lang FROM \`${db}\`.\`${prefix}employee\` WHERE active = 1 AND id_profile = 1 ORDER BY id_employee LIMIT 1`);
     // The employees 010 added to the pool: employee<id>@example.test addresses (a seeded test employee keeps its own).
-    const boExtra = await q(`SELECT id_employee, email, gatoken, id_lang FROM \`${db}\`.\`ps_employee\` WHERE active = 1 AND id_profile = 1
+    const boExtra = await q(`SELECT id_employee, email, ${token}, id_lang FROM \`${db}\`.\`${prefix}employee\` WHERE active = 1 AND id_profile = 1
       AND email = CONCAT('employee', id_employee, '@example.test') ORDER BY id_employee LIMIT 8`);
-    const fo = await q(`SELECT c.id_customer, c.email, c.lastname FROM \`${db}\`.\`ps_customer\` c WHERE c.active = 1 AND c.is_guest = 0 AND c.deleted = 0
-      AND EXISTS (SELECT 1 FROM \`${db}\`.\`ps_address\` a WHERE a.id_customer = c.id_customer AND a.deleted = 0) ORDER BY c.id_customer LIMIT 8`);
+    const fo = await q(`SELECT c.id_customer, c.email, c.lastname FROM \`${db}\`.\`${prefix}customer\` c WHERE c.active = 1 AND c.is_guest = 0 AND c.deleted = 0
+      AND EXISTS (SELECT 1 FROM \`${db}\`.\`${prefix}address\` a WHERE a.id_customer = c.id_customer AND a.deleted = 0) ORDER BY c.id_customer LIMIT 8`);
     const boEmail = String(bo[0]?.email ?? '');
     const foEmail = String(fo[0]?.email ?? '');
     const marker = String(fo[0]?.lastname ?? '');
@@ -81,9 +91,10 @@ async function main(dirs) {
     // approval redirects every page of the logged-in customer to module/gdpr/privacy (no identity form, no tie).
     if (String(bo[0]?.gatoken ?? '') !== '') throw new Error('the BO test employee has a Google Authenticator token - 010-e2e-session-accounts.sql did not clear it');
     const missingGdpr = async (id) => {
-      const [{ missing }] = await q(`SELECT COUNT(*) AS missing FROM \`${db}\`.\`ps_gdpr_approval\` ga
-        JOIN \`${db}\`.\`ps_gdpr_approval_shop\` gas ON gas.id_gdpr_approval = ga.id_gdpr_approval
-        WHERE ga.is_mandatory = 1 AND ga.type = 'default' AND NOT EXISTS (SELECT 1 FROM \`${db}\`.\`ps_gdpr_approval_customer\` x
+      if (!gdprTables) return 0;
+      const [{ missing }] = await q(`SELECT COUNT(*) AS missing FROM \`${db}\`.\`${prefix}gdpr_approval\` ga
+        JOIN \`${db}\`.\`${prefix}gdpr_approval_shop\` gas ON gas.id_gdpr_approval = ga.id_gdpr_approval
+        WHERE ga.is_mandatory = 1 AND ga.type = 'default' AND NOT EXISTS (SELECT 1 FROM \`${db}\`.\`${prefix}gdpr_approval_customer\` x
           WHERE x.id_gdpr_approval = ga.id_gdpr_approval AND x.id_customer = ${Number(id)})`);
       return Number(missing);
     };
@@ -129,7 +140,7 @@ async function main(dirs) {
     const privateAddr = (a) => /^(10\.|172\.(1[6-9]|2[0-9]|3[01])\.|192\.168\.)/.test(a);
     if (mailAddrs.length && !mailAddrs.every(privateAddr)) throw new Error(`mailpit resolves to ${JSON.stringify(mailAddrs)}, not a private address of the session network`);
     const out = {
-      AUTOTEST_DB_HOST: 'database', AUTOTEST_DB_NAME: db, AUTOTEST_DB_USER: 'autotest_gate', AUTOTEST_DB_PASSWORD: '', AUTOTEST_DB_PREFIX: 'ps_',
+      AUTOTEST_DB_HOST: 'database', AUTOTEST_DB_NAME: db, AUTOTEST_DB_USER: 'autotest_gate', AUTOTEST_DB_PASSWORD: '', AUTOTEST_DB_PREFIX: prefix,
       BO_USER: boEmail, BO_PASSWORD: DEV_PASSWORD, FO_USER: foEmail, FO_PASSWORD: DEV_PASSWORD,
       ...(shopperPool.length > 1 ? { AUTOTEST_SHOPPER_POOL: shopperPool.join(',') } : {}),
       ...(boPool.length > 1 ? { AUTOTEST_BO_POOL: boPool.join(',') } : {}),

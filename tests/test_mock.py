@@ -361,6 +361,7 @@ class RenderedServiceTest(MockTestCase):
         self.assertEqual(environment['AUTOTEST_MOCK_CA'], '/e2e/mock-ca/ca.pem')
         self.assertEqual(environment['AUTOTEST_MOCK_HOSTS'], 'esiunta.courier.example,igw-demo.every-pay.com,pay.every-pay.eu')
         self.assertEqual(environment['AUTOTEST_MOCK_SERVICES'], 'courier,everypay')
+        self.assertEqual(json.loads(environment['AUTOTEST_MOCK_SERVICE_HOSTS'])['courier'], ['esiunta.courier.example'])
         ca = [volume for volume in playwright['volumes'] if volume['target'] == '/e2e/mock-ca']
         self.assertTrue(ca and ca[0].get('read_only'))
 

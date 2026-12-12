@@ -159,6 +159,7 @@ class E2eTest(unittest.TestCase):
             "import os, sys\n"
             f"open({str(self.root / 'tf.log')!r}, 'a').write(' '.join(sys.argv[1:]) + '\\n')\n"
             "if os.environ.get('TF_RESOLVE_FAIL' if sys.argv[1] == 'resolve' else 'TF_FAIL'): sys.exit(1)\n"
+            "if sys.argv[1:3] == ['report', 'close']: print('tf report: pass (fake)')\n"
             "if sys.argv[1] == 'resolve':\n"
             "    open(sys.argv[sys.argv.index('--out') + 1], 'w').write('{\"schema\": 1, \"cases\": []}\\n')\n"
             "    print('resolved -> ' + sys.argv[sys.argv.index('--out') + 1] + ': 0 case-contexts (none)')\n")
@@ -248,6 +249,19 @@ class E2eTest(unittest.TestCase):
         self.assertEqual(len(plain_calls), 1)
         self.assertFalse(staged.parent.exists(), "a project's own runner: nothing staged")
 
+    def test_interrupted_developer_inbox_cannot_supply_a_new_attempt(self):
+        report = self.root / 'report'
+        inbox = report / 'inbox/e2e'
+        inbox.mkdir(parents=True)
+        (report / 'report.json').write_text('{"run": {"commits": {}}}')
+        (inbox / '2.json').write_text('stale')
+        run = project_e2e.RunReport(Path('tf'), report, 'demo', 'demo', add=True)
+        with patch.object(run, 'require') as begin:
+            run.begin()
+        begin.assert_called_once_with('add', '--kind', 'e2e', '--begin')
+        self.assertFalse(inbox.exists())
+        self.assertEqual(next(inbox.parent.glob('interrupted-*/2.json')).read_text(), 'stale')
+
     def test_a_developer_run_gets_the_unified_report_on_the_host(self):
         local, _ = self.project()
         test, calls = self.project("test", command="sh /e2e/config/run-e2e.sh --server-ops-session")
@@ -285,7 +299,7 @@ class E2eTest(unittest.TestCase):
     def test_a_developer_run_resolves_the_shared_suites_on_the_host_first(self):
         """test-framework-v3: before the container of a developer's run, the framework's tf resolve on the host, with the
         facts make autotest-prepare left in data/playwright; its output replaces data/playwright/resolved.json (0600),
-        which run-e2e.sh copies into the work copy as TF_RESOLVED. A session's run resolves nothing; a failing tf resolve
+        which run-e2e.sh copies into the work copy as TF_RESOLVED. An unprepared session resolves nothing; a failing tf resolve
         stops the run before Docker."""
         local, _ = self.project()
         test, calls = self.project("test", command="sh /e2e/config/run-e2e.sh --server-ops-session")
@@ -473,6 +487,19 @@ class E2eTest(unittest.TestCase):
         self.assertEqual(project_e2e.shard_options("64/64"), ["--shard=64/64"])
         self.assertEqual(project_e2e.shard_options(None), [])
 
+    def test_unprepared_session_passes_a_validated_custom_prefix(self):
+        local, _ = self.project(command="sh /e2e/config/run-e2e.sh --server-ops-session")
+        test, calls = self.project("test", command="sh /e2e/config/run-e2e.sh --server-ops-session")
+        self.framework(test)
+        self.session(test)
+        test.settings["PS_DATABASE_PREFIX"] = "demo_"
+        with patch("project_testing.test_project", lambda given: test):
+            project_e2e.run(local)
+            self.assertIn("AUTOTEST_DB_PREFIX=demo_", calls[-1][0])
+            test.settings["PS_DATABASE_PREFIX"] = "invalid prefix"
+            with self.assertRaisesRegex(ValueError, "database prefix"):
+                project_e2e.run(local)
+
     def test_a_sessions_run_without_the_new_arguments_is_todays_run(self):
         """No make autotest-prepare in the session and no report=: no resolution, no report, no prepared mount."""
         local, _ = self.project(command="sh /e2e/config/run-e2e.sh --server-ops-session")
@@ -576,12 +603,15 @@ class E2eTest(unittest.TestCase):
         content = self.root / "falsify"
         (content / "modules/m1").mkdir(parents=True)
         (content / "modules/m1/m1.spec.ts").write_text("mutated")
+        (content / "archetypes").mkdir()
+        (content / "archetypes/gateway.ts").write_text("helper")
         developer = "sh /e2e/config/run-e2e.sh --run-id 0123456789abcdef0123456789abcdef --owner 1000:1000"
         with patch("project_testing.test_project", lambda given: test):
             project_e2e.run(local, command=developer, framework_content=str(content))
             view = self.root / "app/.generated/e2e/framework-view"
             self.assertEqual(test.process_env["PROJECT_E2E_FRAMEWORK_DIRECTORY"], str(view), "the run mounts the view")
             self.assertEqual((view / "modules/m1/m1.spec.ts").read_text(), "mutated")
+            self.assertEqual((view / "archetypes/gateway.ts").read_text(), "helper")
             self.assertFalse((view / "modules/old").exists(), "modules/ is the content's as a whole")
             self.assertEqual((view / "core/a/a.spec.ts").read_text(), "trusted core", "core/ not in the content: trusted")
             self.assertEqual((view / "runner/tf").read_bytes(), (framework / "runner/tf").read_bytes())

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Offline tests of setup's e2e runner (no Docker, no database, no network): docker/autotest (make autotest-prepare,
 # make autotest-e2e), docker/runtime/e2e (run-e2e.sh in the Playwright container) and the autotest overlay.
-#   bash tests/autotest/test-scripts.sh          (tests/test_autotest_scripts.py runs it in tests/run)
+#   bash tests/autotest/test-scripts.sh          (tests/test_autotest.py runs it in tests/run)
 # The scripts are RUN against fakes (tests/autotest/fakes: docker, curl, make, node, playwright on PATH),
 # never grepped: every refusal is proven by the script stopping before its first write. Plus the
 # library functions and the compose egress rule (offline merge of setup's files). A live probe of a
@@ -126,7 +126,7 @@ eq "tf facts: once, on the project, through the verified socket, as autotest_gat
 --project
 $P
 --db-command
-$DKV exec -i alpha-test-database mysql --batch --default-character-set=utf8mb4 --user=autotest_gate alpha_test
+$DKV exec -i alpha-test-database sh -c 'exec \"\$(command -v mariadb || command -v mysql)\" \"\$@\"' sh --batch --default-character-set=utf8mb4 --user=autotest_gate alpha_test
 --php-command
 $DKV exec alpha-test-php-fpm php -r 'echo PHP_VERSION;'
 --"
@@ -919,6 +919,9 @@ exports.createConnection = async (o) => {
   return {
     end: async () => undefined,
     query: async (sql) => {
+      if (/information_schema.COLUMNS/.test(sql)) return [[{ tokenColumn: db.tokenColumn ?? 1, gdprTables: db.gdprTables ?? 3 }]];
+      if (db.tokenColumn === 0 && /ps_employee/.test(sql) && !/NULL AS gatoken/.test(sql)) throw new Error('missing column');
+      if (db.gdprTables === 0 && /ps_gdpr/.test(sql)) throw new Error('missing tables');
       if (/^SHOW DATABASES/.test(sql)) return [db.schemas.map((n) => ({ Database: n }))];
       if (/ps_employee/.test(sql) && /CONCAT\('employee'/.test(sql)) return [[{ id_employee: 1, email: db.bo, gatoken: db.gatoken ?? '', id_lang: 1 }, ...(db.extraBo || [])]];
       if (/ps_employee/.test(sql)) return [[{ email: db.bo, gatoken: db.gatoken ?? '', id_lang: 1 }]];
@@ -940,6 +943,10 @@ exports.createConnection = async (o) => {
 JS
   senv() { out="$(env -i PATH="$PATH" BASE_URL=https://alpha.test.local FAKE_DB="$1" node "$RT/session-env.cjs" "$FM" 2>&1)"; rc=$?; }
   GOOD='{"schemas":["information_schema","alpha_test"],"bo":"employee1@example.test","fo":"customer2@example.test","lastname":"Autotestabcdefghijklmnop"}'
+  senv "${GOOD%\}},\"tokenColumn\":0,\"gdprTables\":0}"
+  eq "session-env: a shop without optional columns and tables" "$rc" "0"
+  senv "${GOOD%\}},\"gdprTables\":2}"
+  check "session-env: a partial optional schema is refused" test "$rc" != "0"
   senv "$GOOD"
   eq "session-env: a 030-prepared test DB" "$rc" "0"
   check "session-env: the gate account, the one *_test schema, dev accounts, the DB's marker, the measured address, Mailpit's API" test "$(LC_ALL=C sort <<<"$out" | tr '\n' ' ')" = \
