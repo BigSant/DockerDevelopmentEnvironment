@@ -157,7 +157,7 @@ security-sqlmap:
 	@$(RUN_PROJECT) $@ $(if $(targets),--targets $(call quote,$(targets)),) $(if $(filter 1,$(dry)),--dry,)
 
 e2e:
-	@$(RUN_PROJECT) $@ $(call option,--command,cmd) $(call option,--grep,grep) $(call option,--grep-invert,grep_invert) $(call option,--files,files) $(if $(filter 1,$(call given,json)),--json,) $(call option,--url,url) $(call option,--storage-states,storage_states) $(call option,--data,data) $(call option,--container,container) $(call option,--memory,memory) $(call option,--run-env,run_env) $(call option,--report,report) $(call option,--projects,projects) $(call option,--framework-content,framework_content) $(call option,--shard,shard)
+	@$(RUN_PROJECT) $@ $(call option,--command,cmd) $(call option,--grep,grep) $(call option,--grep-invert,grep_invert) $(call option,--files,files) $(if $(filter 1,$(call given,json)),--json,) $(call option,--url,url) $(call option,--storage-states,storage_states) $(call option,--data,data) $(call option,--container,container) $(call option,--memory,memory) $(call option,--cpus,cpus) $(call option,--run-env,run_env) $(call option,--report,report) $(call option,--projects,projects) $(call option,--framework-content,framework_content) $(call option,--shard,shard)
 
 e2e-install:
 	@$(RUN_PROJECT) $@ $(call option,--container,container)

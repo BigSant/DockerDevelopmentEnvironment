@@ -13,6 +13,10 @@ change (say how). An empty section still releases a patch.
 
 ## Unreleased
 
+- Forward the requested CPU limit, lock the project before staging and keep Python bytecode out of the
+  pre-run cache inputs. Verify carrier and checkout state around prepared session runs. Pass developer filters as separate Playwright arguments, reject focused tests
+  and report failed result imports. Tag filters require a framework with `tf tags select --json`.
+
 - **Pre-run unit-gate cache (`gate-cache.cjs`, `run-e2e.sh`) ignores per-run sizing/run-id environment variables and logs what changed on a miss.** Changing `AUTOTEST_WORKERS`, `AUTOTEST_SHARD`, `PLAYWRIGHT_MEMORY`, `PLAYWRIGHT_CPUS` or run-id variables no longer invalidates the cache, and a cache miss after an earlier entry prints `[gate-cache] miss <new> (prev <old>: changed ...)` naming the exact input or variable that differed.
 
 ## 10.6.0

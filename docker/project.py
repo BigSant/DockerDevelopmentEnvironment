@@ -510,6 +510,7 @@ def main():
     parser.add_argument('--storage-states', help='e2e: ROLE=/path/state.json ..., each mounted read-only as /e2e/auth/ROLE.json')
     parser.add_argument('--data', help='e2e with url=: the results directory (default the environment\'s data/playwright)')
     parser.add_argument('--container', help='e2e: the Playwright container\'s name (so a caller can stop it)')
+    parser.add_argument('--cpus', help='e2e: Playwright CPUs for this run (1..64)')
     parser.add_argument('--memory', help='e2e: this run\'s Playwright memory limit (e.g. 3072m) instead of PLAYWRIGHT_MEMORY')
     parser.add_argument('--run-env', help='e2e: AUTOTEST_NAME=VALUE ..., given to the Playwright container')
     parser.add_argument('--report', choices=['add', 'new'], help='e2e: add this run to the existing unified run report '
@@ -846,7 +847,7 @@ def main():
             from project_e2e import run as run_e2e
             run_e2e(project, args.command, grep=args.grep, grep_invert=args.grep_invert, files=args.files,
                     json_report=args.json, url=args.url, states=args.storage_states, data=args.data, name=args.container,
-                    memory=args.memory, run_env=args.run_env, report=args.report, projects=args.projects,
+                    memory=args.memory, cpus=args.cpus, run_env=args.run_env, report=args.report, projects=args.projects,
                     framework_content=args.framework_content, shard=args.shard)
         elif args.action in ("php-lint", "php-lint-baseline"):
             from project_upgrade import php_lint

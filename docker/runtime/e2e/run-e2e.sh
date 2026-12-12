@@ -161,9 +161,9 @@ TFW="$WORK/test-framework"
 rm -rf "$WORK"
 mkdir -p "$PW" "$TFW" "$DATA/tmp"
 tar -C "$TESTS" --exclude=./node_modules --exclude=./.autotest-run --exclude=.git --exclude=.env --exclude='.env.*' \
-    --exclude=fixtures/.auth -cf - . | tar -C "$PW" -xf -
+    --exclude=__pycache__ --exclude='*.pyc' --exclude='*.pyo' --exclude=fixtures/.auth -cf - . | tar -C "$PW" -xf -
 tar -C "$FRAMEWORK" --exclude=./node_modules --exclude=./reports --exclude=./playwright-report --exclude=.git \
-    --exclude=.env --exclude='.env.*' --exclude=fixtures/.auth -cf - . | tar -C "$TFW" -xf -
+    --exclude=.env --exclude='.env.*' --exclude=__pycache__ --exclude='*.pyc' --exclude='*.pyo' --exclude=fixtures/.auth -cf - . | tar -C "$TFW" -xf -
 leaked="$(find "$WORK" \( -name .env -o -name '.env.*' -o -path '*/fixtures/.auth' \) -print | head -n 1)"
 [ -z "$leaked" ] || die "credentials leaked into the work copy (${leaked#"$WORK"/})"
 # test-framework-v2: the framework's inputs next to the tests, where the kit reads them. <work>/project.json: the project's
@@ -363,9 +363,9 @@ if [ "$EXTERNAL" = 1 ]; then
   # read-only (as the run already is). Results: /e2e/data/report.json, attachments /e2e/data/test-output.
   set +e
   if [ "$TARGET" = stage ]; then
-    node "$RUN_TARGET" @stage --exclude @stage-write --read-only -- --config="$PW_CONFIG" --workers="$WORKERS" --output="$DATA/test-output" "$@"
+    node "$RUN_TARGET" @stage --exclude @stage-write --read-only -- --forbid-only --config="$PW_CONFIG" --workers="$WORKERS" --output="$DATA/test-output" "$@"
   else
-    node "$RUN_TARGET" @live --also @deploy --exclude @stage-write --read-only -- --config="$PW_CONFIG" --workers="$WORKERS" --output="$DATA/test-output" "$@"
+    node "$RUN_TARGET" @live --also @deploy --exclude @stage-write --read-only -- --forbid-only --config="$PW_CONFIG" --workers="$WORKERS" --output="$DATA/test-output" "$@"
   fi
   rc=$?
   set -e
@@ -379,6 +379,7 @@ fi
 # fixtures (proxy bypass switches refused). If the confinement did not take here, the suite stops.
 # Their own report goes to the console only (the session's report.json is the suite's). The gates are the contract's
 # e2e.unitGates.isolated, in its order.
+echo 'run-e2e: phase=checks'
 cached_unit_gates isolated \
   || die "refusing: the framework's hygiene or confinement does not hold with this image's Playwright/Chromium (see the failed unit tests)"
 excluded_summary
@@ -415,13 +416,14 @@ if [ -n "$TF_ADD_REPORTER" ]; then
   report_excluded "$TF_REPORT_DIR"
 fi
 
+echo 'run-e2e: phase=e2e'
 if [ "$SESSION" = 1 ]; then
   # 6s. The suite with setup's own selection and reporters ("$@": --grep=.. --grep-invert=.. files..
   # --reporter=list,html,json) and its report variables (PLAYWRIGHT_JSON_OUTPUT_FILE=/e2e/data/report.json,
   # PLAYWRIGHT_HTML_OUTPUT_DIR=/e2e/data/report). Attachments: plain files under $DATA/test-output.
   # The work copy and temporary files are removed afterwards: only the report stays in /e2e/data.
   set +e
-  playwright test --config="$PW_CONFIG" --workers="$WORKERS" --output="$DATA/test-output" --grep-invert="$ENV_RULE" "$@"
+  playwright test --forbid-only --config="$PW_CONFIG" --workers="$WORKERS" --output="$DATA/test-output" --grep-invert="$ENV_RULE" "$@"
   rc=$?
   set -e
   cd "$DATA"
@@ -443,11 +445,11 @@ if [ "$READ_ONLY" = 1 ]; then
   # The read-only check: run-target selects the tests that DECLARE @deploy (AND-ed with
   # "$@"), runs exactly those, read-only, and hands the gate a grant it verifies - the only way an
   # isolated run that is not proven SAFE may start.
-  node "$RUN_TARGET" @deploy --read-only -- --config="$PW_CONFIG" --workers="$WORKERS" \
+  node "$RUN_TARGET" @deploy --read-only -- --forbid-only --config="$PW_CONFIG" --workers="$WORKERS" \
     --reporter="list,$REPORTER" --output="$RESULTS/test-output" "$@"
 else
   # A full run: the framework's gate stops it before the first test unless isolation is confirmed.
-  playwright test --config="$PW_CONFIG" --workers="$WORKERS" --reporter="list,$REPORTER" \
+  playwright test --forbid-only --config="$PW_CONFIG" --workers="$WORKERS" --reporter="list,$REPORTER" \
     --output="$RESULTS/test-output" --grep-invert="$ENV_RULE" "$@"
 fi
 rc=$?

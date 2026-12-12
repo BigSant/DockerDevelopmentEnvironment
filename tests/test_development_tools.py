@@ -76,6 +76,7 @@ class QaTest(unittest.TestCase):
         calls = []
         work = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, work, True)
+        (Path(work) / 'app').mkdir(exist_ok=True)
         project = SimpleNamespace(environment=environment, settings={'PLAYWRIGHT_COMMAND': 'npx playwright test'},
                                   process_env={'PROJECT_E2E_MODULES_DIRECTORY': f'{work}/.generated/e2e/node_modules',
                                                'PROJECT_DOCKER_DIRECTORY': work,
