@@ -56,7 +56,9 @@ DB_PASS="$(get DATABASE_PASSWORD env/test.env)"
 DOMAIN="$(get DOMAIN env/test.env)"
 PORT_SSL="$(get LOCALHOST_PORT_SSL env/test.env)"
 ADMIN_DIR="$(get PS_ADMIN_DIR env/common.env)"
-PREFIX="${DB_PREFIX:-ps_}"
+PREFIX="$(get PS_DATABASE_PREFIX env/test.env)"
+[ -n "$PREFIX" ] || PREFIX="$(get PS_DATABASE_PREFIX env/common.env)"
+[ -n "$PREFIX" ] || PREFIX="${DB_PREFIX:-ps_}"
 SETUP_DIR="${SETUP_DIRECTORY:-$(cd "$HERE/../.." && pwd)}"
 PW_VERSION="$(get PLAYWRIGHT_VERSION "$SETUP_DIR/docker/.env" | sed -E 's/[[:space:]]+#.*$//; s/[[:space:]]+$//')"
 
@@ -67,7 +69,7 @@ PW_VERSION="$(get PLAYWRIGHT_VERSION "$SETUP_DIR/docker/.env" | sed -E 's/[[:spa
 [[ "$DOMAIN" =~ ^[a-z0-9-]+(\.[a-z0-9-]+)*\.test\.local$ ]] || die "refusing: '$DOMAIN' is not a *.test.local domain"
 [ "$HOST_ROUTE" = off ] || [[ "$PORT_SSL" =~ ^[1-9][0-9]{0,4}$ ]] || die "LOCALHOST_PORT_SSL '$PORT_SSL' in env/test.env is not a port"
 [[ "$ADMIN_DIR" =~ ^[A-Za-z0-9_-]+$ ]] || die "PS_ADMIN_DIR '$ADMIN_DIR' has unexpected characters"
-[[ "$PREFIX" =~ ^[A-Za-z0-9_]*$ ]] || die "DB_PREFIX '$PREFIX' has unexpected characters"
+[[ "$PREFIX" =~ ^[A-Za-z0-9_]+$ ]] || die "DB_PREFIX '$PREFIX' has unexpected characters"
 [[ "$PW_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "PLAYWRIGHT_VERSION not found in $SETUP_DIR/docker/.env (set SETUP_DIRECTORY)"
 [ -n "$DB_PASS" ] || die "DATABASE_PASSWORD is empty in env/test.env"
 case "$DB_PASS" in *$'\n'*|*$'\r'*) die "DATABASE_PASSWORD contains a line break" ;; esac
@@ -138,7 +140,7 @@ app() { awk -F= -v k="$1" '$1 == k { sub(/^[^=]*=/, ""); print; exit }' <<<"$APP
 [ "$(app database_prefix)" = "$PREFIX" ] || die "refusing: the running shop's table prefix is '$(app database_prefix)', expected '$PREFIX'"
 
 # SQL on stdin; the password is the FIRST stdin line, read by the container's shell into MYSQL_PWD.
-sql() { printf '%s\n%s\n' "$DB_PASS" "$1" | dk exec -i "$DB_CT" sh -c 'IFS= read -r MYSQL_PWD; export MYSQL_PWD; exec mysql -u"$1" -N -B "$2"' sh "$DB_USER" "$DB_NAME"; }
+sql() { printf '%s\n%s\n' "$DB_PASS" "$1" | dk exec -i "$DB_CT" sh -c 'IFS= read -r MYSQL_PWD; export MYSQL_PWD; client=$(command -v mariadb || command -v mysql); exec "$client" -u"$1" -N -B "$2"' sh "$DB_USER" "$DB_NAME"; }
 [ "$(sql 'SELECT DATABASE()')" = "$DB_NAME" ] || die "could not read $DB_NAME"
 # ... and that schema serves the test domain: >=1 active shop_url row, every active one on $DOMAIN.
 [ "$(sql "SELECT COUNT(*) FROM \`${PREFIX}shop_url\` WHERE active=1")" -ge 1 ] 2>/dev/null || die "refusing: no active shop_url row in $DB_NAME"
@@ -253,7 +255,7 @@ for v in "$ENDPOINT" "$DB_CT" "$PHP_CT"; do
 done
 DK="env -u DOCKER_HOST -u DOCKER_CONTEXT docker -H $ENDPOINT"
 python3 "$TF" facts --project "$TF_PROJECT" \
-    --db-command "$DK exec -i $DB_CT mysql --batch --default-character-set=utf8mb4 --user=autotest_gate $DB_NAME" \
+    --db-command "$DK exec -i $DB_CT sh -c 'exec \"\$(command -v mariadb || command -v mysql)\" \"\$@\"' sh --batch --default-character-set=utf8mb4 --user=autotest_gate $DB_NAME" \
     --php-command "$DK exec $PHP_CT php -r 'echo PHP_VERSION;'" \
   || die "tf facts could not measure the test copy (see above)"
 (umask 077; cp "$TF_PROJECT/.generated/test/facts.json" "$STATE/facts.json.tmp" && mv -f "$STATE/facts.json.tmp" "$STATE/facts.json") \

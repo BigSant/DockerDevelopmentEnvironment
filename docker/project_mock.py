@@ -265,7 +265,7 @@ def load(project):
     if len(hosts) > MAX_HOSTS or len(mappings) + len(files) > MAX_FILES or total > MAX_TOTAL_BYTES:
         raise ValueError(f'mock services: at most {MAX_HOSTS} hosts, {MAX_FILES} files and '
                          f'{MAX_TOTAL_BYTES // 1024 // 1024} MB together')
-    return {'services': names, 'hosts': hosts, 'directories': [entry for entry, _, _ in directories],
+    return {'services': names, 'hosts': hosts, 'service_hosts': {n: [h for h in hosts if owners[h] == n] for n in names}, 'directories': [entry for entry, _, _ in directories],
             'origins': origins, 'mappings': mappings, 'files': sorted(files.items())}
 
 
@@ -385,6 +385,7 @@ def overlay_text(project, definition, fingerprint, ca_directory, ca_hash):
         lines += ['  playwright:', '    environment:', f'      AUTOTEST_MOCK_ADMIN: {quoted(ADMIN_ADDRESS)}',
                   f'      AUTOTEST_MOCK_CA: {quoted(PLAYWRIGHT_CA_TARGET + "/ca.pem")}',
                   f'      AUTOTEST_MOCK_HOSTS: {quoted(",".join(definition["hosts"]))}',
+                  f'      AUTOTEST_MOCK_SERVICE_HOSTS: {quoted(json.dumps(definition["service_hosts"]))}',
                   f'      AUTOTEST_MOCK_SERVICES: {quoted(",".join(definition["services"]))}', '    volumes:',
                   '      - type: bind', f'        source: {quoted(str(ca_directory))}',
                   f'        target: {quoted(PLAYWRIGHT_CA_TARGET)}', '        read_only: true']

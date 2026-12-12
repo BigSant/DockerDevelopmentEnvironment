@@ -30,6 +30,18 @@ FAKE_TF = textwrap.dedent('''\
 
 
 class Selection(unittest.TestCase):
+    def test_gate_client_supports_a_mariadb_only_image(self):
+        project = mock.Mock()
+        project.settings = {"DATABASE_NAME": "demo_test"}
+        with tempfile.TemporaryDirectory() as work, mock.patch.object(kinds, "container_name", return_value="database"):
+            client = Path(work) / "mariadb"
+            client.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\n')
+            client.chmod(0o755)
+            command = kinds.gate_client(project)
+            args = subprocess.check_output(["/bin/sh", *command[5:]], env={"PATH": work}, text=True)
+            self.assertIn("--database=demo_test", args)
+            self.assertIn("--user=autotest_gate", args)
+
     def test_every_kind_has_a_runner_and_a_selection_rule(self):
         self.assertEqual(set(kinds.KINDS), set(kinds.APPLIES))
         self.assertEqual(set(kinds.KINDS) - {'e2e'}, set(kinds.RUNNERS))
@@ -96,13 +108,13 @@ class Report(unittest.TestCase):
         report.begin()
         report.end(1, [('cases', result, None), ('junit', self.work / 'missing.xml', 'phpunit.x')])
         steps = [c[1:3] + ([c[c.index('--kind') + 1]] if '--kind' in c else []) for c in self.calls()]
-        self.assertEqual([c[0] for c in steps], ['init', 'add', 'add', 'add', 'close'])
+        self.assertEqual([c[0] for c in steps], ['init', 'add', 'add', 'close'])
         init = self.calls()[0]
         self.assertIn('--kinds', init)
         self.assertEqual(init[init.index('--kinds') + 1], 'leaks')
         self.assertIn('--begin', self.calls()[1])
         self.assertEqual(self.calls()[2][self.calls()[2].index('--format') + 1:][:2], ['cases', str(result)])
-        end = self.calls()[3]
+        end = self.calls()[2]
         self.assertEqual(end[end.index('--exit-code') + 1], '1')
         self.assertFalse(any(str(self.work / 'missing.xml') in c for c in self.calls()), 'a missing result is not added')
 
@@ -114,6 +126,15 @@ class Report(unittest.TestCase):
         (self.work / 'report/report.json').write_text('{}')
         report.begin()
         self.assertEqual(self.calls(), [['report', 'add', '--dir', str(self.work / 'report'), '--kind', 'phpstan', '--begin']])
+
+    def test_failed_close_needs_positive_current_evidence_even_when_appending(self):
+        done = subprocess.CompletedProcess([], 1, 'tf report: fail (index.html)')
+        kind = {'exitCode': 0, 'ended': 'now', 'attempt': {'complete': True, 'passed': True, 'number': 1}}
+        for passed in (True, False):
+            kind['attempt']['passed'] = passed
+            (self.work / 'report.json').write_text(json.dumps({'kinds': {'e2e': kind}, 'gate': {'verdict': 'fail'}}))
+            self.assertFalse(kinds.report_verdict(self.work, 'e2e', False, done))
+            self.assertEqual(kinds.report_verdict(self.work, 'e2e', True, done), passed)
 
     def test_a_report_failure_cannot_look_like_a_success(self):
         os.environ['FAKE_TF_EXIT'] = '3'
@@ -153,8 +174,36 @@ class Dispatch(unittest.TestCase):
                 kinds.run_test_kind(self.project(self.app), 'leaks', {'module': 'prdemo'})
         calls = [json.loads(line) for line in (self.app / 'calls.jsonl').read_text().splitlines()]
         self.assertIn(['report', 'add', '--dir', str(self.app / '.generated/test/data/playwright/report'), '--kind', 'leaks',
-                       '--format', 'cases', str(out)], calls)
+                       '--format', 'cases', str(out), '--end', '--exit-code', '1'], calls)
         self.assertEqual(calls[-1][:2], ['report', 'close'])
+
+    def test_phpunit_only_imports_this_invocations_reports(self):
+        def run(*args, junit, **kwargs):
+            (junit / 'b.xml').write_text('<testsuite/>')
+            return ['b']
+        (self.app / 'junit').mkdir()
+        (self.app / 'junit/a.xml').write_text('<testsuite/>')
+        with mock.patch.object(project_testing, 'run_phpunit', run):
+            _, results = kinds.kind_phpunit(self.project(self.app), {}, self.app, None)
+        self.assertEqual([path.name for _, path, _ in results], ['b.xml'])
+        with mock.patch.object(project_testing, 'run_phpunit', return_value=['b']), self.assertRaisesRegex(ValueError, 'fresh JUnit'):
+            kinds.kind_phpunit(self.project(self.app), {}, self.app, None)
+
+    def test_baseline_is_forwarded_only_for_full_analysis(self):
+        self.framework(self.app)
+        project = self.project(self.app)
+        project.process_env['PROJECT_CONFIG_DIRECTORY'] = str(self.app / 'config')
+        baseline = self.app / 'config/psalm/baseline.xml'
+        baseline.parent.mkdir(parents=True)
+        baseline.write_text('<files/>')
+        result = self.app / 'taint.json'
+        result.write_text('[]')
+        with mock.patch.dict(kinds.RUNNERS, {'psalm-taint': lambda *a: (0, [('psalm', result, None)])}):
+            for selection in ({}, {'module': 'alpha'}):
+                kinds.run_test_kind(project, 'psalm-taint', selection)
+        calls = [json.loads(line) for line in (self.app / 'calls.jsonl').read_text().splitlines() if '--format' in line]
+        self.assertEqual(calls[0][calls[0].index('--baseline') + 1], str(baseline))
+        self.assertNotIn('--baseline', calls[1])
 
     def test_a_passing_kind_passes(self):
         self.framework(self.app)
@@ -167,17 +216,43 @@ class Dispatch(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'needs the shared test framework'):
             kinds.run_test_kind(self.project(self.app), 'leaks', {})
 
+    def test_legacy_case_selection_uses_resolved_locations_and_rejects_ambiguity(self):
+        self.framework(self.app)
+        project = self.project(self.app)
+        project.process_env['PROJECT_DOCKER_DIRECTORY'] = str(self.app)
+        cases = [{'id': 'core.cart#CF-1', 'file': 'tf:core/FO/cart.spec.ts', 'line': 44},
+                 {'id': 'project#CF-1', 'projectFile': 'FO/demo.spec.ts', 'line': 12}]
+        calls = []
+
+        def run(command, **kw):
+            calls.append(command)
+            if 'resolve' in command:
+                Path(command[-1]).write_text(json.dumps({'cases': cases}))
+            return subprocess.CompletedProcess(command, 0, '{"locations":["specs/FO/demo.spec.ts:12"]}')
+
+        with mock.patch.object(kinds.subprocess, 'run', side_effect=run):
+            with self.assertRaisesRegex(ValueError, 'ambiguous'):
+                kinds.kind_e2e(project, {'case': 'CF-1'})
+            kinds.kind_e2e(project, {'case': 'core.cart#CF-1'})
+            self.assertEqual(calls[-1][2:], [r'/test\-framework/core/FO/cart\.spec\.ts:44'])
+            kinds.kind_e2e(project, {'case': 'project#CF-1', 'module': 'demo'})
+            self.assertEqual(calls[-1][2:], [r'/specs/FO/demo\.spec\.ts:12'])
+            with self.assertRaisesRegex(ValueError, 'no common test'):
+                kinds.kind_e2e(project, {'case': 'core.cart#CF-1', 'module': 'demo'})
+
     def test_e2e_is_make_autotest_e2e_with_the_selection_as_playwright_arguments(self):
         self.framework(self.app)
+        (self.app / 'tests/test-framework/runner/contract.json').write_text('{"tags":{"case":true}}')
         project = self.project(self.app)
         project.process_env.update(PROJECT_DOCKER_DIRECTORY=str(self.app), PROJECT_WEB_DIRECTORY=str(self.app / 'public'))
         seen = []
         with mock.patch.object(kinds.subprocess, 'run', side_effect=lambda command, **kw: seen.append((command, kw)) or
-                               subprocess.CompletedProcess(command, 0)):
+                               subprocess.CompletedProcess(command, 0, '{"locations":["specs/FO/cart.spec.ts:12"]}')):
             self.assertEqual(kinds.run_test_kind(project, 'e2e', {'case': 'CF-1'}, report='add', workers='1'), 0)
         command, options = seen[-1]
         self.assertTrue(command[1].endswith('docker/autotest/autotest-e2e'))
-        self.assertEqual(command[2:], ['--grep', r'(^|\s|\])CF\-1(?!\S)'])
+        self.assertIn('--case=CF-1', seen[0][0])
+        self.assertEqual(command[2:], [r'/specs/FO/cart\.spec\.ts:12'])
         with mock.patch.object(kinds.subprocess, 'run', side_effect=[
                 subprocess.CompletedProcess([], 0, '{"locations":["specs/FO/cart.spec.ts:12"]}'),
                 subprocess.CompletedProcess([], 0)]) as run:
@@ -522,6 +597,7 @@ class PsalmTaintAndPhpstanGuards(unittest.TestCase):
         self.assertIn('no reported issues', err)
 
         def other_module_issue(*_):
+            (self.psalm_dir / 'taint-exit').write_text('2')
             (self.psalm_dir / 'taint-report.json').write_text(json.dumps([
                 {'file_path': '/var/www/html/modules/other/x.php', 'severity': 'error', 'type': 'TaintedSql'}
             ]))
@@ -529,6 +605,17 @@ class PsalmTaintAndPhpstanGuards(unittest.TestCase):
         code, results, _ = self.run_psalm({'module': 'prdemo'}, other_module_issue)
         self.assertEqual(code, 0)
         self.assertEqual(json.loads(results[0][1].read_text()), [])
+
+    def test_sibling_module_prefix_and_crash_with_partial_results(self):
+        for status in (2, 137, 1, None):
+            def run(*_):
+                if status:
+                    (self.psalm_dir / 'taint-exit').write_text(str(status))
+                (self.psalm_dir / 'taint-report.json').write_text(json.dumps([
+                    {'file_path': 'modules/prdemoextra/x.php', 'severity': 'error', 'type': 'Example'}]))
+                raise subprocess.CalledProcessError(2, ['make', 'taint'])
+            code, _, _ = self.run_psalm({'module': 'prdemo'}, run)
+            self.assertEqual(code, 0 if status == 2 else 2)
 
     def test_clean_run_passes(self):
         def clean(*_):

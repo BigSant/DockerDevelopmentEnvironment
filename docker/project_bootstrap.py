@@ -326,6 +326,10 @@ def initialize_test(project, refresh=False):
         if not size: raise ValueError('Cannot estimate test checkout disk requirements from rsync')
         require_space(project, destination, int(size[1].replace(',', '')))
         destination.mkdir(exist_ok=True)
+        from project_testing import clean_revision
+        stamp = root / 'shop-commit'
+        stamp.unlink(missing_ok=True)
+        revision = None if getattr(project, 'session', None) else clean_revision(source)
         try:
             subprocess.run(command, check=True)
         except BaseException:
@@ -335,6 +339,8 @@ def initialize_test(project, refresh=False):
             (destination/relative).mkdir(parents=True, exist_ok=True)
         from project_testing import copy_project_suite
         copy_project_suite(project, destination)
+        if revision and clean_revision(source) == revision:
+            replace_file(stamp, (revision + '\n').encode(), private=True)
         replace_file(marker, b'Isolated test application managed by shared setup.\n', private=True)
         print(f'{"Refreshed" if refresh else "Prepared"} isolated test application: {destination}')
     else:

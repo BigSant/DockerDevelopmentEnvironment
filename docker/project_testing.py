@@ -13,6 +13,30 @@ import shutil
 import subprocess
 import tempfile
 
+def clean_revision(root, *, environment=False):
+    """Return a clean source revision, or None for a dirty or unavailable checkout."""
+    nested = not (root / '.git').exists()
+    if nested and not any((parent / '.git').exists() for parent in (root.parent, root.parent.parent)):
+        return None
+    git = ['git', '--no-optional-locks', '-C', str(root)]
+    try:
+        if nested:
+            # Single-repository layouts track the shop inside the environment checkout.
+            subprocess.run([*git, 'ls-files', '--error-unmatch', '--', '.'], check=True, timeout=15,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        status = [*git, 'status', '--porcelain', '--untracked-files=normal', '--', '.']
+        if environment:
+            # The framework has its own stamp, including deliberate mutation checkouts.
+            status += [':(exclude)tests/test-framework']
+        if subprocess.check_output(status, stderr=subprocess.DEVNULL, timeout=15):
+            return None
+        sha = subprocess.check_output([*git, 'rev-parse', 'HEAD'], text=True, stderr=subprocess.DEVNULL,
+                                      timeout=15).strip()
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return sha if re.fullmatch(r'[0-9a-f]{40}', sha) else None
+
+
 SUITE_NAMES = ('phpunit.xml', 'phpunit.xml.dist')
 # Setup's PHPUnit when neither the module nor the shop brings one: the newest line for the PHP version, pinned to one
 # release and its SHA-256. The phar is fetched when its image is built (docker/phpunit/Dockerfile, ADD --checksum), never

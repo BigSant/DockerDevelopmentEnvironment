@@ -228,7 +228,7 @@ Kaip paleidžiama:
 - `make autotest-e2e` sukuria bendrą paleidimo ataskaitą `.generated/test/data/playwright/report/` (`tf report`, hoste
   reikia `python3`). Nepavykus įrašyti rezultatų komanda grąžina klaidą. Kol vyksta testai arba rezultatų
   importas, kitas to paties projekto paleidimas atmetamas. Valdomas paleidimas atmeta `test.only`.
-  Kūrėjo filtrams `area`, `module`, `asana` ir `changed` reikia `tf tags select --json` palaikančios
+  Kūrėjo filtrams `area`, `module`, `asana`, `changed` ir `case` reikia `tf tags --project . select --json` palaikančios
   versijos. Keli skirtingi filtrai taikomi kartu. Tuščia atranka sustabdo komandą.
   Paruoštoje „PrestaShop“ sesijoje prieš ir po rinkinio tikrinami aktyvūs vežėjai bei atsiskaitymo nustatymai.
   Pasikeitus būsenai patikrink DB kopiją prieš tęsiant eilę.
@@ -484,6 +484,11 @@ make test kind=phpunit case=testTotal report=add   # pridėti prie jau esamos at
 - Rūšys: `e2e`, `unit-ts`, `phpunit`, `phpstan`, `psalm-taint`, `deps-audit`, `exposed-files`, `leaks`, `smarty`,
   `php-compat`, `secrets`, `duplicates`, `migrations`, `integrity`.
 - Atrankos argumentai visoms rūšims reiškia tą patį: `area=`, `module=`, `asana=`, `changed=<bazė>`, `suite=`, `case=`.
+  Kūrėjo E2E atvejį parink pagal tikslų ID, pvz., `make test kind=e2e 'case=core.fo.login#LOG-1'`.
+  OPS sesijoje E2E naudoja `make e2e`. Perduok atrinktas vietas per `files`, tikrink planą ir įvykdytus ID.
+  Patikrink ir paskutinį bandymą, ir bendrą ataskaitos sprendimą. Ankstesnė klaida gali likti po sėkmingo papildymo.
+  Viso projekto „PHPStan“ bei „Psalm“ paleidimai įtraukia esamus priimtų radinių failus. Atnaujink „Psalm“
+  atvaizdą, kad filtruojant būtų matomas tikrasis analizės baigties kodas.
   Jei rūšis argumento nepalaiko, komanda sustoja ir išvardija, ką palaiko.
 - `secrets` ir `duplicates` skaito Git istoriją, todėl testų sesijoje atmetamos. Aprašytos žemiau
   ([secrets ir duplicates](#secrets-ir-duplicates)).
@@ -1013,3 +1018,11 @@ exit 0
 | Modulio PHPUnit rinkinys | Modulyje, keliauja kartu su moduliu (parduotuvės repozitorijoje). |
 | E2e, PHPStan, php-lint, Psalm, Semgrep, sqlmap, PHP-CS, gitleaks, oxlint konfigūracija | Aplinkos repozitorijoje: `config/gitleaks/gitleaks.toml`, `config/oxlint/` (`scope.txt`, `oxlintrc.json`), `config/playwright/`, `config/phpstan/`, `config/php-lint/` (`scope.txt`, `baseline.json`), `config/psalm/` (su `baseline.xml`), `config/semgrep/` (`scope.txt`, `baseline.yml`, `*.yml` taisyklės), `config/security/sqlmap-targets.txt`, `config/php-cs/`; e2e testai – `tests/playwright/`. |
 | Rezultatai, cache, ataskaitos | `data/<įrankis>/` (testui – `.generated/test/data/`, ten ir sqlmap; `make phpstan ps=` – `data/phpstan/prestashop-<versija>/`), php-lint, Psalm ir Semgrep – `.generated/php-lint/`, `.generated/psalm/`, `.generated/semgrep/`. Ne Git. |
+
+### Ataskaitos versijos ir testų dalys
+
+Po atnaujinimo vietinę kopiją atšviežink per `make test-sync`. Tvarkingo šaltinio versija
+įrašoma kopijavimo metu. OPS sesijoms reikalinga `session-report-v2` galimybė. Skirtingų
+mutacijos paleidimų ataskaitas išsaugok atskirai per `bin/ops-cli report "$SESSION" --out "$DIR"`.
+Dalimis vykdomiems testams reikia `report.shards` palaikymo. Vienos dalies sėkmė dar
+nereiškia, kad baigta visa atranka. Patikrink bendrą ataskaitos sprendimą ir trūkstamas dalis.

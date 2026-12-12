@@ -142,6 +142,7 @@ class MakeTargets(unittest.TestCase):
         done = subprocess.run(['make', '-s', '-f', str(ROOT / 'docker/project.mk'), 'setup-capabilities'],
                               capture_output=True, text=True, check=True)
         self.assertIn('session-autotest-v1', done.stdout.split())
+        self.assertIn('session-report-v2', done.stdout.split())
 
 
 if __name__ == '__main__':

@@ -922,11 +922,24 @@ asana= changed= suite= case=`) mean the same for every kind that takes them (`AP
 honour, so a selection never widens silently. Around each kind `KindReport` runs `tf report init` (or, with
 `report=add`, the kind's next pass), adds the kind's native result through its adapter (`junit`, `phpstan`, `psalm`,
 `playwright-inbox`, `cases`), ends the kind and closes the report. An import failure fails an otherwise
-successful command. A project directory lock covers staging through report import. Developer E2E selection
-passes exact locations from `tf tags select --json` and case patterns as separate arguments. Managed runs
+successful command. To exercise the real report CLI across revisions without a shop, run
+`SETUP_TEST_FRAMEWORK_ROOT=/path/to/checkout tests/run test_framework_contract` from setup.
+The CI sources job always tests revision and shard boundaries without a second checkout. To run the
+five integration tests in that job as well, set the repository variable `SETUP_TEST_FRAMEWORK_ROOT`
+to a trusted, read-only framework checkout on the runner. A configured but missing checkout fails the job.
+A developer append archives an interrupted inbox before recording a fresh plan. Retry missing and
+failed cases explicitly. After fixing static findings, save the previous report and start a fresh full scan. A project directory lock covers staging through report import. Developer E2E selection
+passes exact locations from `tf tags --project . select --json`, including qualified `suite#case` IDs.
+Older v3 pins resolve `case=` through `tf resolve`. A fresh, complete passing attempt
+can be appended to a report whose cumulative gate is still red. Read both outcomes.
+Use fresh native results per attempt. Full PHPStan and Psalm runs import the project baseline when
+present. A filtered Psalm run needs the original analysis status in `taint-exit` to distinguish findings
+from a failed Make recipe. A missing status after a failed recipe requires rebuilding the analysis image. Managed runs
 forbid focused tests. The host excludes Python bytecode from the staged framework. Explicit `cpus=1..64`
 overrides PLAYWRIGHT_CPUS for a single run. In a prepared PrestaShop session the host compares active
 carrier references per shop and checkout settings before and after each suite with the read-only test account.
+The read-only gate supports both MariaDB and MySQL clients and validates the configured table prefix.
+The kit reads the shared and local mock host map from `AUTOTEST_MOCK_SERVICE_HOSTS` for per-service locks.
 A failed comparison emits `TEST STATE NOT RESTORED` for the session queue. No database rows are logged. Kinds on ENV=test (phpunit, smarty,
 integrity, migrations, exposed-files' HEAD half) use the prepared stack and never start or rebuild it; the static
 kinds need no stack. `secrets` (gitleaks over the whole Git history of the shop and environment repositories, always
@@ -993,10 +1006,23 @@ the framework) keeps its own address and password. `test-framework-v3` (the only
 the container of a developer's run (`--run-id`), `project_e2e.resolve_shared_suites` runs the framework's `runner/tf
 resolve` on the host with those facts and writes `data/playwright/resolved.json` (0600, replaced atomically; a failing
 `tf resolve` stops the run before Docker); `run-e2e.sh` copies it to `<work>/resolved.json` and sets `TF_RESOLVED`, from
-which the kit runs exactly the shared suites resolved `run` (a caller's value is dropped; a session's run has one only
+which the kit collects runnable and blocked shared files under their resolved projects (a caller's value is dropped; a session's run has one only
 after `make autotest-prepare`, a stage/live run none). An ENV=test image build
 stage (profile `build_only`: `php-fpm-base`, `php-fpm-core`, `mock`) is exempt from the test container-name rule
 (`validate_test_model`): it is built, never started.
+
+**Report inputs** (`session-report-v2`). For a fresh report, setup records the clean shop, environment,
+framework and setup revisions. A local `test-init` or `test-sync` clears the old shop stamp before copying
+and saves `.generated/test/shop-commit` only if the source stays clean on the same commit through the copy.
+The isolated tree excludes Git metadata. In prepared sessions OPS supplies the exported commits in `TF_REPORT_COMMITS`,
+including project specs and the selected framework content. Patched or unknown inputs cannot prove a mutation.
+Only setup versions advertising this capability accept an `archetypes/` overlay from OPS.
+When sharding a unified report the framework must advertise `report.shards`. Setup hashes the selection,
+project and available revisions. A single part can succeed while the report still lists missing parts.
+An append compares all available revisions before opening the previous report. A mismatch requires a new report.
+For case selection current pins advertise `tags.case`. On older v3 pins setup reads exact source locations from
+a temporary `tf resolve` output and intersects them with other filters. Ambiguous IDs stop the run.
+An explicit inapplicable check is neutral. A report failure makes the command fail.
 
 **A test session's autotest** (`session-autotest-v1`, `project_autotest`): in a session (`TEST_SESSION=on`) the caller's
 specs, their configuration and shop code are data directories; nothing of them runs on this machine, only in the
@@ -1032,7 +1058,7 @@ session's confined containers. On that model:
   `make autotest-e2e`): `RunReport` around the run in `data/playwright/report` (`AUTOTEST_SESSION_REPORT=1`: the
   reporter's inbox there, not `tf-report/`; Playwright's HTML report of `json=1` moves to `html-report/`, as its reporter
   empties its directory). `framework_content=<dir>` (any ENV=test run of setup's runner): only `modules/`, `core/`,
-  `theme/`, `mocks/` at its top and only directories and regular files below (bounded), else refused; the run's
+  `theme/`, `mocks/`, `archetypes/` at its top and only directories and regular files below (bounded), else refused; the run's
   framework becomes `.generated/e2e/framework-view/`, a copy of the trusted framework's regular files (without
   `node_modules`, `.git`) with those directories replaced, so `PROJECT_E2E_FRAMEWORK_DIRECTORY`, `tf resolve` and `tf
   report` use the trusted runner, kit and `tf`; the mock service keeps the stub sets `test-prepare` loaded.

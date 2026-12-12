@@ -168,11 +168,8 @@ leaked="$(find "$WORK" \( -name .env -o -name '.env.*' -o -path '*/fixtures/.aut
 [ -z "$leaked" ] || die "credentials leaked into the work copy (${leaked#"$WORK"/})"
 # test-framework-v2: the framework's inputs next to the tests, where the kit reads them. <work>/project.json: the project's
 # manifest as make e2e staged it (none: the project takes nothing shared; the kit reads <SHOP_CONFIG_DIR>/../project.json).
-# <work>/facts.json: a developer's run only, the facts make autotest-prepare measured (tf facts) and left in $DATA, named
-# in TF_FACTS below (a session and a stage/live run have none: the kit then stops at a selector or page with variants).
-# <work>/resolved.json (test-framework-v3): a developer's run only, the shared suites `tf resolve` selected for the project
-# on the host before this container (make e2e, project_e2e.resolve_shared_suites), named in TF_RESOLVED below; without
-# it the kit runs no shared suite (a session and a stage/live run have none). Regular files only, never a link.
+# Developer runs and prepared sessions use the facts and resolution measured on the host. A session
+# reads them from its read-only prepared directory. External runs have neither file.
 copy_input() {
   [ ! -L "$1" ] || die "$1 is a link - refusing" 2
   [ -e "$1" ] || return 0

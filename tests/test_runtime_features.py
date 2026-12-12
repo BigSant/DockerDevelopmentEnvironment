@@ -118,6 +118,30 @@ define('_DB_PREFIX_', 'custom_');
         self.assertEqual(result.returncode, 23)
         self.assertNotIn('application-started', result.stdout)
 
+    def test_test_copy_records_only_the_clean_shop_revision_before_and_after_sync(self):
+        scaffold(self.root / 'shop')
+        app = self.root / 'shop/app'
+        (app / 'env/local.env').write_text('DOMAIN=shop.localhost\nDATABASE_NAME=shop\nDATABASE_USER=local\n'
+                                           'DATABASE_ROOT_PASSWORD=test-only\nDATABASE_PASSWORD=local-only\n'
+                                           'LOCALHOST_PORT=32001\nLOCALHOST_PORT_SSL=32002\n')
+        (app / 'public').mkdir()
+        source = app / 'public/index.php'
+        source.write_text('original')
+        git = ['git', '-C', app, '-c', 'user.name=Test', '-c', 'user.email=test@example.org',
+               '-c', 'commit.gpgsign=false']
+        subprocess.run([*git, 'init', '-q'], check=True)
+        subprocess.run([*git, 'add', '-f', 'public/index.php'], check=True)
+        subprocess.run([*git, 'commit', '-qm', 'Fixture'], check=True)
+        sha = subprocess.check_output([*git, 'rev-parse', 'HEAD'], text=True).strip()
+        project = Project(app)
+        with patch('project_bootstrap.prepare_host'), contextlib.redirect_stdout(io.StringIO()):
+            initialize_test(project)
+            stamp = app / '.generated/test/shop-commit'
+            self.assertEqual(stamp.read_text().strip(), sha)
+            source.write_text('dirty')
+            initialize_test(project, refresh=True)
+            self.assertFalse(stamp.exists())
+
     def test_test_environment_has_distinct_code_data_ports_and_config(self):
         scaffold(self.root/'shop')
         app=self.root/'shop/app'
