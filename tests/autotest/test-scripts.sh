@@ -474,7 +474,7 @@ check "isolated gate 1 from the contract: hygiene with its grep, the kit's unit 
   grep -qF -- "playwright test --config=$UCFG --reporter=line,$RT/gate-report.cjs --timeout=120000 networkHygiene.unit.spec.ts mailSafety.unit.spec.ts --grep=network hygiene|route.continue|imports a value from @playwright/test|AUTOTEST_TARGET=" "$T/elog"
 check "isolated gate 2: the image's own confinement + private-field suites (items 8, F11), the contract's specs in order" \
   grep -qF -- "playwright test --config=$UCFG --reporter=line,$RT/gate-report.cjs --timeout=120000 confinementProxy.unit.spec.ts confinement.browser.unit.spec.ts isolatedWiring.unit.spec.ts isolatedBypass.unit.spec.ts runTarget.unit.spec.ts targetGrant.unit.spec.ts|" "$T/elog"
-order="$(grep -E '^playwright test' "$T/elog" | sed -E 's/^playwright test --config=[^ ]* --reporter=line,[^ ]*\/gate-report\.cjs --timeout=120000 ([^ |]+).*/\1/; s/^playwright test --config=[^ ]*kit\/playwright\.config\.ts .*/SUITE/' | tr '\n' ' ')"
+order="$(grep -E '^playwright test' "$T/elog" | sed -E 's/^playwright test --config=[^ ]* --reporter=line,[^ ]*\/gate-report\.cjs --timeout=120000 ([^ |]+).*/\1/; s/^playwright test --forbid-only --config=[^ ]*kit\/playwright\.config\.ts .*/SUITE/' | tr '\n' ' ')"
 eq "the gates in the contract's order, before the suite" "$order" "networkHygiene.unit.spec.ts confinementProxy.unit.spec.ts SUITE "
 check "the gates write no unified report (their report goes to the console)" test -z "$(grep 'unit.config.ts' "$T/elog" | grep -v '|TF_REPORT=::|')"
 check "the run grant is recorded as consumed" test -e "$D/.consumed-runs/$RUNID"
@@ -483,13 +483,13 @@ check "SELENIUM_REMOTE_URL never reaches playwright (P7/F4)" test -z "$(grep -F 
 check "every attested service is resolved from inside" test "$(grep -c '^probe dns ' "$T/elog.probe")" = 3 -a -n "$(grep -x 'probe dns php-fpm 172.30.0.4' "$T/elog.probe")"
 check "egress probed with the FIXED public targets" grep -qx 'probe egress 1.1.1.1:443 8.8.8.8:53 --name example.com' "$T/elog.probe"
 check "then the full run: no tf.config.ts => the kit's config, list + the unified reporter, in the framework's cwd" \
-  grep -qF "playwright test --config=$CFG --workers=1 --reporter=list,$REP --output=$D/results/test-output --grep-invert=" "$T/elog"
-check "developer machine: the workers setup sized the container for (nothing given => 1)" grep -q -- "^playwright test --config=$CFG --workers=1 " "$T/elog"
+  grep -qF "playwright test --forbid-only --config=$CFG --workers=1 --reporter=list,$REP --output=$D/results/test-output --grep-invert=" "$T/elog"
+check "developer machine: the workers setup sized the container for (nothing given => 1)" grep -q -- "^playwright test --forbid-only --config=$CFG --workers=1 " "$T/elog"
 check "isolated, SHOP_CONFIG_DIR=<work>/playwright, no project spec dir, inherited read-only switch dropped, project packages" \
-  grep -q "^playwright test --config=$CFG.*|AUTOTEST_TARGET=test|SHOP_CONFIG_DIR=$WP|AUTOTEST_READ_ONLY=|PROJECT_TEST_DIR=|FO_PASSWORD=Fo-1|.*|NODE_PATH=$D/node_modules|.*|PWD=$TFW|TF_REPORT=$D/report:0:e2e|" "$T/elog"
+  grep -q "^playwright test --forbid-only --config=$CFG.*|AUTOTEST_TARGET=test|SHOP_CONFIG_DIR=$WP|AUTOTEST_READ_ONLY=|PROJECT_TEST_DIR=|FO_PASSWORD=Fo-1|.*|NODE_PATH=$D/node_modules|.*|PWD=$TFW|TF_REPORT=$D/report:0:e2e|" "$T/elog"
 e2e 'E2E_STAGE_HOSTS=*.hosting.example shop.other.example'
 check "developer run: the project's E2E_STAGE_HOSTS (from the autotest overlay) reaches the suite unchanged" \
-  grep -q "^playwright test --config=$CFG.*|E2E_STAGE_HOSTS=\*.hosting.example shop.other.example|TF_RESOLVED=$" "$T/elog"
+  grep -q "^playwright test --forbid-only --config=$CFG.*|E2E_STAGE_HOSTS=\*.hosting.example shop.other.example|TF_RESOLVED=$" "$T/elog"
 printf 'AUTOTEST_STAGE_HOSTS=stage.example.test\n' >> "$D/autotest.env"; e2e
 check "AUTOTEST_STAGE_HOSTS is not a known autotest.env key any more (E2E_STAGE_HOSTS only)" test "$rc" != 0 -a -n "$(grep "unexpected key 'AUTOTEST_STAGE_HOSTS'" <<<"$out")"
 sed -i '/^AUTOTEST_STAGE_HOSTS=/d' "$D/autotest.env"
@@ -502,7 +502,7 @@ check "no developer .env / sessions from either tree in the work copy" \
 eq "results directory is private (umask 077)" "$(stat -c %a "$D/results")" "700"
 e2e
 check "no manifest staged, no facts: no <work>/project.json, no TF_FACTS" \
-  test ! -e "$D/work/project.json" -a ! -e "$D/work/facts.json" -a -n "$(grep "^playwright test --config=$CFG.*|TF_FACTS=|MANIFEST=|" "$T/elog")"
+  test ! -e "$D/work/project.json" -a ! -e "$D/work/facts.json" -a -n "$(grep "^playwright test --forbid-only --config=$CFG.*|TF_FACTS=|MANIFEST=|" "$T/elog")"
 # test-framework-v2: the staged manifest next to the tests, where the kit reads it (<SHOP_CONFIG_DIR>/../project.json);
 # a developer's facts (make autotest-prepare's tf facts, in the data dir) as TF_FACTS - never the caller's value
 MANI='{"schema": 1, "seeds": ["core"]}'
@@ -513,7 +513,7 @@ eq "a run with a staged manifest and facts" "$rc" "0"
 check "<work>/project.json is the staged manifest, byte for byte" cmp -s "$E/manifest/project.json" "$D/work/project.json"
 check "<work>/facts.json is make autotest-prepare's facts" cmp -s "$D/facts.json" "$D/work/facts.json"
 check "the suite: TF_FACTS = the work copy's facts (not the caller's), the manifest at <SHOP_CONFIG_DIR>/../project.json" \
-  test -n "$(grep "^playwright test --config=$CFG.*|SHOP_CONFIG_DIR=$WP|" "$T/elog" | grep -F "|TF_FACTS=$D/work/facts.json|MANIFEST=$MANI|")"
+  test -n "$(grep "^playwright test --forbid-only --config=$CFG.*|SHOP_CONFIG_DIR=$WP|" "$T/elog" | grep -F "|TF_FACTS=$D/work/facts.json|MANIFEST=$MANI|")"
 check "the unit gates see the same" test -n "$(grep "^playwright test --config=$UCFG" "$T/elog" | grep -F "|TF_FACTS=$D/work/facts.json|MANIFEST=$MANI|")"
 check "the work copy's files are private (umask 077)" test "$(stat -c %a "$D/work/project.json")$(stat -c %a "$D/work/facts.json")" = 600600
 e2e --read-only
@@ -530,13 +530,13 @@ rm "$D/facts.json"; mv "$T/facts.json" "$D/facts.json"
 # the caller's value; none in the data dir: none in the work copy, no TF_RESOLVED (the kit then runs no shared suite)
 e2e
 check "no resolution in the data dir: no <work>/resolved.json, no TF_RESOLVED" \
-  test ! -e "$D/work/resolved.json" -a -n "$(grep "^playwright test --config=$CFG" "$T/elog" | grep -E '[|]TF_RESOLVED=$')"
+  test ! -e "$D/work/resolved.json" -a -n "$(grep "^playwright test --forbid-only --config=$CFG" "$T/elog" | grep -E '[|]TF_RESOLVED=$')"
 printf '{"schema": 1, "cases": []}\n' > "$D/resolved.json"
 e2e TF_RESOLVED=/elsewhere/resolved.json
 eq "a run with a resolution" "$rc" "0"
 check "<work>/resolved.json is make e2e's resolution, private" test "$(cmp -s "$D/resolved.json" "$D/work/resolved.json" && stat -c %a "$D/work/resolved.json")" = 600
 check "the suite: TF_RESOLVED = the work copy's resolution (not the caller's)" \
-  test -n "$(grep "^playwright test --config=$CFG" "$T/elog" | grep -F "|TF_RESOLVED=$D/work/resolved.json")"
+  test -n "$(grep "^playwright test --forbid-only --config=$CFG" "$T/elog" | grep -F "|TF_RESOLVED=$D/work/resolved.json")"
 mv "$D/resolved.json" "$T/resolved.json"; ln -s "$T/resolved.json" "$D/resolved.json"; e2e
 check "a resolution that is a link => refused" test "$rc" = 2 -a -n "$(grep 'resolved.json is a link - refusing' <<<"$out")"
 rm "$D/resolved.json"; mv "$T/resolved.json" "$D/resolved.json"
@@ -545,29 +545,29 @@ check "no manifest mount => refused before anything is deleted (the kit would ch
   test "$rc" = 2 -a -e "$D/work/SENTINEL" -a ! -s "$T/elog" -a -n "$(grep 'not-mounted is not mounted' <<<"$out")"
 e2e --read-only
 check "read-only goes through the contract's run-target with the declared @deploy tag and the unified reporter" \
-  grep -qF "node $RUNTARGET @deploy --read-only -- --config=$CFG --workers=1 --reporter=list,$REP --output=$D/results/test-output|" "$T/elog"
+  grep -qF "node $RUNTARGET @deploy --read-only -- --forbid-only --config=$CFG --workers=1 --reporter=list,$REP --output=$D/results/test-output|" "$T/elog"
 mkdir -p "$E/tests/specs/checkout"; printf 'import { test } from "@tf/kit/fixtures";\n' > "$E/tests/specs/checkout/pay.spec.ts"
 e2e files=specs/checkout/pay.spec.ts
 check "the project's own specs (tests/playwright/specs/**/*.spec.ts) run as the framework's project, from the work copy" \
-  grep -q "^playwright test --config=$CFG.*specs/checkout/pay.spec.ts|AUTOTEST_TARGET=test|SHOP_CONFIG_DIR=$WP|AUTOTEST_READ_ONLY=|PROJECT_TEST_DIR=$WP/specs|" "$T/elog"
+  grep -q "^playwright test --forbid-only --config=$CFG.*specs/checkout/pay.spec.ts|AUTOTEST_TARGET=test|SHOP_CONFIG_DIR=$WP|AUTOTEST_READ_ONLY=|PROJECT_TEST_DIR=$WP/specs|" "$T/elog"
 e2e --read-only
 check "  ... in the read-only check too" grep -q "^node $RUNTARGET @deploy.*|PROJECT_TEST_DIR=$WP/specs|" "$T/elog"
 rm -r "$E/tests/specs"
 printf 'export default {};\n' > "$E/tests/tf.config.ts"
 e2e
-check "the project's tf.config.ts (e2e.projectConfig) wins over the kit's config" grep -qF "playwright test --config=$WP/tf.config.ts --workers=1 --reporter=list,$REP " "$T/elog"
+check "the project's tf.config.ts (e2e.projectConfig) wins over the kit's config" grep -qF "playwright test --forbid-only --config=$WP/tf.config.ts --workers=1 --reporter=list,$REP " "$T/elog"
 # A developer's run: make autotest-e2e workers=N reaches the container as AUTOTEST_WORKERS; the project default else.
 e2e AUTOTEST_WORKERS=3
-check "developer machine: the run's AUTOTEST_WORKERS=3 => --workers=3" grep -q -- "^playwright test --config=$WP/tf.config.ts --workers=3 " "$T/elog"
+check "developer machine: the run's AUTOTEST_WORKERS=3 => --workers=3" grep -q -- "^playwright test --forbid-only --config=$WP/tf.config.ts --workers=3 " "$T/elog"
 e2e AUTOTEST_WORKERS_DEFAULT=2
-check "developer machine: the project default AUTOTEST_WORKERS_DEFAULT=2 => --workers=2" grep -q -- "^playwright test --config=$WP/tf.config.ts --workers=2 " "$T/elog"
+check "developer machine: the project default AUTOTEST_WORKERS_DEFAULT=2 => --workers=2" grep -q -- "^playwright test --forbid-only --config=$WP/tf.config.ts --workers=2 " "$T/elog"
 # The container is sized for AUTOTEST_WORKERS: the specs' own --workers / -j would outgrow it.
 for a in --workers=4 --workers -j2 -j; do
   e2e "$a" 4
   if [ "$rc" = 2 ] && [ ! -s "$T/elog" ] && grep -q "refusing $a: the workers are AUTOTEST_WORKERS" <<<"$out"; then ok; else no "a spec argument $a was accepted (rc=$rc): $out"; fi
 done
 e2e --read-only
-check "  ... in the read-only check too" grep -qF "node $RUNTARGET @deploy --read-only -- --config=$WP/tf.config.ts " "$T/elog"
+check "  ... in the read-only check too" grep -qF "node $RUNTARGET @deploy --read-only -- --forbid-only --config=$WP/tf.config.ts " "$T/elog"
 rm "$E/tests/tf.config.ts"
 rm "$E/tests/shop.ts"; mkdir -p "$E/tests/alpha"; touch "$E/tests/alpha/alpha.ts"
 e2e
@@ -607,7 +607,7 @@ e2e FAKE_GATE_OFFENDERS="$OFFENDERS"
 eq "hygiene offenders: the run goes on without them" "$rc" "0"
 [ "$rc" = 0 ] || echo "$out"
 check "  ... the gate ran again without them, then the second gate and the suite" \
-  test "$(grep -c 'networkHygiene.unit.spec.ts' "$T/elog")" = 2 -a -n "$(grep -- "confinementProxy.unit.spec.ts" "$T/elog")" -a -n "$(grep -- "^playwright test --config=$CFG" "$T/elog")"
+  test "$(grep -c 'networkHygiene.unit.spec.ts' "$T/elog")" = 2 -a -n "$(grep -- "confinementProxy.unit.spec.ts" "$T/elog")" -a -n "$(grep -- "^playwright test --forbid-only --config=$CFG" "$T/elog")"
 check "  ... only the two specs left the work copy; the read-only trees keep them" \
   test ! -e "$TFW/modules/zz/w.spec.ts" -a ! -e "$WP/specs/x/bad.spec.ts" -a -e "$WP/specs/x/good.spec.ts" -a -e "$F/modules/zz/w.spec.ts" -a -e "$E/tests/specs/x/bad.spec.ts"
 check "  ... each named in the output with its rule" \
@@ -687,13 +687,13 @@ session AUTOTEST_SESSION=on --grep=@sanity --grep-invert=@slow tests/sanity --re
 eq "session: a run without any host step or grant" "$rc" "0"
 [ "$rc" = 0 ] || echo "$out"
 check "session: setup's selection, reporters and report variables reach the suite; its --grep-invert is OR-ed with the @env: rule" \
-  grep -qF "playwright test --config=$CFG --workers=1 --output=$D/test-output --grep-invert=(?:@slow)|^(?!.*@env:test\\b).*@env: --grep=@sanity tests/sanity --reporter=list,html,json,$REP|" "$T/elog"
-check "session: the report variables reach the suite" grep -q "^playwright test --config=$CFG --workers=1 .*|JSONNAME=|JSONFILE=$D/report.json|" "$T/elog"
+  grep -qF "playwright test --forbid-only --config=$CFG --workers=1 --output=$D/test-output --grep-invert=(?:@slow)|^(?!.*@env:test\\b).*@env: --grep=@sanity tests/sanity --reporter=list,html,json,$REP|" "$T/elog"
+check "session: the report variables reach the suite" grep -q "^playwright test --forbid-only --config=$CFG --workers=1 .*|JSONNAME=|JSONFILE=$D/report.json|" "$T/elog"
 check "session: the framework runs in session mode, without a host attestation, modules from the read-only mount" \
-  grep -q "^playwright test --config=$CFG.*|ISOLATION=server-ops-session|ATTEST=|.*|NODE_PATH=$E/tests/node_modules|" "$T/elog"
-check "session: credentials from the gate account's read (dev set), never from an env file" grep -q "^playwright test --config=$CFG.*|FO_PASSWORD=dev12345|" "$T/elog"
+  grep -q "^playwright test --forbid-only --config=$CFG.*|ISOLATION=server-ops-session|ATTEST=|.*|NODE_PATH=$E/tests/node_modules|" "$T/elog"
+check "session: credentials from the gate account's read (dev set), never from an env file" grep -q "^playwright test --forbid-only --config=$CFG.*|FO_PASSWORD=dev12345|" "$T/elog"
 check "session: the caller's reporters + the unified one, its report in \$DATA/tf-report (not the HTML report's dir)" \
-  grep -q "^playwright test --config=$CFG.*|SHOP_CONFIG_DIR=$WP|.*|TF_REPORT=$D/tf-report:0:e2e|" "$T/elog"
+  grep -q "^playwright test --forbid-only --config=$CFG.*|SHOP_CONFIG_DIR=$WP|.*|TF_REPORT=$D/tf-report:0:e2e|" "$T/elog"
 check "session: the contract's isolated gates run" test "$(grep -c "unit.config.ts" "$T/elog")" = 2
 check "session: the egress probe still runs (defence in depth)" grep -qx 'probe egress 1.1.1.1:443 8.8.8.8:53 --name example.com' "$T/elog.probe"
 check "session: the unit checks run without PLAYWRIGHT_JSON_OUTPUT_FILE (their nested runs inherit it), the gate's report through TF_GATE_JSON" \
@@ -702,7 +702,7 @@ check "session: only the report stays in /e2e/data (work copy, tmp and session.e
 mkdir -p "$F/modules/zz"; printf 'export {};\n' > "$F/modules/zz/w.spec.ts"
 session AUTOTEST_SESSION=on FAKE_GATE_OFFENDERS='../modules/zz/w.spec.ts'
 check "session: a hygiene offender is left out, the suite runs, the session's unified report inbox lists it" \
-  test "$rc" = 0 -a -s "$D/tf-report/inbox/e2e/excluded-1.json" -a -n "$(grep -- "^playwright test --config=$CFG" "$T/elog")"
+  test "$rc" = 0 -a -s "$D/tf-report/inbox/e2e/excluded-1.json" -a -n "$(grep -- "^playwright test --forbid-only --config=$CFG" "$T/elog")"
 session AUTOTEST_SESSION=on AUTOTEST_SESSION_REPORT=1 FAKE_GATE_OFFENDERS='../modules/zz/w.spec.ts'
 check "session report=add|new: in data/report's inbox, which the host adds to the run report" test "$rc" = 0 -a -s "$D/report/inbox/e2e/excluded-1.json"
 rm -r "$F/modules/zz"
@@ -721,7 +721,7 @@ check "gate cache: the first run runs the gates and keeps the clean pass" \
   test "$rc" = 0 -a "$(gates_run)" = 2 -a -n "$(grep -E '\[gate-cache\] stored [0-9a-f]{8}$' <<<"$out")" -a "$(cached)" = 1
 gate_rerun
 check "gate cache: the same inputs again => [gate-cache] hit <sha8>, no gate runs, the suite does" \
-  test "$rc" = 0 -a "$(gates_run)" = 0 -a -n "$(grep -E '\[gate-cache\] hit [0-9a-f]{8} ' <<<"$out")" -a -n "$(grep "^playwright test --config=$CFG" "$T/elog")"
+  test "$rc" = 0 -a "$(gates_run)" = 0 -a -n "$(grep -E '\[gate-cache\] hit [0-9a-f]{8} ' <<<"$out")" -a -n "$(grep "^playwright test --forbid-only --config=$CFG" "$T/elog")"
 gate_rerun AUTOTEST_GATE_CACHE=off
 check "gate cache: AUTOTEST_GATE_CACHE=off runs the gates" test "$rc" = 0 -a "$(gates_run)" = 2 -a -z "$(grep -F '[gate-cache]' <<<"$out")"
 gate_rerun TF_SKIP_GATE_CACHE=1
@@ -748,9 +748,9 @@ rm -r "$F/modules/zz"
 PLANT_FACTS=1 session AUTOTEST_SESSION=on TF_FACTS=/elsewhere/facts.json TF_RESOLVED=/elsewhere/resolved.json
 check "session: no caller reporter => list + the unified reporter" grep -qF " --reporter=list,$REP|" "$T/elog"
 check "session: the staged manifest where the kit reads it; no facts (none measured there; not the data dir's, not the caller's)" \
-  test -n "$(grep "^playwright test --config=$CFG" "$T/elog" | grep -F "|TF_FACTS=|MANIFEST=$MANI|")"
+  test -n "$(grep "^playwright test --forbid-only --config=$CFG" "$T/elog" | grep -F "|TF_FACTS=|MANIFEST=$MANI|")"
 check "session: no resolution either (not the data dir's, not the caller's)" \
-  test -n "$(grep "^playwright test --config=$CFG" "$T/elog" | grep -E '[|]TF_RESOLVED=$')"
+  test -n "$(grep "^playwright test --forbid-only --config=$CFG" "$T/elog" | grep -E '[|]TF_RESOLVED=$')"
 # session-autotest-v1: a session prepared by make autotest-prepare - its results read-only at /e2e/prepared (make e2e
 # mounts the host-only .generated/test/autotest): the fresh accounts, the facts and tf resolve's output, never
 # session-env.cjs's dev-set read and never what a run left in the data directory.
@@ -760,14 +760,14 @@ printf '{"measured": "prepared"}\n' > "$PR/facts.json"; printf '{"schema": 1, "c
 PLANT_FACTS=1 session AUTOTEST_SESSION=on E2E_PREPARED_DIR="$PR" FAKE_SESSION_FAIL='session-env must not run here'
 eq "prepared session: a run" "$rc" "0"
 [ "$rc" = 0 ] || echo "$out"
-check "prepared session: the fresh accounts make autotest-prepare wrote" grep -q "^playwright test --config=$CFG.*|FO_PASSWORD=FoFresh1|" "$T/elog"
+check "prepared session: the fresh accounts make autotest-prepare wrote" grep -q "^playwright test --forbid-only --config=$CFG.*|FO_PASSWORD=FoFresh1|" "$T/elog"
 check "prepared session: its facts and resolution as TF_FACTS / TF_RESOLVED (copies in the work tree)" \
-  test -n "$(grep "^playwright test --config=$CFG" "$T/elog" | grep -F "|TF_FACTS=$D/work/facts.json|" | grep -F "|TF_RESOLVED=$D/work/resolved.json")"
-check "prepared session: still the session's isolation mode (no host attestation)" grep -q "^playwright test --config=$CFG.*|ISOLATION=server-ops-session|ATTEST=|" "$T/elog"
-check "prepared session: without report= the unified reporter's inbox stays in tf-report" grep -q "^playwright test --config=$CFG.*|TF_REPORT=$D/tf-report:0:e2e|" "$T/elog"
+  test -n "$(grep "^playwright test --forbid-only --config=$CFG" "$T/elog" | grep -F "|TF_FACTS=$D/work/facts.json|" | grep -F "|TF_RESOLVED=$D/work/resolved.json")"
+check "prepared session: still the session's isolation mode (no host attestation)" grep -q "^playwright test --forbid-only --config=$CFG.*|ISOLATION=server-ops-session|ATTEST=|" "$T/elog"
+check "prepared session: without report= the unified reporter's inbox stays in tf-report" grep -q "^playwright test --forbid-only --config=$CFG.*|TF_REPORT=$D/tf-report:0:e2e|" "$T/elog"
 session AUTOTEST_SESSION=on E2E_PREPARED_DIR="$PR" AUTOTEST_SESSION_REPORT=1 --reporter=list,html,json
 check "report=add|new (AUTOTEST_SESSION_REPORT=1): the inbox in report/, which the host adds to the unified report" \
-  grep -q "^playwright test --config=$CFG.*|TF_REPORT=$D/report:0:e2e|" "$T/elog"
+  grep -q "^playwright test --forbid-only --config=$CFG.*|TF_REPORT=$D/report:0:e2e|" "$T/elog"
 mv "$PR/autotest.env" "$PR/real.env"; ln -s real.env "$PR/autotest.env"
 session AUTOTEST_SESSION=on E2E_PREPARED_DIR="$PR"
 check "prepared session: a linked autotest.env is refused" test "$rc" = 2 -a -n "$(grep 'is not a regular file' <<<"$out")"
@@ -775,13 +775,13 @@ rm "$PR/autotest.env"; mv "$PR/real.env" "$PR/autotest.env"
 # round 10: Server OPS decides the workers per run (AUTOTEST_WORKERS 1..8); the project default is
 # AUTOTEST_WORKERS_DEFAULT; nothing => 1
 session AUTOTEST_SESSION=on AUTOTEST_WORKERS=6 --reporter=list,html,json
-check "session: the run's AUTOTEST_WORKERS=6 => --workers=6, before setup's own arguments" grep -qF "playwright test --config=$CFG --workers=6 --output=$D/test-output --grep-invert=^(?!.*@env:test\\b).*@env: --reporter=list,html,json,$REP|" "$T/elog"
+check "session: the run's AUTOTEST_WORKERS=6 => --workers=6, before setup's own arguments" grep -qF "playwright test --forbid-only --config=$CFG --workers=6 --output=$D/test-output --grep-invert=^(?!.*@env:test\\b).*@env: --reporter=list,html,json,$REP|" "$T/elog"
 session AUTOTEST_SESSION=on AUTOTEST_WORKERS_DEFAULT=3
-check "session: only the project default AUTOTEST_WORKERS_DEFAULT=3 => --workers=3" grep -q "^playwright test --config=$CFG --workers=3 " "$T/elog"
+check "session: only the project default AUTOTEST_WORKERS_DEFAULT=3 => --workers=3" grep -q "^playwright test --forbid-only --config=$CFG --workers=3 " "$T/elog"
 session AUTOTEST_SESSION=on AUTOTEST_WORKERS=8 AUTOTEST_WORKERS_DEFAULT=3
-check "session: the run's value wins over the project default" grep -q "^playwright test --config=$CFG --workers=8 " "$T/elog"
+check "session: the run's value wins over the project default" grep -q "^playwright test --forbid-only --config=$CFG --workers=8 " "$T/elog"
 session AUTOTEST_SESSION=on AUTOTEST_WORKERS= AUTOTEST_WORKERS_DEFAULT=
-check "session: both empty => --workers=1" grep -q "^playwright test --config=$CFG --workers=1 " "$T/elog"
+check "session: both empty => --workers=1" grep -q "^playwright test --forbid-only --config=$CFG --workers=1 " "$T/elog"
 for w in 0 9 12 x '1 --ui' -1; do
   session AUTOTEST_SESSION=on "AUTOTEST_WORKERS=$w"
   if [ "$rc" = 2 ] && [ -z "$(grep -- "--config=$CFG" "$T/elog")" ]; then ok; else no "session accepted AUTOTEST_WORKERS='$w'"; fi
@@ -790,13 +790,13 @@ session AUTOTEST_SESSION=on AUTOTEST_WORKERS_DEFAULT=9
 check "session: an invalid project default => refused" test "$rc" = 2
 # round 10: the outbound allowlist reaches the framework unchanged; a list without the egress proxy is refused
 session AUTOTEST_SESSION=on "AUTOTEST_EGRESS_PROXY=http://ops-egress:3128" "AUTOTEST_EGRESS_ALLOW=fonts.googleapis.com:443,*.gstatic.com:443"
-check "session: AUTOTEST_EGRESS_PROXY / _ALLOW reach the suite unchanged" grep -q "^playwright test --config=$CFG .*|EGRESS_PROXY=http://ops-egress:3128|EGRESS_ALLOW=fonts.googleapis.com:443,\*.gstatic.com:443|" "$T/elog"
+check "session: AUTOTEST_EGRESS_PROXY / _ALLOW reach the suite unchanged" grep -q "^playwright test --forbid-only --config=$CFG .*|EGRESS_PROXY=http://ops-egress:3128|EGRESS_ALLOW=fonts.googleapis.com:443,\*.gstatic.com:443|" "$T/elog"
 # round 12: the admin folder (the deployment's PS_ADMIN_DIR via compose/test.yaml) and the shop source
 session AUTOTEST_SESSION=on AUTOTEST_BO_PATH=admintestas
 check "session: AUTOTEST_BO_PATH => BO_PATH=/admintestas; no mounted shop source => SOURCE_REPO is a path that does not exist" \
-  grep -q "^playwright test --config=$CFG .*|BO_PATH=/admintestas|SOURCE_REPO=$D/no-shop-source-in-this-container|" "$T/elog"
+  grep -q "^playwright test --forbid-only --config=$CFG .*|BO_PATH=/admintestas|SOURCE_REPO=$D/no-shop-source-in-this-container|" "$T/elog"
 mkdir -p "$T/shopsrc"; session AUTOTEST_SESSION=on "AUTOTEST_SHOP_SOURCE=$T/shopsrc"
-check "session: a mounted shop source (AUTOTEST_SHOP_SOURCE) becomes SOURCE_REPO" grep -q "^playwright test --config=$CFG .*|SOURCE_REPO=$T/shopsrc|" "$T/elog"
+check "session: a mounted shop source (AUTOTEST_SHOP_SOURCE) becomes SOURCE_REPO" grep -q "^playwright test --forbid-only --config=$CFG .*|SOURCE_REPO=$T/shopsrc|" "$T/elog"
 session AUTOTEST_SESSION=on "AUTOTEST_SHOP_SOURCE=$T/not-mounted"
 check "session: AUTOTEST_SHOP_SOURCE set but missing => refused (an error, not a skip)" test "$rc" = 2 -a -n "$(grep 'is not mounted as setup says' <<<"$out")"
 check "the autotest overlay does not set AUTOTEST_SHOP_SOURCE (it would replace setup's /e2e/shop)" test -z "$(grep -E '^\s+AUTOTEST_SHOP_SOURCE:' "$OVERLAY")"
@@ -805,18 +805,18 @@ check "session: an admin folder that is not a plain name => refused" test "$rc" 
 check "the autotest overlay passes the deployment's PS_ADMIN_DIR" grep -qF '      AUTOTEST_BO_PATH: ${PS_ADMIN_DIR:-}' "$OVERLAY"
 check "the autotest overlay passes the project's E2E_STAGE_HOSTS (developer and session runs)" grep -qF '      E2E_STAGE_HOSTS: ${E2E_STAGE_HOSTS:-}' "$OVERLAY"
 session AUTOTEST_SESSION=on 'E2E_STAGE_HOSTS=*.hosting.example'
-check "session: E2E_STAGE_HOSTS reaches the suite" grep -q "^playwright test --config=$CFG .*|E2E_STAGE_HOSTS=\*.hosting.example|TF_RESOLVED=$" "$T/elog"
+check "session: E2E_STAGE_HOSTS reaches the suite" grep -q "^playwright test --forbid-only --config=$CFG .*|E2E_STAGE_HOSTS=\*.hosting.example|TF_RESOLVED=$" "$T/elog"
 check "the autotest overlay passes the shop key (E2E_SHOP, default PROJECT_NAME)" grep -qF '      E2E_SHOP: ${E2E_SHOP:-${PROJECT_NAME}}' "$OVERLAY"
 session AUTOTEST_SESSION=on SHOP= E2E_SHOP=alpha
 check "session: the shop key comes from E2E_SHOP when SHOP is unset" test "$rc" = 0
 session AUTOTEST_SESSION=on SHOP= E2E_SHOP=
 check "session: no shop key at all => refused" test "$rc" = 2 -a -n "$(grep 'not a plain shop key' <<<"$out")"
 session AUTOTEST_SESSION=on
-check "session: no egress variables => none reach the suite (as before)" grep -q "^playwright test --config=$CFG .*|EGRESS_PROXY=|EGRESS_ALLOW=|" "$T/elog"
+check "session: no egress variables => none reach the suite (as before)" grep -q "^playwright test --forbid-only --config=$CFG .*|EGRESS_PROXY=|EGRESS_ALLOW=|" "$T/elog"
 # Server OPS' variables are authoritative (TEST_EGRESS=off unsets them, TEST_EGRESS_DENY narrows them): a list
 # that differs from config/autotest/egress-allow.txt runs unchanged - nothing compares the two
 session AUTOTEST_SESSION=on "AUTOTEST_EGRESS_PROXY=http://ops-egress:3128" "AUTOTEST_EGRESS_ALLOW=other.example:443"
-check "session: an env list that is not the file's runs as given (the env is authoritative)" grep -q "^playwright test --config=$CFG .*|EGRESS_ALLOW=other.example:443|" "$T/elog"
+check "session: an env list that is not the file's runs as given (the env is authoritative)" grep -q "^playwright test --forbid-only --config=$CFG .*|EGRESS_ALLOW=other.example:443|" "$T/elog"
 check "nothing at run time reads config/autotest/egress-allow.txt (only Server OPS and the static check do)" \
   test -z "$(grep -rl 'egress-allow' "$RT" "$LIB" "$OVERLAY")"
 session AUTOTEST_SESSION=on "AUTOTEST_EGRESS_ALLOW=fonts.googleapis.com:443"
@@ -861,9 +861,9 @@ external "$SEL" --grep-invert=@stage-write --reporter=list,html,json
 eq "external stage: runs without AUTOTEST_SESSION, a grant, a database or an env file" "$rc" "0"
 [ "$rc" = 0 ] || echo "$out"
 check "external stage: run-target @stage, read-only, not @stage-write, with setup's grep/invert/reporters, AUTOTEST_TARGET=stage, the project's shop config (SHOP_CONFIG_DIR=<work>/playwright)" \
-  grep -qF "node $RUNTARGET @stage --exclude @stage-write --read-only -- --config=$CFG --workers=1 --output=$D/test-output $SEL --grep-invert=@stage-write --reporter=list,html,json|AUTOTEST_TARGET=stage|SHOP_CONFIG_DIR=$WP|" "$T/elog"
+  grep -qF "node $RUNTARGET @stage --exclude @stage-write --read-only -- --forbid-only --config=$CFG --workers=1 --output=$D/test-output $SEL --grep-invert=@stage-write --reporter=list,html,json|AUTOTEST_TARGET=stage|SHOP_CONFIG_DIR=$WP|" "$T/elog"
 check "external: no egress probe and no session read (the target is outside)" test ! -s "$T/elog.probe"
-check "external: no direct full-suite playwright run (only run-target starts the suite)" test -z "$(grep '^playwright test --config=$CFG' "$T/elog")"
+check "external: no direct full-suite playwright run (only run-target starts the suite)" test -z "$(grep '^playwright test --forbid-only --config=$CFG' "$T/elog")"
 check "external: the contract's external gate (hygiene + target/grant/base-URL rules) runs first, without writing report.json" \
   grep -q "^playwright test --config=$UCFG --reporter=line,$RT/gate-report.cjs --timeout=120000 networkHygiene.unit.spec.ts mailSafety.unit.spec.ts runTarget.unit.spec.ts targetGrant.unit.spec.ts externalTarget.unit.spec.ts|.*|JSONFILE=|" "$T/elog"
 check "external: only the external gate" test "$(grep -c "unit.config.ts" "$T/elog")" = 1

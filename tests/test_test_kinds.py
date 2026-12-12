@@ -115,11 +115,13 @@ class Report(unittest.TestCase):
         report.begin()
         self.assertEqual(self.calls(), [['report', 'add', '--dir', str(self.work / 'report'), '--kind', 'phpstan', '--begin']])
 
-    def test_a_report_failure_never_changes_the_kinds_result(self):
+    def test_a_report_failure_cannot_look_like_a_success(self):
         os.environ['FAKE_TF_EXIT'] = '3'
         report = kinds.KindReport(self.tf, self.work / 'report', 'leaks', 'demo')
-        report.begin()
-        report.end(0, [])  # prints the failures, raises nothing
+        with self.assertRaisesRegex(ValueError, 'tf report init failed'):
+            report.begin()
+        with self.assertRaisesRegex(ValueError, 'failed to record'):
+            report.end(0, [])
 
 
 class Dispatch(unittest.TestCase):
@@ -156,7 +158,9 @@ class Dispatch(unittest.TestCase):
 
     def test_a_passing_kind_passes(self):
         self.framework(self.app)
-        with mock.patch.dict(kinds.RUNNERS, {'integrity': lambda *a: (0, [])}):
+        result = self.app / 'result.json'
+        result.write_text('{"cases":[]}')
+        with mock.patch.dict(kinds.RUNNERS, {'integrity': lambda *a: (0, [('cases', result, None)])}):
             self.assertEqual(kinds.run_test_kind(self.project(self.app), 'integrity', {'case': 'C35'}), 0)
 
     def test_without_the_framework_nothing_runs(self):
@@ -173,7 +177,16 @@ class Dispatch(unittest.TestCase):
             self.assertEqual(kinds.run_test_kind(project, 'e2e', {'case': 'CF-1'}, report='add', workers='1'), 0)
         command, options = seen[-1]
         self.assertTrue(command[1].endswith('docker/autotest/autotest-e2e'))
-        self.assertEqual(command[2], "--grep '(^|\\s|\\])CF\\-1(\\s|$)'")
+        self.assertEqual(command[2:], ['--grep', r'(^|\s|\])CF\-1(?!\S)'])
+        with mock.patch.object(kinds.subprocess, 'run', side_effect=[
+                subprocess.CompletedProcess([], 0, '{"locations":["specs/FO/cart.spec.ts:12"]}'),
+                subprocess.CompletedProcess([], 0)]) as run:
+            kinds.kind_e2e(project, {'module': 'cart'})
+            self.assertIn('--json', run.call_args_list[0].args[0])
+            self.assertEqual(run.call_args.args[0][2:], [r'/specs/FO/cart\.spec\.ts:12'])
+        with mock.patch.object(kinds.subprocess, 'run', return_value=subprocess.CompletedProcess([], 0, '{"locations":[]}')):
+            with self.assertRaisesRegex(ValueError, 'no matching'):
+                kinds.kind_e2e(project, {'module': 'absent'})
         self.assertEqual((options['env']['AUTOTEST_REPORT'], options['env']['AUTOTEST_RUN_WORKERS']), ('add', '1'))
         with self.assertRaisesRegex(ValueError, 'kind=e2e does not take suite='):
             kinds.run_test_kind(project, 'e2e', {'suite': 'module.prdemo'})
@@ -366,7 +379,9 @@ class Session(unittest.TestCase):
         test = mock.Mock()
         test.directory = self.app
         test.session = self.session
-        with mock.patch.dict(kinds.RUNNERS, {'leaks': lambda *a: (0, [])}), \
+        result = self.app / 'result.json'
+        result.write_text('{"cases":[]}')
+        with mock.patch.dict(kinds.RUNNERS, {'leaks': lambda *a: (0, [('cases', result, None)])}), \
                 mock.patch.object(kinds, 'test_environment', return_value=test), \
                 mock.patch('project_autotest.running_playwright', return_value=[]):
             kinds.run_test_kind(self.project(), 'leaks', {})

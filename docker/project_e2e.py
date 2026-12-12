@@ -32,6 +32,7 @@ copy (.generated/e2e/framework-view) whose runner, kit and tf stay the trusted o
 """
 
 import contextlib
+import fcntl
 import hashlib
 import json
 import os
@@ -177,7 +178,7 @@ def resolve_shared_suites(project, framework, arguments, state=None):
     descriptor, name = tempfile.mkstemp(prefix=f'.{RESOLVED_FILE}.', dir=data)
     os.close(descriptor)
     try:
-        command = [sys.executable, str(framework / 'runner' / 'tf'), 'resolve', '--project', str(tf_project),
+        command = [sys.executable, '-B', str(framework / 'runner' / 'tf'), 'resolve', '--project', str(tf_project),
                    '--facts', str(data / 'facts.json'), '--out', name]
         result = subprocess.run(command, capture_output=True, text=True, timeout=600)
         if result.returncode:
@@ -517,10 +518,12 @@ def framework_view(project, framework, content):
             relative = Path(current).relative_to(framework)
             if relative == Path('.'):
                 directories[:] = [name for name in directories if name not in replaced]
-            directories[:] = [name for name in directories if name not in ('node_modules', '.git')
+            directories[:] = [name for name in directories if name not in ('node_modules', '.git', '__pycache__')
                               and not (Path(current) / name).is_symlink()]
             (fresh / relative).mkdir(mode=0o755, exist_ok=True)
             for name in names:
+                if name.endswith(('.pyc', '.pyo')):
+                    continue
                 if stat.S_ISREG(os.lstat(Path(current) / name).st_mode):
                     copy_regular(Path(current) / name, fresh / relative / name)
         for relative in sorted(files):
@@ -548,8 +551,65 @@ def command_arguments(project, command):
     return arguments
 
 
+def checkout_state(test):
+    """Fingerprint active shipping offers per shop and checkout policy in a prepared test copy."""
+    from project_test_kinds import container_name
+    prefix = test.settings.get('PS_DATABASE_PREFIX') or 'ps_'
+    if not re.fullmatch(r'[A-Za-z0-9_]+', prefix):
+        raise ValueError('invalid test database prefix')
+    query = f"""START TRANSACTION READ ONLY;
+SELECT DISTINCT cs.id_shop, c.id_reference
+FROM {prefix}carrier c JOIN {prefix}carrier_shop cs USING (id_carrier)
+WHERE c.active = 1 AND c.deleted = 0 ORDER BY cs.id_shop, c.id_reference;
+SELECT id_shop_group, id_shop, name, value FROM {prefix}configuration
+WHERE name IN ('PS_SHOP_ENABLE', 'PS_ORDER_MINIMUM', 'PS_GUEST_CHECKOUT_ENABLED', 'PS_CATALOG_MODE')
+ORDER BY id_shop_group, id_shop, name, value;
+COMMIT;
+"""
+    command = ['docker', 'exec', '-i', container_name(test, 'database'), 'mysql', '--batch',
+               '--user=autotest_gate', '--database=' + test.settings['DATABASE_NAME']]
+    try:
+        result = subprocess.run(command, input=query.encode(), capture_output=True, timeout=20, check=True)
+    except (OSError, subprocess.SubprocessError):
+        raise ValueError('could not read checkout state from the prepared test database') from None
+    return hashlib.sha256(result.stdout).digest()
+
+
+@contextlib.contextmanager
+def checkout_guard(test, state):
+    from project_prestashop import is_prestashop
+    if state is None or not is_prestashop(test):
+        yield
+        return
+    before = checkout_state(test)
+    try:
+        yield
+    finally:
+        try:
+            after = checkout_state(test)
+        except ValueError as error:
+            raise ValueError('TEST STATE NOT RESTORED: checkout state could not be verified') from error
+        if after != before:
+            raise ValueError('TEST STATE NOT RESTORED: active carriers or checkout settings changed')
+
+
+@contextlib.contextmanager
+def project_run_lock(project):
+    """Cover host staging through import, including runs that have yet to start a container."""
+    fd = os.open(project.process_env['PROJECT_APP_DIRECTORY'], os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise ValueError('another test run holds this project, refusing to touch its results') from None
+        yield
+    finally:
+        os.close(fd)
+
+
 def run(project, command=None, grep=None, grep_invert=None, files=None, json_report=False, url=None, states=None,
-        data=None, name=None, memory=None, run_env=None, report=None, projects=None, framework_content=None, shard=None):
+        data=None, name=None, memory=None, run_env=None, report=None, projects=None, framework_content=None, shard=None,
+        cpus=None):
     """make e2e [cmd=] [grep=] [grep_invert=] [files=] [json=1] [storage_states=] [name=] [report=add|new] [projects=]
     [framework_content=] [shard=i/N] in ENV=test, or with url= against that address. Nothing given: exactly the old
     make e2e."""
@@ -566,6 +626,10 @@ def run(project, command=None, grep=None, grep_invert=None, files=None, json_rep
     # The run's own values the container is sized by: its memory= and its workers (run_env AUTOTEST_WORKERS); the
     # policy derives PLAYWRIGHT_MEMORY / PLAYWRIGHT_CPUS from the workers unless they are set.
     overrides = {**({'PLAYWRIGHT_MEMORY': memory} if memory else {}), **run_workers(run_env)}
+    if cpus is not None:
+        if not re.fullmatch('[1-9][0-9]?', str(cpus)) or int(cpus) > 64:
+            raise ValueError('cpus: expected a whole number from 1 to 64')
+        overrides['PLAYWRIGHT_CPUS'] = str(cpus)
     mounts = state_options(storage_states(states) if isinstance(states, str) else (states or {}))
     if name and not CONTAINER_NAME.fullmatch(name):
         raise ValueError('name: a container name (lower-case letters, digits, . _ -)')
@@ -577,54 +641,62 @@ def run(project, command=None, grep=None, grep_invert=None, files=None, json_rep
     arguments = command_arguments(project, command)  # The setting of the environment make was run in.
     # The run's memory limit and workers render into its model (and a session's confinement) like the settings.
     test = test_project(project, overrides) if overrides else test_project(project)
-    framework = require_framework(test)
-    if framework_content:
-        if framework is None:
-            raise ValueError('framework_content= goes with setup\'s e2e runner (the shared test framework)')
-        framework = framework_view(test, framework, framework_content)
-        test.process_env['PROJECT_E2E_FRAMEWORK_DIRECTORY'] = str(framework)
-    stage_manifest(test, framework)
-    mount_points(test)
-    from project_autotest import PREPARED_MOUNT, check_attestation, prepared, safe_output, session
-    results = Path(test.process_env['PROJECT_DATA_DIRECTORY']) / 'playwright'
-    # A session: the data directory the last run's specs wrote holds no link the host would follow (project_autotest).
-    safe_output(test, results)
-    # A session prepared by make autotest-prepare: the containers it proved, its accounts and facts, read-only.
-    state = prepared(test)
-    if state is not None:
-        check_attestation(test, state)
-        env_options += ['--volume', f'{state}:{PREPARED_MOUNT}:ro']
-    if report and session(test) and not developer_run(arguments):
-        env_options += ['--env', 'AUTOTEST_SESSION_REPORT=1']  # run-e2e.sh: the reporter's inbox in report/
-    report = run_report(test, arguments, mode=report or None)
-    resolve_shared_suites(test, framework, arguments, state)
-    # Playwright joins the running ENV=test containers in the same Docker engine: say so when they may not fit it.
-    from project_health import check_engine_memory
-    check_engine_memory(test, playwright=True)
-    clear_rate_limits(test)
-    options = ['--entrypoint', arguments.pop(0), *(['--name', name] if name else []), *env_options, *mounts]
-    # The shared Playwright service otherwise starts `tail -f /dev/null`.
-    code = 1
-    try:
-        if report:
-            report.begin()
-        refresh_run_grant(test, arguments)
-        test.run(['run', '--rm', *options, 'playwright', *arguments, *extra, *reporter], profiles='playwright')
-        code = 0
-    except subprocess.CalledProcessError as error:
-        code = error.returncode
-        raise
-    finally:
+    with project_run_lock(test):
+        framework = require_framework(test)
+        if framework_content:
+            if framework is None:
+                raise ValueError('framework_content= goes with setup\'s e2e runner (the shared test framework)')
+            framework = framework_view(test, framework, framework_content)
+            test.process_env['PROJECT_E2E_FRAMEWORK_DIRECTORY'] = str(framework)
+        stage_manifest(test, framework)
+        mount_points(test)
+        from project_autotest import PREPARED_MOUNT, check_attestation, prepared, safe_output, session
+        results = Path(test.process_env['PROJECT_DATA_DIRECTORY']) / 'playwright'
+        # A session: the data directory the last run's specs wrote holds no link the host would follow (project_autotest).
+        safe_output(test, results)
+        # A session prepared by make autotest-prepare: the containers it proved, its accounts and facts, read-only.
+        state = prepared(test)
+        if state is not None:
+            check_attestation(test, state)
+            env_options += ['--volume', f'{state}:{PREPARED_MOUNT}:ro']
+        if report and session(test) and not developer_run(arguments):
+            env_options += ['--env', 'AUTOTEST_SESSION_REPORT=1']  # run-e2e.sh: the reporter's inbox in report/
+        report = run_report(test, arguments, mode=report or None)
+        resolve_shared_suites(test, framework, arguments, state)
+        # Playwright joins the running ENV=test containers in the same Docker engine: say so when they may not fit it.
+        from project_health import check_engine_memory
+        check_engine_memory(test, playwright=True)
+        clear_rate_limits(test)
+        options = ['--entrypoint', arguments.pop(0), *(['--name', name] if name else []), *env_options, *mounts]
+        # The shared Playwright service otherwise starts `tail -f /dev/null`.
+        code = 1
         try:
-            safe_output(test, results)
-        except ValueError as error:
-            print(f'{error}: the run report and the simulator\'s requests are left as they are', flush=True)
-        else:
             if report:
-                report.end(code)
-            # The outside-service simulator's unmatched requests (project_mock), whatever the run's exit.
-            from project_mock import report as mock_report
-            mock_report(test, results)
+                report.begin()
+            refresh_run_grant(test, arguments)
+            with checkout_guard(test, state):
+                test.run(['run', '--rm', *options, 'playwright', *arguments, *extra, *reporter], profiles='playwright')
+            code = 0
+        except subprocess.CalledProcessError as error:
+            code = error.returncode
+            raise
+        except ValueError as error:
+            if 'TEST STATE NOT RESTORED' in str(error):
+                # Emit the marker even if the report import also fails.
+                print(error, flush=True)
+                code = 125
+            raise
+        finally:
+            try:
+                safe_output(test, results)
+            except ValueError as error:
+                print(f'{error}: the run report and the simulator\'s requests are left as they are', flush=True)
+            else:
+                if report:
+                    report.end(code)
+                # The outside-service simulator's unmatched requests (project_mock), whatever the run's exit.
+                from project_mock import report as mock_report
+                mock_report(test, results)
 
 
 def refresh_run_grant(test, arguments):
@@ -678,7 +750,7 @@ def clear_rate_limits(test):
 class RunReport:
     """The unified run report of a developer's run (make autotest-e2e) with the shared test framework: `tf report` of
     the framework (a python3 script) on the host - init before the container run, the reporter's inbox (the container
-    has no python3) and the end after it, then close. A report failure never changes the run's exit code.
+    has no python3) and the end after it, then close. A failed report import cannot produce a successful run.
 
     add (make autotest-e2e report=add): no init - the run is the kind's next pass in the report already there (`add
     --kind e2e --begin`), and the framework keeps each re-run case's earlier result in its history. One report path:
@@ -689,35 +761,40 @@ class RunReport:
 
     def call(self, *arguments, verdict=False):
         """tf report ARGUMENTS; verdict: its exit code is the report's result (close), not an error of its own."""
-        command = [sys.executable, str(self.tf), 'report', arguments[0], '--dir', str(self.directory), *arguments[1:]]
+        command = [sys.executable, '-B', str(self.tf), 'report', arguments[0], '--dir', str(self.directory), *arguments[1:]]
         try:
             result = subprocess.run(command, capture_output=True, text=True, timeout=600)
         except (OSError, subprocess.SubprocessError) as error:
-            print(f'tf report {arguments[0]}: {error} (the run\'s result is unchanged)', flush=True)
+            print(f'tf report {arguments[0]}: {error}', flush=True)
             return False
         if verdict and result.returncode in (0, 1) and result.stdout.strip():
             print(result.stdout.strip().splitlines()[-1], flush=True)
             return True
         if result.returncode:
             detail = (result.stderr or result.stdout).strip().splitlines()
-            print(f'tf report {arguments[0]} failed: {detail[-1] if detail else result.returncode} '
-                  '(the run\'s result is unchanged)', flush=True)
+            print(f'tf report {arguments[0]} failed: {detail[-1] if detail else result.returncode}', flush=True)
         return result.returncode == 0
+
+    def require(self, *arguments):
+        if not self.call(*arguments):
+            raise ValueError(f'tf report {arguments[0]} failed before the run')
 
     def begin(self):
         if self.add:
-            self.call('add', '--kind', 'e2e', '--begin')
+            self.require('add', '--kind', 'e2e', '--begin')
             return
         self.directory.parent.mkdir(parents=True, exist_ok=True)
-        self.call('init', '--run', self.run_id, '--project', self.project_name, '--target', 'test', '--kinds', 'e2e',
+        self.require('init', '--run', self.run_id, '--project', self.project_name, '--target', 'test', '--kinds', 'e2e',
                   '--force')
 
     def end(self, code):
+        print('run-e2e: phase=import', flush=True)
         inbox = self.directory / 'inbox/e2e'
         source = ['--format', 'playwright-inbox', str(inbox)] if inbox.is_dir() else []
-        self.call('add', '--kind', 'e2e', *source, '--end', '--exit-code', str(code))
-        if not self.call('close', verdict=True):
-            print(f'Run report: {self.directory / "index.html"}', flush=True)
+        imported = self.call('add', '--kind', 'e2e', *source, '--end', '--exit-code', str(code))
+        closed = self.call('close', verdict=True)
+        if not code and not (imported and closed):
+            raise ValueError('tf report failed to record the E2E run')
 
 
 def run_report(test, arguments, mode=None):

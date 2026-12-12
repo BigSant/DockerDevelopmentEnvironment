@@ -60,6 +60,48 @@ class E2eTest(unittest.TestCase):
             model=lambda: {"services": {"playwright": {"image": "playwright-1.61.1-abc"}}})
         return project, calls
 
+    def test_checkout_guard_compares_the_prepared_copy_even_on_an_interrupted_save(self):
+        test, _ = self.project("test")
+        test.settings.update(PROFILE="prestashop", DATABASE_NAME="alpha", PS_DATABASE_PREFIX="alpha_")
+        with patch("project_test_kinds.container_name", return_value="alpha-test-db"), \
+                patch.object(project_e2e.subprocess, "run", side_effect=[
+                    subprocess.CompletedProcess([], 0, b"before"), subprocess.CompletedProcess([], 0, b"after")]) as run:
+            with self.assertRaisesRegex(ValueError, "TEST STATE NOT RESTORED"):
+                with project_e2e.checkout_guard(test, self.root):
+                    raise subprocess.CalledProcessError(137, "runner")
+        self.assertEqual(run.call_count, 2)
+        self.assertIn("--user=autotest_gate", run.call_args.args[0])
+        self.assertIn(b"START TRANSACTION READ ONLY", run.call_args.kwargs["input"])
+        self.assertIn(b"alpha_carrier_shop", run.call_args.kwargs["input"])
+        with patch.object(project_e2e, "checkout_state", return_value=b"same"):
+            with project_e2e.checkout_guard(test, self.root):
+                pass
+        with patch.object(project_e2e, "checkout_state") as state:
+            with project_e2e.checkout_guard(test, None):
+                pass
+            state.assert_not_called()
+
+    def test_concurrent_host_run_cannot_stage_or_start(self):
+        local, _ = self.project()
+        test, calls = self.project("test")
+        with project_e2e.project_run_lock(local), patch("project_testing.test_project", return_value=test), \
+                patch.object(project_e2e, "stage_manifest") as stage:
+            with self.assertRaisesRegex(ValueError, "another test run"):
+                project_e2e.run(local)
+            stage.assert_not_called()
+        self.assertEqual(calls, [])
+
+    def test_explicit_cpu_limit_is_forwarded_and_bounded(self):
+        local, _ = self.project()
+        test, _ = self.project("test")
+        with patch("project_testing.test_project", return_value=test) as make_test:
+            for n in ("1", "3", "8"):
+                project_e2e.run(local, cpus=n)
+                make_test.assert_called_with(local, {"PLAYWRIGHT_CPUS": n})
+            for bad in ("0", "65", "2.5", "-1"):
+                with self.assertRaisesRegex(ValueError, "cpus"):
+                    project_e2e.run(local, cpus=bad)
+
     def test_nothing_given_runs_the_old_command_in_env_test(self):
         local, _ = self.project()
         test, calls = self.project("test")
@@ -237,7 +279,8 @@ class E2eTest(unittest.TestCase):
                              f"report add --dir {report} --kind e2e --format playwright-inbox {report}/inbox/e2e --end --exit-code 0")
             self.assertEqual(calls[-1][0][-4:], ["--run-id", run_id, "--owner", "1000:1000"], "the command itself unchanged")
             with patch.dict(os.environ, {"TF_FAIL": "1"}):
-                project_e2e.run(local, command=developer)  # a report that fails changes nothing about the run
+                with self.assertRaisesRegex(ValueError, 'tf report init failed'):
+                    project_e2e.run(local, command=developer)
 
     def test_a_developer_run_resolves_the_shared_suites_on_the_host_first(self):
         """test-framework-v3: before the container of a developer's run, the framework's tf resolve on the host, with the
@@ -723,6 +766,8 @@ class MakeArgumentsTest(unittest.TestCase):
         self.assertEqual(self.make("e2e", environment={"url": "https://live.example", "data": "/tmp", "grep": "x", "json": "1",
                                                        "storage_states": "a=/b.json", "container": "c", "cmd": "sh"}),
                          ["e2e"], "nothing exported reaches make e2e")
+        self.assertEqual(self.make("e2e", "cpus=3"), ["e2e", "--cpus=3"])
+        self.assertEqual(self.make("e2e", environment={"cpus": "9"}), ["e2e"])
         self.assertEqual(self.make("e2e", "report=add"), ["e2e", "--report=add"])
         self.assertEqual(self.make("e2e", environment={"report": "add"}), ["e2e"], "an exported report= is not given")
         self.assertEqual(self.make("test-prepare", environment={"dump": "/etc/shadow"}), ["test-prepare"])

@@ -124,53 +124,60 @@ def framework(project):
 
 class KindReport:
     """The unified run report around one kind: init (or, with add, the kind's next pass), the kind's native result
-    through its adapter, the end and the close. A report failure is printed and never changes the kind's result."""
+    through its adapter, the end and the close. A report failure must not look like a successful run."""
 
     def __init__(self, tf, directory, kind, project_name, add=False):
         self.tf, self.directory, self.kind, self.project_name, self.add = tf, Path(directory), kind, project_name, add
 
     def call(self, *arguments, verdict=False):
-        command = [sys.executable, str(self.tf), 'report', arguments[0], '--dir', str(self.directory), *arguments[1:]]
+        command = [sys.executable, '-B', str(self.tf), 'report', arguments[0], '--dir', str(self.directory), *arguments[1:]]
         try:
             result = subprocess.run(command, capture_output=True, text=True, timeout=600)
         except (OSError, subprocess.SubprocessError) as error:
-            print(f'tf report {arguments[0]}: {error} (the result is unchanged)', flush=True)
+            print(f'tf report {arguments[0]}: {error}', flush=True)
             return False
         if verdict and result.returncode in (0, 1) and result.stdout.strip():
             print(result.stdout.strip().splitlines()[-1], flush=True)
             return True
         if result.returncode:
             detail = (result.stderr or result.stdout).strip().splitlines()
-            print(f'tf report {arguments[0]} failed: {detail[-1] if detail else result.returncode} (the result is unchanged)',
+            print(f'tf report {arguments[0]} failed: {detail[-1] if detail else result.returncode}',
                   flush=True)
         return result.returncode == 0
+
+    def require(self, *arguments):
+        if not self.call(*arguments):
+            raise ValueError(f'tf report {arguments[0]} failed before the run')
 
     def begin(self):
         if self.add:
             if not (self.directory / 'report.json').is_file():
                 raise ValueError(f'report=add: no report to add to ({self.directory}/report.json is missing) - run make test '
                                  'or make autotest-e2e without report=add first')
-            self.call('add', '--kind', self.kind, '--begin')
+            self.require('add', '--kind', self.kind, '--begin')
             return
         self.directory.parent.mkdir(parents=True, exist_ok=True)
-        self.call('init', '--run', secrets.token_hex(8), '--project', self.project_name, '--target', 'test',
+        self.require('init', '--run', secrets.token_hex(8), '--project', self.project_name, '--target', 'test',
                   '--kinds', self.kind, '--force')
-        self.call('add', '--kind', self.kind, '--begin')
+        self.require('add', '--kind', self.kind, '--begin')
 
     def end(self, code, results):
         """results: [(format, file, suite or None)] of the kind's native outputs that exist."""
         added = False
+        imported = True
         for fmt, path, suite in results:
             if Path(path).is_file() or Path(path).is_dir():
-                self.call('add', '--kind', self.kind, '--format', fmt, str(path), *(['--suite', suite] if suite else []))
+                imported &= self.call('add', '--kind', self.kind, '--format', fmt, str(path),
+                                      *(['--suite', suite] if suite else []))
                 added = True
         if not added:
             print(f'{self.kind}: no result file to add to the report', flush=True)
-        self.call('add', '--kind', self.kind, '--end', '--exit-code', str(code))
-        if not self.call('close', verdict=True):
-            print(f'Run report: {self.directory / "index.html"}', flush=True)
-        else:
-            print(f'Run report: {self.directory / "index.html"}', flush=True)
+        recorded = added and imported
+        ended = self.call('add', '--kind', self.kind, '--end', '--exit-code', str(code if recorded else code or 2))
+        closed = self.call('close', verdict=True)
+        print(f'Run report: {self.directory / "index.html"}', flush=True)
+        if not code and not (recorded and ended and closed):
+            raise ValueError(f'tf report failed to record {self.kind}')
 
 
 def report_directory(project, given=None):
@@ -699,22 +706,27 @@ def kind_e2e(project, given, report=None, workers=None):
     picks = [f'--{k}={given[k]}' for k in ('area', 'module', 'asana', 'changed') if given.get(k)]
     if picks:
         app = project.process_env['PROJECT_APP_DIRECTORY']
-        command = [sys.executable, str(directory / 'runner/tf'), 'tags', '--project', app, 'select', *picks]
+        command = [sys.executable, '-B', str(directory / 'runner/tf'), 'tags', '--project', app, 'select', '--json', *picks]
         if given.get('changed'):
             command += ['--shop', project.process_env['PROJECT_WEB_DIRECTORY']]
         done = subprocess.run(command, capture_output=True, text=True)
         if done.returncode or not done.stdout.strip():
             raise ValueError(f'tf tags select: {(done.stderr or done.stdout).strip()[-300:] or "selects no test"}')
-        lines = done.stdout.strip().splitlines()
-        arguments += ['--grep', lines[0]] + lines[1:]
+        locations = json.loads(done.stdout).get('locations')
+        if not isinstance(locations, list) or not locations:
+            raise ValueError('tf tags select: no matching test locations')
+        for location in locations:
+            if not isinstance(location, str) or not re.fullmatch(r'(?:test-framework|specs)/[\w./-]+\.spec\.ts:[1-9]\d*', location):
+                raise ValueError('tf tags select: invalid test location')
+            path, line = location.rsplit(':', 1)
+            arguments.append('/' + re.escape(path) + ':' + line)
     if given.get('case'):
         code = given['case'].split('#')[-1]
-        arguments += ['--grep', rf'(^|\s|\]){re.escape(code)}(\s|$)']
+        arguments += ['--grep', rf'(^|\s|\]){re.escape(code)}(?!\S)']
     setup = Path(__file__).resolve().parent
     environment = {**os.environ, 'AUTOTEST_PROJECT_ROOT': project.process_env['PROJECT_DOCKER_DIRECTORY'],
                    'SETUP_DIRECTORY': str(setup.parent), 'AUTOTEST_REPORT': report or '', 'AUTOTEST_RUN_WORKERS': workers or ''}
-    command = ['bash', str(setup / 'autotest' / 'autotest-e2e'), ' '.join(shlex.quote(a) for a in arguments)] if arguments \
-        else ['bash', str(setup / 'autotest' / 'autotest-e2e')]
+    command = ['bash', str(setup / 'autotest' / 'autotest-e2e'), *arguments]
     return subprocess.run(command, env=environment).returncode
 
 
@@ -749,22 +761,24 @@ def run_test_kind(project, kind, selection=None, report=None, report_dir=None, s
             raise ValueError(f'make test kind=e2e failed (exit {code})')
         return 0
     tf = directory / 'runner' / 'tf'
-    report_path = report_directory(project, report_dir)
-    if in_session(project):
-        # The report directory is the session's Playwright data: no link a test left there is followed (project_autotest).
-        from project_autotest import safe_output
-        safe_output(test_environment(project), report_path)
-    rep = KindReport(tf, report_path, kind, project.settings['PROJECT_NAME'], add=report == 'add')
-    rep.begin()
-    work = work_directory(project, kind)
-    if kind in ('phpunit', 'smarty'):
-        given = {**given, 'sync': sync}
-    code, results = 2, []
-    try:
-        code, results = RUNNERS[kind](project, given, work, tf)
-    finally:
-        rep.end(code, results)
-    if code:
-        raise ValueError(f'make test kind={kind} failed (exit {code}); the run report has the findings')
-    print(f'make test kind={kind}: passed')
-    return 0
+    from project_e2e import project_run_lock
+    with project_run_lock(project):
+        report_path = report_directory(project, report_dir)
+        if in_session(project):
+            # The report directory is the session's Playwright data: no link a test left there is followed (project_autotest).
+            from project_autotest import safe_output
+            safe_output(test_environment(project), report_path)
+        rep = KindReport(tf, report_path, kind, project.settings['PROJECT_NAME'], add=report == 'add')
+        rep.begin()
+        work = work_directory(project, kind)
+        if kind in ('phpunit', 'smarty'):
+            given = {**given, 'sync': sync}
+        code, results = 2, []
+        try:
+            code, results = RUNNERS[kind](project, given, work, tf)
+        finally:
+            rep.end(code, results)
+        if code:
+            raise ValueError(f'make test kind={kind} failed (exit {code}); the run report has the findings')
+        print(f'make test kind={kind}: passed')
+        return 0

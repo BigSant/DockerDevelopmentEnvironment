@@ -226,7 +226,13 @@ Kaip paleidžiama:
   neįsimenami; `env="AUTOTEST_GATE_CACHE=off"` (arba `TF_SKIP_GATE_CACHE=1`) vartus paleidžia visada;
 - `SHOP_CONFIG_DIR` visada `<work>/playwright` – ir STAGE/LIVE (`url=`) paleidimuose;
 - `make autotest-e2e` sukuria bendrą paleidimo ataskaitą `.generated/test/data/playwright/report/` (`tf report`, hoste
-  reikia `python3`); ataskaitos klaida paleidimo rezultato nekeičia;
+  reikia `python3`). Nepavykus įrašyti rezultatų komanda grąžina klaidą. Kol vyksta testai arba rezultatų
+  importas, kitas to paties projekto paleidimas atmetamas. Valdomas paleidimas atmeta `test.only`.
+  Kūrėjo filtrams `area`, `module`, `asana` ir `changed` reikia `tf tags select --json` palaikančios
+  versijos. Keli skirtingi filtrai taikomi kartu. Tuščia atranka sustabdo komandą.
+  Paruoštoje „PrestaShop“ sesijoje prieš ir po rinkinio tikrinami aktyvūs vežėjai bei atsiskaitymo nustatymai.
+  Pasikeitus būsenai patikrink DB kopiją prieš tęsiant eilę.
+  `make e2e cpus=N` leidžia vienam paleidimui nustatyti 1–64 CPU ribą;
 - `make autotest-e2e report=add [args=...]` naujos ataskaitos nekuria, o paleidimą prideda prie esamos – pvz., po
   pataisymų iš naujo paleistus nepavykusius atvejus (`args='--grep "CHK-1\b|CHK-7\b"'`). Atvejis išlaiko savo id,
   naujas rezultatas tampa jo rezultatu, o ankstesnis su klaida ir priedais lieka atvejo istorijoje

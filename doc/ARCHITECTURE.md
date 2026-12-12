@@ -921,8 +921,13 @@ checked (`runner/tf check <kind>`, `checks/<kind>/`, its report adapters). The s
 asana= changed= suite= case=`) mean the same for every kind that takes them (`APPLIES`); a kind refuses one it cannot
 honour, so a selection never widens silently. Around each kind `KindReport` runs `tf report init` (or, with
 `report=add`, the kind's next pass), adds the kind's native result through its adapter (`junit`, `phpstan`, `psalm`,
-`playwright-inbox`, `cases`), ends the kind and closes the report; a report failure never changes the kind's exit
-status. e2e is `make autotest-e2e` with the selection as Playwright arguments. Kinds on ENV=test (phpunit, smarty,
+`playwright-inbox`, `cases`), ends the kind and closes the report. An import failure fails an otherwise
+successful command. A project directory lock covers staging through report import. Developer E2E selection
+passes exact locations from `tf tags select --json` and case patterns as separate arguments. Managed runs
+forbid focused tests. The host excludes Python bytecode from the staged framework. Explicit `cpus=1..64`
+overrides PLAYWRIGHT_CPUS for a single run. In a prepared PrestaShop session the host compares active
+carrier references per shop and checkout settings before and after each suite with the read-only test account.
+A failed comparison emits `TEST STATE NOT RESTORED` for the session queue. No database rows are logged. Kinds on ENV=test (phpunit, smarty,
 integrity, migrations, exposed-files' HEAD half) use the prepared stack and never start or rebuild it; the static
 kinds need no stack. `secrets` (gitleaks over the whole Git history of the shop and environment repositories, always
 `--redact`, no `module=`/`changed=`) and `duplicates` (jscpd against the base revision, `changed=` required) read the
