@@ -802,6 +802,9 @@ class MakeArgumentsTest(unittest.TestCase):
         self.assertEqual(self.make("e2e", environment={"report": "add"}), ["e2e"], "an exported report= is not given")
         self.assertEqual(self.make("test-prepare", environment={"dump": "/etc/shadow"}), ["test-prepare"])
         self.assertEqual(self.make("test-prepare", "dump=/backups/x.sql"), ["test-prepare", "--dump=/backups/x.sql"])
+        self.assertEqual(self.make("test-prepare", "backup=/backups/x.sql.gz", "backup_kind=db"),
+                         ["test-prepare", "--from-backup=/backups/x.sql.gz", "--backup-kind=db"])
+        self.assertEqual(self.make("test-prepare", environment={"backup_kind": "db"}), ["test-prepare"])
 
 
 class TestPrepareDumpTest(unittest.TestCase):
@@ -835,8 +838,19 @@ class TestPrepareDumpTest(unittest.TestCase):
                              "a missing image stops before the copy, the build step and the database")
             self.assertEqual(json.loads((directory / project_testing.SOURCE_FILE).read_text())["file"], "prod.sql.gz")
             project_testing.prepare_tests(local, "demo")
+            self.assertEqual(json.loads((directory / project_testing.SOURCE_FILE).read_text())["name"], "demo")
+            local.settings["TEST_ANONYMIZE"] = "contacts"
+            for kind in (None, "db-short", "db"):
+                plan = SimpleNamespace(anonymise=False)
+                with patch("database_load.plan_load", return_value=plan) as load:
+                    project_testing.prepare_tests(local, backup=str(dump), backup_kind=kind)
+                load.assert_called_once_with(test, dump=str(dump), interactive=False, skip=kind != "db")
+                self.assertTrue(plan.anonymise)
+                source = json.loads((directory / project_testing.SOURCE_FILE).read_text())
+                self.assertEqual((source["backup_kind"], source["anonymised"]), (kind or "db-short", "contacts"))
+            with self.assertRaisesRegex(ValueError, "requires backup"):
+                project_testing.prepare_tests(local, backup_kind="db")
         self.assertEqual(planned, [{"dump": str(dump), "interactive": False}] * 2 + [{"dataset": "demo", "replace": True}])
-        self.assertEqual(json.loads((directory / project_testing.SOURCE_FILE).read_text())["name"], "demo")
         with self.assertRaisesRegex(ValueError, "dump= needs"):
             project_testing.prepare_tests(local, "dev", dump="")
 

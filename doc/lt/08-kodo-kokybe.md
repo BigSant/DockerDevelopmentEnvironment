@@ -31,6 +31,8 @@ Kitas rinkinys: `make test-prepare set=<rinkinys>` (katalogas `database/data/<ri
 
 Vietoj rinkinio – dump'as: `make test-prepare dump=/kelias/backup.sql.gz` importuoja jį į testinę DB (kaip `make db-import ENV=test`: lentelės patikrinamos be klausimų, po to `common/` ir `test/` after-import SQL). Rinkinys tada nekeliamas. `set=` ir `dump=` kartu – klaida.
 
+Pilnai kopijai įkelti naudokite `make test-prepare backup=/kelias/full-stage.sql.gz backup_kind=db`. Tada įkeliamos ir registro `skip` lentelių eilutės. Pasirinkus `backup_kind=db-short` arba praleidus šį parametrą, galioja registro filtras. Abiem atvejais lieka projekto anonimizavimas ir SQL veiksmai po importo.
+
 Iš serverio kopijos: `make test-prepare backup=/kelias/worker-stage-….sql.gz` importuoja ją kaip `dump=` (registro `skip` lentelių duomenys neįkeliami) ir įrašo, kas įkelta (`.generated/test/database-source.json`). Rinkinio git'e nereikia: testai mato parduotuvę tokią, kokia ji serveryje, o BO pakeitimai juos pasiekia su kita kopija. Server OPS sesija tą patį daro su `--db=backup:<aplinka>` (naujausia tos aplinkos kopija).
 
 `TEST_ANONYMIZE` (`env/common.env`) nusprendžia, ar kopija anonimizuojama: `off` (numatyta) – įkeliama kaip yra; izoliacija, imitatorius ir Mailpit neleidžia jai nieko pasiekti, raktus išvalo projekto after-import/integrations SQL (įrodo `make autotest-check`), bet ataskaitose, trace'uose ir juos skaitantiems agentams gali matytis tikri klientų vardai; `contacts` – el. paštai, telefonai, slaptažodžiai ir registro `empty` lentelės; `full` – kaip rinkinys (registro `faker` taisyklės). Abiem testų paskyroms (BO ir FO) `@example.test` adresus visada įrašo `make autotest-prepare` (ir sesijoje – profilio `after-import/test` SQL).

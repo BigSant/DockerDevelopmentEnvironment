@@ -13,6 +13,10 @@ change (say how). An empty section still releases a patch.
 
 ## Unreleased (minor)
 
+- `make test-prepare backup=FILE backup_kind=db` loads all tables of a full backup into the isolated
+  test database. `db-short` and the default retain the registry filter. Both keep `TEST_ANONYMIZE`
+  and after-import hooks. The capability is `test-backup-kind-v1`.
+
 - Require matching recorded revisions before appending to a report. Older v3 framework pins retain exact
   `case=` selection through the resolver. A non-unique short ID needs its suite prefix.
 - Advertise `session-report-v2` for revision-aware OPS reports and archetype overlays. Unified E2E shards now

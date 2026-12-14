@@ -2,8 +2,8 @@
 
 The rows stay - the whole catalogue, orders, amounts and states - so ENV=test runs on the shop as the server has it.
 TEST_ANONYMIZE (env/common.env) decides how far; the project decides:
-- off (default): nothing is rewritten - the copy is imported as the server has it (the registry's skip tables' data
-  left out, as dump= does). Isolation, the outside-service mock and Mailpit keep it from reaching anyone, the project's
+- off (default): nothing is rewritten. The import omits skip rows unless backup_kind=db is explicit.
+  Isolation, the outside-service mock and Mailpit keep it from reaching anyone, the project's
   after-import/integrations SQL clears keys (make autotest-check proves it), and the e2e runner gives its two test
   accounts @example.test e-mails itself; reports, traces and the agents reading them may see real customer names;
 - full: every personal column of the registry's faker tables is rewritten as a data set does
