@@ -67,7 +67,7 @@ def test_project(project, overrides=None):
     return test
 
 
-def prepare_tests(project, dataset='dev', dump=None, media=None, backup=None):
+def prepare_tests(project, dataset='dev', dump=None, media=None, backup=None, backup_kind=None):
     """Copy or refresh the application, load the mock data set (or, with dump, that .sql/.sql.gz dump instead; with
     backup, a server backup, anonymised by the registry when TEST_ANONYMIZE asks) into the test DB and start ENV=test.
     media: a media set (make media-set) extracted into the copy."""
@@ -82,6 +82,8 @@ def prepare_tests(project, dataset='dev', dump=None, media=None, backup=None):
         raise ValueError('backup= needs the path of a server backup (.sql.gz)')
     if dump and backup:
         raise ValueError('Use dump=FILE or backup=FILE, not both')
+    if backup_kind is not None and (not backup or backup_kind not in ('db', 'db-short')):
+        raise ValueError('backup_kind=db or db-short requires backup=FILE')
     if backup:
         from database_anonymise import mode
         mode(project)  # a bad TEST_ANONYMIZE stops here, before anything changes
@@ -114,15 +116,14 @@ def prepare_tests(project, dataset='dev', dump=None, media=None, backup=None):
     print('==> starting the test database', flush=True)
     test.run(['up', '-d', '--wait', 'database'])
     if backup:
-        # A server backup: classified like a dump, the registry's skip tables' data left out, then anonymised in place
-        # (database_anonymise, TEST_ANONYMIZE) before the after-import SQL of common/, test/ and integrations/.
+        # A full import changes the table filter only. Anonymisation still precedes after-import SQL.
         from database_anonymise import mode
         scope = mode(project)
         print(f'==> importing backup {backup} into {test.settings["DATABASE_NAME"]} (TEST_ANONYMIZE={scope})', flush=True)
-        plan = plan_load(test, dump=backup, skip=True, interactive=False)
+        plan = plan_load(test, dump=backup, skip=backup_kind != 'db', interactive=False)
         plan.anonymise = scope != 'off'
         run_load(test, plan)
-        record_source(project, 'backup', backup)
+        record_source(project, 'backup', backup, backup_kind)
     elif dump:
         # The dump replaces the data set: its tables are classified first (no question asked), then the
         # after-import SQL of common/ and test/ runs as after make db-import.
@@ -154,7 +155,7 @@ def prepare_tests(project, dataset='dev', dump=None, media=None, backup=None):
 SOURCE_FILE = '.generated/test/database-source.json'
 
 
-def record_source(project, kind, value):
+def record_source(project, kind, value, backup_kind=None):
     """What ENV=test's database was loaded from (a report names it): kind, file name, its time, when, anonymisation."""
     from datetime import datetime, timezone
     import json
@@ -168,6 +169,7 @@ def record_source(project, kind, value):
     if kind == 'backup':
         from database_anonymise import mode
         record['anonymised'] = mode(project)
+        record['backup_kind'] = backup_kind or 'db-short'
     target = project.directory / SOURCE_FILE
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(json.dumps(record, indent=2) + '\n')

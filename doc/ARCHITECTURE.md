@@ -616,6 +616,8 @@ machine as before. Still on this machine, each safe without the sandbox: pruning
 removing the build hook's temporary file (relative to a held descriptor of their trusted parent, `remove_tree`;
 `shutil.rmtree` never follows a link), `release_built` (`lstat` of `.setup-release`, never followed) and the
 `composer.json` presence check (it only decides whether Composer runs, in its own container).
+`test-backup-kind-v1` lets a session explicitly request `backup_kind=db` with `backup=FILE`.
+Only that option removes the registry filter. Table classification, anonymisation and after-import hooks still run.
 `make -f docker/project.mk setup-capabilities` lists abilities (`deploy-attempt-v1`, `deploy-health-v1`,
 `deploy-status-v1`, `release-build-network-v1`, `test-from-backup-v1`: `test-prepare backup=` (a server backup, `TEST_ANONYMIZE`), `media-set-v1`: `media-set` from a data set, `media-set-v2`: `media-set` without a data set of that name (the named paths alone), `test-session-v1`: `test-prepare dump=`, `e2e-install`, the e2e
 selection, JSON report, storage states and `url=`, `TEST_TLS` and `TEST_HOST_ROUTE`, which setup-server's test sessions use;
