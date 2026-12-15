@@ -76,5 +76,5 @@ services:
       _PS_ROOT_DIR_: /var/www/html
     network_mode: none
     volumes:
-      - ${PROJECT_CONFIG_DIRECTORY}/phpstan/:/tmp/phpstan/config/
+      - ${PROJECT_CONFIG_DIRECTORY}/phpstan/:/tmp/phpstan/config/:${SETUP_QA_CONFIG_ACCESS:-rw}
       - ${PROJECT_DATA_DIRECTORY}/phpstan/:/tmp/phpstan/cache/

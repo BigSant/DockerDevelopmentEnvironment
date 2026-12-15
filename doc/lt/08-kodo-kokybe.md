@@ -627,9 +627,14 @@ Numatyta versija – projekto `PHP_VERSION`; `php=8.4` tikrina kitai (prieš PHP
 vykdoma įprastoje aplinkoje; konteineriai be tinklo, parduotuvė – tik skaitymui.
 
 1. `SERVICES` pridėk `php-lint`.
-2. Sukurk aplinkos repozitorijoje katalogą `config/php-lint/`. Pirmas `make php-lint` įrašo `scope.txt` ir tuščią
-   `baseline.json`, toliau jie tavo. Be katalogo veikia numatytoji apimtis, bet niekas neišsaugoma.
+2. Jei reikia savo apimties ar išimčių, sukurk `config/php-lint/`. Vietinis `make php-lint` į šį katalogą
+   įrašo trūkstamus `scope.txt` ir `baseline.json`. Be katalogo patikra naudoja konteinerio numatytąsias reikšmes.
 3. `make php-lint`.
+
+OPS TEST aplinkoje `php-lint`, PHPStan, Psalm, Semgrep ir PHP CS Fixer projekto nustatymus tik skaito.
+Kiekvienam trūkstamam failui įrankis pritaiko savo numatytąsias reikšmes. Pavyzdžiui, jei pateiktas tik
+`scope.txt`, tikrinama projekto pasirinkta apimtis be iš anksto priimtų radinių. Atnaujinus `setup`
+perkurk pakeistų įrankių konteinerių atvaizdus. Projektų saugyklose kopijuoti numatytųjų failų nereikia.
 
 ```bash
 make php-lint                                       # PHP_VERSION; ataskaita .generated/php-lint/
@@ -697,9 +702,8 @@ redirect'o (`TaintedHeader`), failo kelio ar URL (`TaintedFile`, `TaintedSSRF`),
 nekeičiamas, todėl vykdoma įprastoje aplinkoje.
 
 1. `SERVICES` pridėk `php-psalm`.
-2. Sukurk aplinkos repozitorijoje katalogą `config/psalm/` (konteineryje `/tmp/psalm/config/`). Jei jame nėra
-   `psalm.xml` ir `baseline.xml`, pirmas `make psalm` įrašo numatytuosius, toliau jie tavo. Be katalogo veikia numatytasis
-   `psalm.xml`, bet niekas neišsaugoma (baseline taip pat).
+2. Jei reikia savo nustatymų ar išimčių, sukurk `config/psalm/`. Vietinis `make psalm` į šį katalogą įrašo
+   trūkstamus `psalm.xml` ir `baseline.xml`. Be katalogo veikia numatytieji nustatymai.
 3. `make build`, tada `make psalm`.
 
 ```bash
@@ -813,8 +817,8 @@ išvestį. Tikrina vieną failą (Psalm seka srautą per failus), todėl tinka p
 be versijos tikrinimo, be registry taisyklių.
 
 1. `SERVICES` pridėk `semgrep`.
-2. Sukurk aplinkos repozitorijoje katalogą `config/semgrep/`. Pirmas `make semgrep` įrašo `scope.txt` ir tuščią
-   `baseline.yml`, toliau jie tavo. Be katalogo veikia numatytoji apimtis, bet niekas neišsaugoma.
+2. Jei reikia savo taisyklių, apimties ar išimčių, sukurk `config/semgrep/`. Vietinis `make semgrep` į šį katalogą
+   įrašo trūkstamus `scope.txt` ir `baseline.yml`. Be katalogo veikia numatytoji apimtis.
 3. `make build`, tada `make semgrep`.
 
 ```bash
@@ -931,7 +935,8 @@ DB gali pasikeisti (paleisk `make test-prepare` iš naujo); laiko (time-based) t
 
 1. `SERVICES` pridėk `php-cs`. Konteineris veikia kaip tavo paskyra (`HOST_UID`), todėl `make phpcs cmd=fix` pataisyti
    failai ir talpykla lieka tavo, ne root'o.
-2. Sukurk aplinkos repozitorijoje katalogą `config/php-cs/` (konteineryje `/tmp/php-cs-fixer/config/`). Jei jame nėra `.php-cs-fixer.php`, pirmas `make phpcs` įrašo numatytąjį (visa aplikacija, `@PSR12` ir `@PHP80Migration`), toliau failas tavo.
+2. Numatytosios taisyklės `@PSR12` ir `@PHP80Migration` taikomos visai aplikacijai. Jei reikia savo taisyklių,
+   sukurk `config/php-cs/`. Vietinis `make phpcs` į šį katalogą įrašo `.php-cs-fixer.php`, jei failo dar nėra.
 
 `config/php-cs/.php-cs-fixer.php`, kai tvarkai tik savo modulį:
 

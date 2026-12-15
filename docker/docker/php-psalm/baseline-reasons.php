@@ -77,7 +77,11 @@ if ($command === 'merge' && count($argv) === 5) {
         $code->parentNode->insertBefore($generated->createComment(' ' . MARK . ' ' . ($text ?? 'TODO') . ' '), $code);
     }
     $generated->formatOutput = true;
-    file_put_contents($argv[4], $generated->saveXML());
+    $xml = $generated->saveXML();
+    if ($xml === false || file_put_contents($argv[4], $xml) !== strlen($xml)) {
+        fwrite(STDERR, "[error] Could not write the Psalm baseline\n");
+        exit(2);
+    }
     echo "[baseline] $kept entries kept their reason, $new new entries need one (reason: TODO)\n";
     exit(0);
 }

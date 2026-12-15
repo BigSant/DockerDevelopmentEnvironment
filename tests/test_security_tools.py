@@ -160,11 +160,23 @@ class SemgrepImageTest(unittest.TestCase):
         (self.work / 'config').mkdir()
         (self.work / 'out').mkdir()
 
-    def run_tool(self, *arguments):
+    def run_tool(self, *arguments, access='rw'):
+        config = ['-v', f'{self.work / "config"}:/tmp/semgrep/config:{access}'] if access else []
         return subprocess.run(['docker', 'run', '--rm', '--network', 'none', '--user', f'{os.getuid()}:{os.getgid()}',
-                               '-v', f'{self.shop}:/src:ro', '-v', f'{self.work / "config"}:/tmp/semgrep/config',
+                               '-v', f'{self.shop}:/src:ro', *config,
                                '-v', f'{self.work / "out"}:/tmp/semgrep/out', '--entrypoint', 'setup-semgrep', IMAGE,
                                *arguments], capture_output=True, text=True, timeout=600)
+
+    def test_without_writable_config_scan_still_reports_findings(self):
+        for access in (None, 'ro'):
+            with self.subTest(access=access):
+                result = self.run_tool('scan', access=access)
+                self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                self.assertTrue(json.loads((self.work / 'out/semgrep-findings.json').read_text()))
+                self.assertEqual(list((self.work / 'config').iterdir()), [])
+                denied = self.run_tool('baseline', access=access)
+                self.assertEqual(denied.returncode, 2, denied.stdout + denied.stderr)
+                self.assertIn('writable config/semgrep/', denied.stderr)
 
     def test_rules_find_the_expected_lines_then_the_baseline_accepts_them_with_reasons(self):
         expected = set()
@@ -178,7 +190,7 @@ class SemgrepImageTest(unittest.TestCase):
         self.assertTrue((self.work / 'config/scope.txt').is_file())  # seeded
         found = {(f['path'], f['line'], f['rule'])
                  for f in json.loads((self.work / 'out/semgrep-findings.json').read_text())}
-        self.assertEqual(found, expected)  # vendor/ and the non-pr module are out of scope
+        self.assertEqual(found, expected)  # Includes third-party modules and excludes vendor/.
 
         accepted = self.run_tool('baseline')
         self.assertEqual(accepted.returncode, 0, accepted.stdout + accepted.stderr)

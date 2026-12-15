@@ -1,3 +1,3 @@
 <?php
-// Not a pr* module: out of the default scope.
-echo unserialize($_GET['x']);
+// The default scope includes third-party modules.
+echo unserialize($_GET['x']); // expect: unserialize-request-data

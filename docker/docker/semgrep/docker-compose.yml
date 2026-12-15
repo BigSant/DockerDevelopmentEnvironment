@@ -22,5 +22,5 @@ services:
     network_mode: none
     volumes:
       - ${PROJECT_WEB_DIRECTORY}:/src/:ro
-      - ${PROJECT_CONFIG_DIRECTORY}/semgrep/:/tmp/semgrep/config/
+      - ${PROJECT_CONFIG_DIRECTORY}/semgrep/:/tmp/semgrep/config/:${SETUP_QA_CONFIG_ACCESS:-rw}
       - ${PROJECT_DOCKER_DIRECTORY}/.generated/semgrep/:/tmp/semgrep/out/
