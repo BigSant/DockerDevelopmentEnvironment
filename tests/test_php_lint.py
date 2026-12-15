@@ -35,6 +35,7 @@ SYNTAX_IMAGE = os.environ.get('SETUP_PHP_LINT_TEST_IMAGE')
 COMPAT_IMAGE = os.environ.get('SETUP_PHP_LINT_COMPAT_TEST_IMAGE')
 PHPSTAN_IMAGE = os.environ.get('SETUP_PHPSTAN_TEST_IMAGE')
 PHPSTAN_PS_IMAGE = os.environ.get('SETUP_PHPSTAN_PS_TEST_IMAGE')
+PHP_CS_IMAGE = os.environ.get('SETUP_PHP_CS_TEST_IMAGE')
 
 
 def work_directory(test):
@@ -218,6 +219,8 @@ class ComposeModelTest(unittest.TestCase):
 class PhpLintImageTest(unittest.TestCase):
     """Both halves on a fixture shop with the default scope, for the syntax image's PHP version."""
 
+    config_mount = 'rw'
+
     def setUp(self):
         self.work = work_directory(self)
         self.shop = self.work / 'shop'
@@ -229,9 +232,10 @@ class PhpLintImageTest(unittest.TestCase):
                                       capture_output=True, text=True, check=True).stdout.strip()
 
     def run_tool(self, image, entrypoint, *arguments):
+        config = ['-v', f'{self.work / "config"}:/tmp/php-lint/config:{self.config_mount}'] if self.config_mount else []
         return subprocess.run(['docker', 'run', '--rm', '--network', 'none', '--user', f'{os.getuid()}:{os.getgid()}',
                                '-e', f'PHP_LINT_TARGET={self.version}', '-v', f'{self.shop}:/var/www/html:ro',
-                               '-v', f'{self.work / "config"}:/tmp/php-lint/config',
+                               *config,
                                '-v', f'{self.work / "out"}:/tmp/php-lint/out', '--entrypoint', entrypoint, image,
                                *arguments], capture_output=True, text=True, timeout=600)
 
@@ -241,6 +245,33 @@ class PhpLintImageTest(unittest.TestCase):
             result = self.run_tool(image, entrypoint, *extra)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         return self.run_tool(COMPAT_IMAGE, 'setup-php-lint', 'report', *arguments)
+
+    def test_no_project_config_uses_image_defaults_and_reports_real_findings(self):
+        self.config_mount = None
+        result = self.check()
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn('modules/thirdparty/thirdparty.php', (self.work / 'out/targets.txt').read_text().splitlines())
+        report = json.loads((self.work / f'out/php-lint-{self.version}.json').read_text())
+        self.assertEqual({row['check'] for row in report}, {'php -l', 'PHPCompatibility'})
+        self.assertEqual(list((self.work / 'config').iterdir()), [])
+        denied = self.run_tool(COMPAT_IMAGE, 'setup-php-lint', 'report', '--baseline')
+        self.assertEqual(denied.returncode, 2, denied.stdout + denied.stderr)
+        self.assertIn('writable config/php-lint/', denied.stderr)
+
+    def test_read_only_project_override_wins_and_the_missing_file_uses_defaults(self):
+        self.config_mount = 'ro'
+        config = self.work / 'config'
+        (config / 'scope.txt').write_text('override\n')
+        result = self.check()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual((self.work / 'out/targets.txt').read_text().splitlines(), ['override/classes/Tools.php'])
+        self.assertFalse((config / 'baseline.json').exists())
+        (config / 'scope.txt').unlink()
+        (config / 'baseline.json').write_text('{"accepted": "invalid"}')
+        result = self.check()
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn('config/php-lint/baseline.json', result.stderr)
+        self.assertFalse((config / 'scope.txt').exists())
 
     def test_scope_findings_then_the_baseline_accepts_them_with_reasons(self):
         self.assertGreaterEqual(tuple(map(int, self.version.split('.'))), (8, 0), 'the fixture expects PHP 8')
@@ -301,6 +332,40 @@ class PhpLintImageTest(unittest.TestCase):
             outside = self.run_tool(COMPAT_IMAGE, 'setup-php-lint', 'scope', path)
             self.assertEqual(outside.returncode, 2)
             self.assertIn('relative to the shop root', outside.stderr)
+
+
+class ReadOnlyToolConfigTest(unittest.TestCase):
+    """A project may mount extra files without providing the tool's main config."""
+
+    def setUp(self):
+        self.work = work_directory(self)
+        shop = self.work / 'shop'
+        for folder in ('config', 'classes', 'controllers', 'modules', 'override'):
+            (shop / folder).mkdir(parents=True)
+        for name in ('defines.inc.php', 'autoload.php'):
+            (shop / 'config' / name).write_text('<?php\n')
+        (shop / 'modules/example.php').write_text('<?php\n\nreturn 1;\n')
+        (self.work / 'config').mkdir()
+        (self.work / 'config/notes.txt').write_text('project settings\n')
+        (self.work / 'cache').mkdir()
+
+    def check(self, image, tool, target):
+        result = subprocess.run(['docker', 'run', '--rm', '--network', 'none', '--user', f'{os.getuid()}:{os.getgid()}',
+                                 '-v', f'{self.work / "shop"}:/var/www/html:ro',
+                                 '-v', f'{self.work / "config"}:/tmp/{tool}/config:ro',
+                                 '-v', f'{self.work / "cache"}:/tmp/{tool}/cache',
+                                 '--entrypoint', 'make', image, target], capture_output=True, text=True, timeout=600)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual([p.name for p in (self.work / 'config').iterdir()], ['notes.txt'])
+
+    @unittest.skipUnless(PHPSTAN_IMAGE, 'Set SETUP_PHPSTAN_TEST_IMAGE to a built php-phpstan image')
+    def test_phpstan_uses_image_config(self):
+        self.check(PHPSTAN_IMAGE, 'phpstan', 'report-raw')
+        self.assertEqual(json.loads((self.work / 'cache/report.json').read_text())['totals']['file_errors'], 0)
+
+    @unittest.skipUnless(PHP_CS_IMAGE, 'Set SETUP_PHP_CS_TEST_IMAGE to a built php-cs image')
+    def test_php_cs_uses_image_config(self):
+        self.check(PHP_CS_IMAGE, 'php-cs-fixer', 'check')
 
 
 @unittest.skipUnless(PHPSTAN_IMAGE and PHPSTAN_PS_IMAGE,

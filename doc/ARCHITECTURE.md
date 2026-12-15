@@ -154,11 +154,16 @@ fingerprint is outdated; it removes only with `apply=1`.
   root (Apache binds, then serves as its daemon user and writes nothing there). A `docker run` setup starts itself
   passes `--user` unless it mounts nothing writable. `tests/test_service_users.py` checks every compose file of
   `docker/docker/` and every `docker run` of `docker/*.py`, so a new service or command is held to it unlisted.
+- **Optional QA configuration.** PHP lint, Psalm, PHPStan, PHP CS Fixer and Semgrep use the project's files
+  under `config/<tool>/` when present. The tool image supplies each missing default under `/opt`. In
+  `ENV=test`, setup omits empty directories and mounts populated ones read-only. The runner can read the
+  defaults even when the only writable mount holds reports. A writable project directory receives missing
+  defaults on first use. Accepting findings with php-lint, Psalm or Semgrep requires that writable mount.
 - **Psalm taint analysis** (`SERVICES=php-psalm`, `docker/docker/php-psalm/`): one image (Psalm PHAR pinned by
   `PSALM_VERSION` + `PSALM_SHA256`, run on `PSALM_PHP_VERSION`) analyses the code for the project's `PHP_VERSION`.
-  The shop is read-only, no network; the project's `config/psalm/` (`psalm.xml`, `baseline.xml`, seeded once) is
-  the only writable project input, reports and cache go to `.generated/psalm/` (created by the runner, owned by
-  the developer). Each run generates `class X extends XCore {}` for the core classes the shop does not override
+  The container reads the shop offline through a read-only mount. Psalm and the reason check use the same
+  baseline even when the project only provides `psalm.xml`. Reports and cache go to `.generated/psalm/`.
+  Each run generates `class X extends XCore {}` for the core classes the shop does not override
   as code (an extraFiles directory, not a stub: a stub class whose parent is a project override is never
   analysed), and setup's `stubs/prestashop.phpstub` adds the taint sources, sinks and escapers on the `*Core`
   classes. Every baseline entry carries a `<!-- reason: … -->`; `make psalm` fails without one.

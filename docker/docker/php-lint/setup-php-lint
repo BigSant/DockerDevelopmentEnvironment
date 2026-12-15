@@ -45,16 +45,16 @@ function seed(): void
     if (!str_contains($mounts, ' ' . CONFIG . ' ')) {
         echo "[warn] The environment repository has no config/php-lint/: the default scope runs and nothing is kept. "
             . "Create the directory to own the scope and the baseline.\n";
-    }
-    if (!is_dir(CONFIG) && !@mkdir(CONFIG, 0777, true)) {
-        fail('cannot create ' . CONFIG);
+        return;
     }
     if (!is_writable(CONFIG)) {
         return;
     }
     foreach (['scope.txt', 'baseline.json'] as $name) {
         if (!is_file(CONFIG . "/$name")) {
-            copy(DEFAULTS . "/$name", CONFIG . "/$name");
+            if (!copy(DEFAULTS . "/$name", CONFIG . "/$name")) {
+                fail("Cannot initialize config/php-lint/$name");
+            }
             echo "[init] Generated $name in config/php-lint/ of the environment repository\n";
         }
     }
@@ -256,8 +256,11 @@ function write_baseline(array $entries): void
         <=> [$b['php'], $b['path'], $b['check'], $b['rule'], $b['message']]);
     $entries = array_map(fn ($e) => ['php' => $e['php'], 'check' => $e['check'], 'rule' => $e['rule'],
         'path' => $e['path'], 'message' => $e['message'], 'reason' => $e['reason']], $entries);
-    file_put_contents(CONFIG . '/baseline.json', json_encode(['about' => ABOUT, 'accepted' => $entries],
-        JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n");
+    $json = json_encode(['about' => ABOUT, 'accepted' => $entries],
+        JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR) . "\n";
+    if (file_put_contents(CONFIG . '/baseline.json', $json) !== strlen($json)) {
+        fail('Could not write config/php-lint/baseline.json');
+    }
 }
 
 function report(bool $accept): int
@@ -269,6 +272,9 @@ function report(bool $accept): int
     $partial = is_file(OUT . '/targets.partial');
     if ($accept && $partial) {
         fail('make php-lint-baseline needs the whole scope (no paths)');
+    }
+    if ($accept && !is_writable(CONFIG)) {
+        fail('make php-lint-baseline requires a writable config/php-lint/ directory');
     }
     $files = count(file(OUT . '/targets.txt', FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) ?: []);
     $current = array_merge(syntax_findings($version), compatibility_findings($version));

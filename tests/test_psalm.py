@@ -109,12 +109,27 @@ class PsalmImageTest(unittest.TestCase):
         (self.work / 'config').mkdir()
         (self.work / 'cache').mkdir()
 
-    def make(self, target):
+    def make(self, target, access='rw'):
+        config = ['-v', f'{self.work / "config"}:/tmp/psalm/config:{access}'] if access else []
         return subprocess.run(['docker', 'run', '--rm', '--network', 'none', '--user', f'{os.getuid()}:{os.getgid()}',
                                '-e', 'PSALM_PHP_VERSION_TARGET=8.1',
-                               '-v', f'{self.shop}:/var/www/html:ro', '-v', f'{self.work / "config"}:/tmp/psalm/config',
+                               '-v', f'{self.shop}:/var/www/html:ro', *config,
                                '-v', f'{self.work / "cache"}:/tmp/psalm/cache', '--entrypoint', 'make', IMAGE, target],
                               capture_output=True, text=True, timeout=600)
+
+    def test_without_writable_config_taint_uses_the_shipped_baseline(self):
+        config = self.work / 'config'
+        shutil.copyfile(ROOT / 'docker/config/psalm/psalm.xml', config / 'psalm.xml')
+        for access in (None, 'ro'):
+            with self.subTest(access=access):
+                result = self.make('taint', access)
+                self.assertNotEqual(result.returncode, 0, 'the fixture has known taint findings')
+                self.assertNotIn('cannot read the baseline', result.stdout + result.stderr)
+                self.assertTrue(json.loads((self.work / 'cache/taint-report.json').read_text()))
+                denied = self.make('baseline', access)
+                self.assertNotEqual(denied.returncode, 0)
+                self.assertIn('writable config/psalm/', denied.stderr)
+                self.assertFalse((config / 'baseline.xml').exists())
 
     def test_taint_finds_the_flows_then_the_baseline_accepts_them_with_reasons(self):
         source = (self.shop / 'modules/prdemo/controllers/front/flows.php').read_text().splitlines()

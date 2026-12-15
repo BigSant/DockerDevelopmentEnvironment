@@ -5,6 +5,7 @@ CACHE=/tmp/psalm/cache
 REASONS=php /opt/psalm/baseline-reasons.php
 # The accepted issues, each with its reason (config/psalm/baseline.xml).
 BASELINE=$(CONFIG)/baseline.xml
+READ_BASELINE=$(or $(wildcard $(BASELINE)),/opt/psalm/baseline.xml)
 # One thread by default: the taint graph is joined in one process, more threads only add memory.
 THREADS ?= 1
 REPORTS=--threads=$(THREADS) --report=$(CACHE)/taint-report.json --report=$(CACHE)/taint-report.txt
@@ -18,7 +19,7 @@ KILLED=if [ "$$status" = 9 ] || [ "$$status" = 137 ]; then echo "[error] Psalm w
 # analyses 0 files or produces no valid report (never a false green pass).
 taint:
 	@rm -f $(CACHE)/taint-report.json $(CACHE)/taint-report.txt $(CACHE)/taint-run.log $(CACHE)/taint-exit; \
-	status=0; $(ENTRY_PATH) --taint-analysis --no-progress --use-baseline=$(BASELINE) $(REPORTS) > $(CACHE)/taint-run.log 2>&1 || status=$$?; \
+	status=0; $(ENTRY_PATH) --taint-analysis --no-progress --use-baseline=$(READ_BASELINE) $(REPORTS) > $(CACHE)/taint-run.log 2>&1 || status=$$?; \
 	cat $(CACHE)/taint-run.log; \
 	$(KILLED) \
 	if [ "$$status" = 0 ] && grep -q 'No files analyzed' $(CACHE)/taint-run.log; then \
@@ -27,7 +28,7 @@ taint:
 	if [ "$$status" = 0 ] && [ ! -s "$(CACHE)/taint-report.json" ]; then \
 		echo "[error] Psalm exited 0 without writing taint-report.json"; status=1; \
 	fi; \
-	$(REASONS) check $(BASELINE) || status=1; \
+	$(REASONS) check $(READ_BASELINE) || status=1; \
 	echo $$status > $(CACHE)/taint-exit || exit 1; \
 	echo "[report] taint-report.json, taint-report.txt in .generated/psalm/ of the environment repository"; \
 	exit $$status
@@ -35,6 +36,8 @@ taint:
 # Accept the current findings: config/psalm/baseline.xml is rewritten from this run, each entry keeping the
 # reason it had; a new entry gets "reason: TODO" until someone writes why it is safe.
 baseline:
+	@grep -q ' $(CONFIG) rw[, ]' /proc/self/mountinfo && test -w $(CONFIG) || \
+		{ echo '[error] make psalm-baseline requires a writable config/psalm/ directory' >&2; exit 1; }
 	@rm -f $(CACHE)/baseline.generated.xml
 	@$(ENTRY_PATH) --taint-analysis --no-progress --threads=$(THREADS) --set-baseline=$(CACHE)/baseline.generated.xml \
 		--use-baseline=$(CACHE)/baseline.generated.xml > $(CACHE)/baseline.log 2>&1 || true
@@ -44,10 +47,10 @@ baseline:
 
 # The accepted issues without a reason.
 reasons:
-	@$(REASONS) check $(BASELINE)
+	@$(REASONS) check $(READ_BASELINE)
 
 # Graphviz DOT of every tainted flow, for a closer look at one.
 graph:
-	$(ENTRY_PATH) --taint-analysis --no-progress --use-baseline=$(BASELINE) --dump-taint-graph=$(CACHE)/taint-graph.dot
+	$(ENTRY_PATH) --taint-analysis --no-progress --use-baseline=$(READ_BASELINE) --dump-taint-graph=$(CACHE)/taint-graph.dot
 
 .PHONY: taint baseline reasons graph

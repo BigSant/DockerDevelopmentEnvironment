@@ -4,24 +4,16 @@ set -e
 CONFIG=/tmp/psalm/config
 CACHE=/tmp/psalm/cache
 
-mkdir -p "$CONFIG" "$CACHE/prestashop"
+mkdir -p "$CACHE/prestashop"
+# The Makefile selects baseline.xml independently for both Psalm and the reason check.
 if ! grep -q " $CONFIG " /proc/self/mountinfo; then
     echo "[warn] The environment repository has no config/psalm/: the default psalm.xml runs and nothing is kept." \
          "Create the directory to own the configuration and the baseline."
-fi
-# Seed the defaults into the mounted config directory once; the project then owns and may change them.
-# When config/psalm/ is mounted read-only (ENV=test) and lacks a file, assemble a throwaway config under $CACHE.
-if [ ! -w "$CONFIG" ] && { [ ! -f "$CONFIG/psalm.xml" ] || [ ! -f "$CONFIG/baseline.xml" ]; }; then
-    EFFECTIVE="$CACHE/config"
-    mkdir -p "$EFFECTIVE"
-    for file in psalm.xml baseline.xml; do
-        if [ -f "$CONFIG/$file" ]; then
-            cp "$CONFIG/$file" "$EFFECTIVE/$file"
-        else
-            cp "/opt/psalm/$file" "$EFFECTIVE/$file"
-        fi
-    done
-    CONFIG="$EFFECTIVE"
+    CONFIG=/opt/psalm
+elif [ ! -w "$CONFIG" ] || ! grep -q " $CONFIG rw[, ]" /proc/self/mountinfo; then
+    if [ ! -f "$CONFIG/psalm.xml" ]; then
+        CONFIG=/opt/psalm
+    fi
 else
     for file in psalm.xml baseline.xml; do
         if [ ! -f "$CONFIG/$file" ]; then

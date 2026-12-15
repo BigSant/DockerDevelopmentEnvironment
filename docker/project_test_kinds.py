@@ -299,9 +299,8 @@ def selected(given, *names):
 def with_tool(project, service):
     """The project with a QA tool's container (php-phpstan, php-psalm, php-lint) enabled for this run when SERVICES
     leaves it out: make test kind= supplies the kind's container (a tool profile, run --rm, never started by up)."""
-    # In writable environments the tool seeds its configuration (scope, baseline, psalm.xml) into config/<tool>/: create
-    # it as the developer's directory, not root's. In ENV=test config/<tool>/ is read-only (SETUP_QA_CONFIG_ACCESS=ro),
-    # so creating an empty directory would mount it :ro and prevent the tool from seeding its container-local defaults.
+    # Local tools seed missing files into a developer-owned config directory.
+    # TEST reads project overrides and uses image defaults for missing files.
     if project.environment != 'test':
         folder = {'php-lint': 'php-lint', 'php-phpstan': 'phpstan', 'php-psalm': 'psalm'}[service]
         (Path(project.process_env['PROJECT_CONFIG_DIRECTORY']) / folder).mkdir(parents=True, exist_ok=True)

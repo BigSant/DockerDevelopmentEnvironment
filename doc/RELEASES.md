@@ -13,6 +13,10 @@ change (say how). An empty section still releases a patch.
 
 ## Unreleased (minor)
 
+- Run PHP lint, PHPStan, Psalm, Semgrep and PHP CS Fixer with image defaults when a project omits some or all
+  configuration files. TEST mounts project settings read-only, including PHPStan's alternate PrestaShop
+  check. Rebuild the affected tool images to pick up the fix. Existing project overrides take precedence.
+
 - `make test-prepare backup=FILE backup_kind=db` loads all tables of a full backup into the isolated
   test database. `db-short` and the default retain the registry filter. Both keep `TEST_ANONYMIZE`
   and after-import hooks. The capability is `test-backup-kind-v1`.

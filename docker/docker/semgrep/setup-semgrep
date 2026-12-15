@@ -39,7 +39,9 @@ def seed():
     if not mounted:
         print('[warn] The environment repository has no config/semgrep/: the default scope runs and nothing is kept. '
               'Create the directory to own the scope, project rules and the baseline.')
-    CONFIG.mkdir(parents=True, exist_ok=True)
+        return
+    if not os.access(CONFIG, os.W_OK):
+        return
     for name in ('scope.txt', 'baseline.yml'):
         if not (CONFIG / name).exists():
             shutil.copyfile(DEFAULTS / name, CONFIG / name)
@@ -60,7 +62,8 @@ def scope(paths):
     """(files, roots): the files of the given paths, or of scope.txt's globs, without the ! patterns. The walk is
     done here and pruned at an excluded directory: semgrep would stat a module's whole vendor/ before excluding it."""
     includes, excludes = [], []
-    for raw in SCOPE.read_text().splitlines():
+    source = SCOPE if SCOPE.is_file() else DEFAULTS / SCOPE.name
+    for raw in source.read_text().splitlines():
         line = raw.split('#', 1)[0].strip()
         if line.startswith('!'):
             excludes.append(line[1:].strip())
@@ -128,11 +131,10 @@ def key(entry):
 
 
 def read_baseline():
-    if not BASELINE.is_file():
-        return []
+    source = BASELINE if BASELINE.is_file() else DEFAULTS / BASELINE.name
     from ruamel.yaml import YAML
     try:
-        entries = YAML(typ='safe').load(BASELINE.read_text()) or []
+        entries = YAML(typ='safe').load(source.read_text()) or []
     except Exception as error:  # the parser's own message names the line
         raise SystemExit(f'[error] config/semgrep/baseline.yml is not valid YAML: {error}')
     if not isinstance(entries, list) or not all(isinstance(e, dict) and {'rule', 'path', 'code'} <= set(e) for e in entries):
@@ -213,6 +215,9 @@ def main(argv):
     if argv[:1] == ['scan']:
         return scan(argv[1:])
     if argv == ['baseline']:
+        if not os.access(CONFIG, os.W_OK):
+            print('[error] make semgrep-baseline requires a writable config/semgrep/ directory', file=sys.stderr)
+            return 2
         return baseline()
     print(__doc__, file=sys.stderr)
     return 2

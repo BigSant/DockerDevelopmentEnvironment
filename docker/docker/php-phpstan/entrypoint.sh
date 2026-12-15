@@ -3,13 +3,13 @@
 CONFIG=/tmp/phpstan/config/phpstan.neon
 # Copy phpstan.neon to mounted volume if it doesn't exist yet (unless mounted read-only)
 if [ ! -f "$CONFIG" ]; then
-    if [ -w /tmp/phpstan/config ]; then
-        cp /opt/phpstan/phpstan.neon "$CONFIG"
+    if [ -w /tmp/phpstan/config ] && grep -q ' /tmp/phpstan/config rw[, ]' /proc/self/mountinfo; then
+        cp /opt/phpstan/phpstan.neon "$CONFIG" || exit 1
         # stderr: stdout is the JSON report of make test kind=phpstan
         echo "[init] Generated phpstan.neon in /tmp/phpstan/config/" >&2
     else
         CONFIG=/opt/phpstan/phpstan.neon
-        echo "[info] /tmp/phpstan/config/ is read-only; using default phpstan.neon" >&2
+        echo "[info] Using the default phpstan.neon" >&2
     fi
 fi
 # make phpstan ps=<version>: the project's configuration as it is, with its own cache directory and without failing on

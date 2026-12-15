@@ -27,5 +27,5 @@ services:
       - network_app
     volumes:
       - ${PROJECT_WEB_DIRECTORY}:/var/www/html/
-      - ${PROJECT_CONFIG_DIRECTORY}/php-cs/:/tmp/php-cs-fixer/config/
+      - ${PROJECT_CONFIG_DIRECTORY}/php-cs/:/tmp/php-cs-fixer/config/:${SETUP_QA_CONFIG_ACCESS:-rw}
       - ${PROJECT_DATA_DIRECTORY}/php-cs/:/tmp/php-cs-fixer/cache/
