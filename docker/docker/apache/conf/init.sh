@@ -59,6 +59,27 @@ if [[ "$PRODUCT_IMAGE_FALLBACK" == on ]]; then
   fi
   export SETUP_NO_PICTURE_LANG="${no_picture:-en}"
   echo "[init] Product image fallback: on (img/p/${SETUP_NO_PICTURE_LANG}-default-<type>.jpg)"
+  # The folders the media set leaves out (MEDIA_SET_EXCLUDE entries ending in /, * within one name): a missing
+  # image there gets the shop's original "no picture" image, else 404, from Apache instead of the shop's index.php.
+  # The folder itself is usually missing in the copy, so the rules match the URL in the vhost, not a <Directory>.
+  read -r -a entries <<< "${MEDIA_SET_EXCLUDE:-}"
+  folders=()
+  for entry in "${entries[@]}"; do
+    [[ "$entry" == */ && "$entry" =~ ^/?[A-Za-z0-9_.*/-]+$ ]] || continue
+    entry="${entry#/}"; entry="${entry%/}"; entry="${entry//./\\.}"
+    folders+=("${entry//\*/[^/]*}")
+  done
+  media_conf=/usr/local/apache2/conf/setup.vhost.d/media-set-fallback.conf
+  if (( ${#folders[@]} )); then
+    pattern="^/(?:$(IFS='|'; echo "${folders[*]}"))/.+\\.(?:jpe?g|png|gif|webp|avif|svg)$"
+    printf '%s\n' \
+      'RewriteCond %{DOCUMENT_ROOT}%{REQUEST_URI} !-f' \
+      "RewriteCond %{DOCUMENT_ROOT}/img/p/${SETUP_NO_PICTURE_LANG}.jpg -f" \
+      "RewriteRule \"${pattern}\" %{DOCUMENT_ROOT}/img/p/${SETUP_NO_PICTURE_LANG}.jpg [L]" \
+      'RewriteCond %{DOCUMENT_ROOT}%{REQUEST_URI} !-f' \
+      "RewriteRule \"${pattern}\" - [R=404,L]" > "$media_conf"
+    echo "[init] Media set fallback: ${#folders[@]} excluded folder(s) answered from img/p/${SETUP_NO_PICTURE_LANG}.jpg"
+  fi
 fi
 
 # ── Start Apache ──────────────────────────────────────────────────────────────

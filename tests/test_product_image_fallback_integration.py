@@ -43,7 +43,7 @@ FILES = {
 
 @unittest.skipUnless(APACHE and CLIENT, 'Set SETUP_APACHE_PRESTASHOP_TEST_IMAGE and SETUP_NGINX_TEST_IMAGE (curl client)')
 class ProductImageFallbackIntegrationTest(unittest.TestCase):
-    def start(self, fallback, files=FILES):
+    def start(self, fallback, files=FILES, media_set_exclude=''):
         scratch = ROOT / '.test-work'
         scratch.mkdir(exist_ok=True)
         temporary = tempfile.TemporaryDirectory(dir=scratch)
@@ -58,7 +58,7 @@ class ProductImageFallbackIntegrationTest(unittest.TestCase):
         name = 'setup-apache-' + uuid.uuid4().hex[:8]
         subprocess.run(['docker', 'run', '-d', '--rm', '--name', name, '-v', f'{docroot}:/var/www/html:ro',
                         '-e', 'TZ=UTC', '-e', 'SETUP_ENV=local', '-e', 'PROJECT_NAME=demo', '-e', 'DOMAIN=demo.local',
-                        '-e', f'PRODUCT_IMAGE_FALLBACK={fallback}', APACHE,
+                        '-e', f'PRODUCT_IMAGE_FALLBACK={fallback}', '-e', f'MEDIA_SET_EXCLUDE={media_set_exclude}', APACHE,
                         '/usr/local/bin/init.sh', 'demo.local', '/', 'local'], check=True, capture_output=True)
         self.addCleanup(subprocess.run, ['docker', 'rm', '-f', name], capture_output=True)
         return name
@@ -98,8 +98,28 @@ class ProductImageFallbackIntegrationTest(unittest.TestCase):
         self.assertEqual(self.get(name, '/img/p/3/4/34.jpg'), ('200', 'lt original\n'))
         self.assertEqual(self.get(name, '/12-home_default/a-product.jpg'), ('200', 'real 12 home\n'))
 
+    def test_on_answers_a_missing_image_in_a_folder_the_media_set_leaves_out(self):
+        files = {**FILES, 'img/cms/kept.jpg': 'real cms\n', 'img/c/3.jpg': 'real category\n'}
+        exclude = 'invoices/ img/cms/ img/prlookbook/ modules/*/images/ img/*.png trans.php'
+        name = self.start('on', files, exclude)
+        self.assertEqual(self.get(name, '/img/cms/kept.jpg'), ('200', 'real cms\n'))
+        self.assertEqual(self.get(name, '/img/cms/Blog/gone.webp'), ('200', 'no picture original\n'))
+        # The folder itself is not in the copy.
+        self.assertEqual(self.get(name, '/img/prlookbook/0c84.jpg'), ('200', 'no picture original\n'))
+        self.assertEqual(self.get(name, '/modules/primageslider/images/slider-1-2.png'), ('200', 'no picture original\n'))
+        # Not a folder the media set leaves out, or not an image: the shop's own rules as before.
+        self.assertEqual(self.get(name, '/img/c/3.jpg'), ('200', 'real category\n'))
+        self.assertNotEqual(self.get(name, '/img/c/4.jpg')[1], 'no picture original\n')
+        self.assertNotEqual(self.get(name, '/img/cms/notes.txt')[1], 'no picture original\n')
+
+    def test_on_answers_404_in_a_left_out_folder_when_the_shop_has_no_original_no_picture_image(self):
+        files = {k: v for k, v in FILES.items() if k != 'img/p/en.jpg'}
+        name = self.start('on', files, 'img/cms/')
+        self.assertEqual(self.get(name, '/img/cms/gone.jpg')[0], '404')
+
     def test_off_leaves_a_missing_image_to_the_shop(self):
-        name = self.start('off')
+        name = self.start('off', media_set_exclude='img/cms/')
+        self.assertNotEqual(self.get(name, '/img/cms/gone.jpg')[1], 'no picture original\n')
         self.assertEqual(self.get(name, '/12-home_default/a-product.jpg'), ('200', 'real 12 home\n'))
         # Left to the shop's own rules: its img/.htaccess denies the folder a missing image maps to (403), as on a
         # server without the fallback; an existing image is served.

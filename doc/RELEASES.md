@@ -13,6 +13,12 @@ change (say how). An empty section still releases a patch.
 
 ## Unreleased (minor)
 
+- **`PRODUCT_IMAGE_FALLBACK=on` also answers a missing image in a folder the media set leaves out.** Each
+  `MEDIA_SET_EXCLUDE` entry ending in `/` (`*` within one name) gets the shop's original "no picture" image
+  (`img/p/en.jpg`, or the language `PRODUCT_IMAGE_FALLBACK` picks) straight from Apache, else 404, instead of a
+  PrestaShop 404 page per image (5 to 8 s each on LONAS). The rules match the URL in the vhost, so a folder missing
+  from the copy is covered too. Rebuild the webserver image; projects with their own rule for this can drop it.
+
 - Run PHP lint, PHPStan, Psalm, Semgrep and PHP CS Fixer with image defaults when a project omits some or all
   configuration files. TEST mounts project settings read-only, including PHPStan's alternate PrestaShop
   check. Rebuild the affected tool images to pick up the fix. Existing project overrides take precedence.
