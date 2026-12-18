@@ -120,15 +120,15 @@ def prepare_tests(project, dataset='dev', dump=None, media=None, backup=None, ba
         from database_anonymise import mode
         scope = mode(project)
         print(f'==> importing backup {backup} into {test.settings["DATABASE_NAME"]} (TEST_ANONYMIZE={scope})', flush=True)
-        plan = plan_load(test, dump=backup, skip=backup_kind != 'db', interactive=False)
+        plan = plan_load(test, dump=backup, skip=backup_kind != 'db', interactive=False, strict=False)
         plan.anonymise = scope != 'off'
         run_load(test, plan)
         record_source(project, 'backup', backup, backup_kind)
     elif dump:
-        # The dump replaces the data set: its tables are classified first (no question asked), then the
+        # The dump replaces the data set: an unclassified table is named, not a stop (no question asked), then the
         # after-import SQL of common/ and test/ runs as after make db-import.
         print(f'==> importing {dump} into {test.settings["DATABASE_NAME"]}', flush=True)
-        run_load(test, plan_load(test, dump=dump, interactive=False))
+        run_load(test, plan_load(test, dump=dump, interactive=False, strict=False))
         record_source(project, 'dump', dump)
     else:
         print(f'==> loading data set {dataset} into {test.settings["DATABASE_NAME"]}', flush=True)

@@ -844,13 +844,13 @@ class TestPrepareDumpTest(unittest.TestCase):
                 plan = SimpleNamespace(anonymise=False)
                 with patch("database_load.plan_load", return_value=plan) as load:
                     project_testing.prepare_tests(local, backup=str(dump), backup_kind=kind)
-                load.assert_called_once_with(test, dump=str(dump), interactive=False, skip=kind != "db")
+                load.assert_called_once_with(test, dump=str(dump), interactive=False, skip=kind != "db", strict=False)
                 self.assertTrue(plan.anonymise)
                 source = json.loads((directory / project_testing.SOURCE_FILE).read_text())
                 self.assertEqual((source["backup_kind"], source["anonymised"]), (kind or "db-short", "contacts"))
             with self.assertRaisesRegex(ValueError, "requires backup"):
                 project_testing.prepare_tests(local, backup_kind="db")
-        self.assertEqual(planned, [{"dump": str(dump), "interactive": False}] * 2 + [{"dataset": "demo", "replace": True}])
+        self.assertEqual(planned, [{"dump": str(dump), "interactive": False, "strict": False}] * 2 + [{"dataset": "demo", "replace": True}])
         with self.assertRaisesRegex(ValueError, "dump= needs"):
             project_testing.prepare_tests(local, "dev", dump="")
 

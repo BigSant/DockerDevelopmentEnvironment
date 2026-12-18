@@ -149,8 +149,11 @@ class DumpScanner:
         return {"size": self.size, "schemas": set(self.schemas), "tables": tables}
 
 
-def check_dump_tables(project, dump, ask=input, interactive=None):
-    """An unclassified table stops the import: classify it in a terminal, or fail with suggestions."""
+def check_dump_tables(project, dump, ask=input, interactive=None, strict=True):
+    """An unclassified table stops the import: classify it in a terminal, or fail with suggestions.
+
+    strict=False (make test-prepare): the tables are named with suggestions and loaded; the registry is completed
+    where the system is developed (the commit hook, schema-resolve, make db-import)."""
     if not project.settings.get("SCHEMA_DIRECTORY"):
         return
     from database_registry import load, resolve, unknown_tables
@@ -160,6 +163,13 @@ def check_dump_tables(project, dump, ask=input, interactive=None):
     tables = scan_dump(Path(dump), main_schema(project), progress_meter())["tables"]
     unknown = unknown_tables(entries, tables)
     if not unknown:
+        return
+    if not strict:
+        from database_registry import guess
+        print(f"Warning: the dump has tables the registry does not classify ({len(unknown)}); they are loaded "
+              "(anonymised as faker, or emptied where empty is suggested, when TEST_ANONYMIZE asks):")
+        for table in unknown:
+            print(f"  {table:<48} suggested: {' '.join(guess(table, tables[table]))}")
         return
     print(f"The dump has tables the registry does not classify ({len(unknown)}); the import stops before loading anything.")
     resolve(project, ask, interactive, tables=unknown, columns={table: tables[table] for table in unknown})
