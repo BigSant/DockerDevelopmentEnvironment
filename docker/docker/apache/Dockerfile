@@ -10,7 +10,7 @@ RUN echo 'Include /usr/local/apache2/conf/httpd.custom.conf' >> /usr/local/apach
 # Profile-specific Apache config (PROFILE=prestashop|akeneo|"").
 # Copy the whole profile tree, then apply only the file that exists for the selected
 # profile. IncludeOptional + the always-present empty dir mean PROFILE="" is a no-op.
-RUN mkdir -p /usr/local/apache2/conf/profile/
+RUN mkdir -p /usr/local/apache2/conf/profile/ /usr/local/apache2/conf/setup.vhost.d/
 COPY /profile/ /tmp/profile/
 RUN if [ -n "${PROFILE}" ] && [ -s "/tmp/profile/${PROFILE}/apache/conf/httpd.custom.conf" ]; then \
         cp "/tmp/profile/${PROFILE}/apache/conf/httpd.custom.conf" /usr/local/apache2/conf/profile/httpd.custom.conf; \

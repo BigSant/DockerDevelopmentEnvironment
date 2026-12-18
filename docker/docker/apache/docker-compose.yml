@@ -30,6 +30,7 @@ services:
       DOMAIN: ${DOMAIN}
       HTTP_FORCE_HTTPS: ${HTTP_FORCE_HTTPS:-off}
       PRODUCT_IMAGE_FALLBACK: ${PRODUCT_IMAGE_FALLBACK:-off}
+      MEDIA_SET_EXCLUDE: ${MEDIA_SET_EXCLUDE:-}
       CACHE_MODE: ${CACHE_MODE:-off}
     depends_on:
       php-fpm:
