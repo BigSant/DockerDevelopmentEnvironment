@@ -206,6 +206,7 @@ Papildomos schemos ([papildomos schemos](#papildomos-schemos)) SQL dėk į tos s
 - Importas vykdomas kaip DB root, nes dump'uose būna `DEFINER` ar GTID eilučių.
 - Vienoje aplinkoje vienu metu gali vykti tik vienas importas.
 - **Nežinoma lentelė sustabdo importą.** Terminale `make db-import` paklausia apie kiekvieną tokią lentelę (kaip `schema-resolve`, su tais pačiais masiniais atsakymais `I`/`N`/`S` ir `i*`/`n*`/…), įrašo sprendimą į `database/table-registry.txt` ir tęsia. Be terminalo (IDE, pipeline) ir `make db-import-plan` parodo lenteles su siūloma klasifikacija ir baigiasi klaida. Setup'o lentelė `setup_migrations` registro nereikalauja.
+- **`make test-prepare` (`backup=`, `dump=`, Server OPS testų sesijos) nesustoja.** Neklasifikuotas lenteles jis išvardija su siūloma klasifikacija ir užkelia. Kai `TEST_ANONYMIZE` yra `contacts` ar `full`, tokia lentelė išvaloma, jei siūloma `empty` (cache, logai, likučiai), kitaip anonimizuojama kaip `faker`. Registrą papildo commit hook'as ir `schema-resolve` ten, kur sistema kuriama.
 
 ## E. Migracijos
 

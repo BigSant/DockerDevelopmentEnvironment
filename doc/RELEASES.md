@@ -13,6 +13,14 @@ change (say how). An empty section still releases a patch.
 
 ## Unreleased (minor)
 
+- **`make test-prepare` no longer stops on a table the registry does not classify.** A test copy from a server
+  backup (`backup=`, Server OPS `--db=backup:`) or a dump (`dump=`) names such tables with schema-resolve's
+  suggestion and loads them; a new module on the shop no longer blocks every test session until the registry is
+  completed. With `TEST_ANONYMIZE=contacts|full` such a table is emptied where `empty` is suggested (cache, logs,
+  leftovers) and otherwise anonymised as `faker`; before, the anonymiser left it untouched. The commit hook,
+  `make db-import`, `schema-resolve` and data-set builds still stop on it: the registry is completed where the
+  system is developed.
+
 - **`PRODUCT_IMAGE_FALLBACK=on` also answers a missing image in a folder the media set leaves out.** Each
   `MEDIA_SET_EXCLUDE` entry ending in `/` (`*` within one name) gets the shop's original "no picture" image
   (`img/p/en.jpg`, or the language `PRODUCT_IMAGE_FALLBACK` picks) straight from Apache, else 404, instead of a

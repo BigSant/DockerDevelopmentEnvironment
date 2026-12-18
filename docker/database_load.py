@@ -47,7 +47,7 @@ class LoadPlan:
 
 
 def plan_load(project, dump=None, dataset=None, fixtures=None, skip=False, replace=False, ask=input,
-              interactive=None):
+              interactive=None, strict=True):
     """Check a load before it touches the database: a dump (with optional fixtures), a data set (with its
     fixtures) or fixtures alone. Every file is read, every hook rendered and every dump table classified."""
     if dump is not None and dataset is not None:
@@ -55,7 +55,7 @@ def plan_load(project, dump=None, dataset=None, fixtures=None, skip=False, repla
     if not project.settings['DATABASE_NAME']:
         raise ValueError('DATABASE_NAME is required for a load')
     if dump is not None:
-        plan = plan_dump(project, dump, ask, interactive)
+        plan = plan_dump(project, dump, ask, interactive, strict)
         plan.skip = skip_rule(project) if skip else None
         if fixtures is not None:
             from database_fixtures import plan_fixtures
@@ -78,7 +78,7 @@ def plan_load(project, dump=None, dataset=None, fixtures=None, skip=False, repla
     return plan
 
 
-def plan_dump(project, dump, ask=input, interactive=None):
+def plan_dump(project, dump, ask=input, interactive=None, strict=True):
     if not dump:
         raise ValueError("Specify a dump with file=/path/to/dump.sql")
     source = Path(dump).resolve()
@@ -99,8 +99,8 @@ def plan_dump(project, dump, ask=input, interactive=None):
         if foreign:
             raise ValueError(f"The dump switches to schemas outside DATABASE_NAME and DATABASE_EXTRA_SCHEMAS: "
                              f"{', '.join(foreign)}; nothing was imported")
-    # Every dump table must be classified before anything is loaded; interactive may ask for it.
-    check_dump_tables(project, source, ask, interactive)
+    # Every dump table must be classified before anything is loaded (strict=False: only named); interactive may ask.
+    check_dump_tables(project, source, ask, interactive, strict)
     return LoadPlan('dump', dump=source, hooks=hooks, size=scan["size"] or source.stat().st_size)
 
 

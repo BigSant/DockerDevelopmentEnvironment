@@ -427,7 +427,8 @@ fingerprint is outdated; it removes only with `apply=1`.
   move, no migration); every reader follows the manifest by table name.
 - `table-registry.txt` (project first, then `database-profile/<profile>/`): every table has
   `group base-rule(full|slice|faker|empty|drop) live-rule(import|skip)`. Unknown tables stop commits,
-  imports and data-set builds; `make schema-resolve` classifies them. The backup UI lists every table,
+  imports and data-set builds; `make schema-resolve` classifies them. `make test-prepare` only names them and loads
+  them (`strict=False`); its anonymiser treats one as `faker`, or empties it where `guess` suggests `empty`. The backup UI lists every table,
   the profile's too, and saving a profile table with other values writes the project's own line.
 - Migrations (`database/migrations/*.sql`) are idempotent: `CREATE TABLE IF NOT EXISTS`, columns and
   keys only after an information_schema check, drops guarded the same way; changed keys and table

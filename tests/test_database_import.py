@@ -291,6 +291,18 @@ class ImportSequenceTest(ImportFixture):
         with contextlib.redirect_stdout(io.StringIO()), self.assertRaisesRegex(ValueError, "1 tables are not classified"):
             check_dump_tables(self.project, self.dump, ask=lambda prompt: next(answers), interactive=True)
 
+    def test_a_test_import_names_an_unclassified_table_and_goes_on(self):
+        self.project.settings.update(SCHEMA_DIRECTORY="database/schema", PROFILE="")
+        registry = self.root / "database/table-registry.txt"
+        registry.write_text("ps_orders orders full import\n")
+        self.dump.write_bytes(b"CREATE TABLE `ps_faq_topic` (`id` int);\nCREATE TABLE `zz_old` (`id_order` int);\n")
+        with contextlib.redirect_stdout(io.StringIO()) as output:
+            plan = plan_load(self.project, dump=str(self.dump), interactive=False, strict=False)
+        self.assertEqual(plan.kind, "dump")
+        self.assertIn("ps_faq_topic", output.getvalue())
+        self.assertIn("suggested: review empty skip", output.getvalue())
+        self.assertEqual(registry.read_text(), "ps_orders orders full import\n", "the registry is not written")
+
     def test_the_plan_classifies_every_dump_table_before_anything_loads(self):
         self.project.settings.update(SCHEMA_DIRECTORY="database/schema")
         (self.root / "database/table-registry.txt").write_text("ps_orders orders full import\n")

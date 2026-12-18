@@ -42,6 +42,13 @@ class AnonymiseTest(unittest.TestCase):
     def test_an_ip_address_column_stays_an_ip(self):
         self.assertIn('127.0.0.1', anonymised('ps_customer_message', 'ip_address', 'varchar', True, '`id`', None))
 
+    def test_an_unclassified_table_is_faker_or_empty_as_suggested(self):
+        from database_anonymise import table_rule
+        entries = [('ps_brand_line', 'config', 'full', 'import')]
+        self.assertEqual(table_rule(entries, 'ps_brand_line', {'email'}), 'full')
+        self.assertEqual(table_rule(entries, 'ps_faq_question', {'id', 'question'}), 'faker')
+        self.assertEqual(table_rule(entries, 'ps_parcel_history_log', {'id_order'}), 'empty')
+
     def test_configuration_secrets_are_cleared(self):
         sql = update_sql('ps_configuration', [('id_configuration', 'int', False, False), ('name', 'varchar', False, False),
                                                ('value', 'text', True, False)], ['id_configuration'], 'full', 'off', None)

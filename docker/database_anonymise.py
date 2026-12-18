@@ -79,9 +79,19 @@ def update_sql(table, columns, keys, rule, scope, password_key, lengths=None):
     return f'UPDATE {identifier(table)} SET {", ".join(sets)};\n' if sets else None
 
 
+def table_rule(entries, table, names):
+    """The registry's base rule. An unclassified table (make test-prepare loads it) is emptied where schema-resolve
+    would suggest empty (cache, logs, leftovers) and otherwise treated as faker: its personal columns are rewritten."""
+    from database_registry import classify, guess
+    entry = classify(entries, table)
+    if entry is not None:
+        return entry[2]
+    return 'empty' if guess(table, names)[1] == 'empty' else 'faker'
+
+
 def anonymise_database(project):
     """Rewrite the loaded copy by the registry; returns (mode, tables emptied, tables rewritten)."""
-    from database_registry import classify, load
+    from database_registry import SETUP_TABLES, load
     from database_schema import database_tables
     scope = mode(project)
     entries = load(project)
@@ -92,10 +102,9 @@ def anonymise_database(project):
     lengths = column_lengths(project)
     emptied, rewritten = [], []
     for table in sorted(database_tables(project)):
-        entry = classify(entries, table)
-        if entry is None:
-            continue  # setup's own tables (setup_migrations, setup_script_migrations)
-        rule = entry[2]
+        if table in SETUP_TABLES:
+            continue
+        rule = table_rule(entries, table, {column[0] for column in columns.get(table, [])})
         if rule in ('empty', 'drop'):
             project.database.execute(f'DELETE FROM {identifier(table)};\n')
             emptied.append(table)
