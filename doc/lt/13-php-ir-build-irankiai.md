@@ -159,7 +159,7 @@ Surinktą vietinį PHP image'ą galima patikrinti be aplikacijos ir DB. `setup` 
 
 ```bash
 python3 tests/build_php_image.py tests/fixtures/php-images/8.4.env
-SETUP_PHP_TEST_IMAGE=setup-php-image-test python3 -m unittest discover -s tests -p test_php_image_integration.py -v
+SETUP_PHP_TEST_IMAGE=setup-php-image-test python3 -m unittest discover -s tests -p 'test_php_image*_integration.py' -v
 ```
 
 Tikrinami privalomi plėtiniai, GD su JPEG/WebP/FreeType, PHP/FPM nustatymai ir įrankių veikimas su UID 1000. Tai image'ų, o ne konkrečios PrestaShop versijos ar modulių suderinamumo testai. Paruoštos versijos: `tests/fixtures/php-images/8.4.env` ir `8.5.env`.

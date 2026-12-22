@@ -13,6 +13,13 @@ change (say how). An empty section still releases a patch.
 
 ## Unreleased (minor)
 
+- **A project with its own Composer packages (`config/composer/`) can have a test session.** `make test-prepare` with
+  `TEST_SESSION=on` refused it, as `composer install` needs a network. Now setup fetches the archives the trusted
+  `composer.lock` names (GitHub archives of exact commits only) without scripts, plugins or any code of the session,
+  installs them without a network and gives the test copy their `vendor/`. The shop's own modules and themes are never
+  replaced. The command stops when the shop's `composer.json` or `composer.lock` differs from the project's, or a package
+  comes from elsewhere. Nothing changes for other projects, ENV=local or deploys.
+
 - **`make test-prepare` no longer stops on a table the registry does not classify.** A test copy from a server
   backup (`backup=`, Server OPS `--db=backup:`) or a dump (`dump=`) names such tables with schema-resolve's
   suggestion and loads them; a new module on the shop no longer blocks every test session until the registry is

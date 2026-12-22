@@ -106,17 +106,23 @@ def release_into_test(project, test):
     the shop, as make app-prepare does for ENV=local. The release is the one in this session's php-fpm image (built by
     make build from setup's Dockerfile and the official image or zip of PS_VERSION, its PS_RELEASE_SHA256 checked);
     the copy runs in a one-off confined ENV=test container, without a network, and replaces whatever the caller's shop
-    code had at those paths. Nothing for another profile or without PS_RELEASE=on."""
+    code had at those paths. A project with its own composer files (config/composer) gets their packages after that
+    (project_composer). Nothing for another profile, nor without PS_RELEASE=on or those files."""
     if not getattr(project, 'session', None):
         return False
     plan = plan_application(project, tracked=False)
-    if plan is None or project.settings.get('PS_RELEASE') != 'on':
+    if plan is None:
         return False
     commands, composer = plan
+    if not composer and project.settings.get('PS_RELEASE') != 'on':
+        return False
     if composer:
-        raise ValueError('config/composer/composer.json: composer install needs the network, which a test session\'s '
-                         'containers do not have; such a project cannot get a test session yet')
+        # Refused before the copy changes; the release never brings composer files the check would then read.
+        from project_composer import check_packages, install_packages
+        files = check_packages(project, test)
     if commands:
         print(f'==> PrestaShop {project.settings["PS_VERSION"]} release paths into the test copy', flush=True)
         test.run(['run', '--rm', '--no-deps', '--entrypoint', 'sh', 'php-fpm', '-c', ' && '.join(commands)])
+    if composer:
+        install_packages(test, files)
     return True
