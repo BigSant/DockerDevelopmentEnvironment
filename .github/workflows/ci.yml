@@ -110,7 +110,7 @@ jobs:
       - run: python3 tests/build_php_image.py "tests/fixtures/php-images/${PHP_BRANCH}.env"
         env:
           PHP_BRANCH: '${{ matrix.php }}'
-      - run: python3 -m unittest discover -s tests -p 'test_php_image_integration.py' -v
+      - run: python3 -m unittest discover -s tests -p 'test_php_image*_integration.py' -v
         env:
           SETUP_PHP_TEST_IMAGE: setup-php-image-test
   database:

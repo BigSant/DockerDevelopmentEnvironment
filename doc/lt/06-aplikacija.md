@@ -120,6 +120,25 @@ Pakeitus `PS_RELEASE` ar `PS_VERSION`, paleisk `make setup`.
 
 Jei projektas keičia branduolio priklausomybes, jo `composer.json` ir `composer.lock` laikomi aplinkos repozitorijoje `config/composer/`. `make setup` juos nukopijuoja į parduotuvę ir paleidžia `composer install` (stage/prod – be dev paketų). Tada release `vendor/` nekopijuojamas, net jei jis nurodytas `PS_RELEASE_PATHS`.
 
+**Testų sesijoje (`TEST_SESSION=on`)** konteineriai neturi tinklo, todėl `make test-prepare` tuos pačius paketus įdiegia
+trimis žingsniais:
+
+1. Atsiunčia `composer.lock` paketų archyvus. Šis konteineris turi tinklą, bet mato tik du projekto `config/composer/`
+   failus: jokio parduotuvės kodo, prisijungimų, Composer scriptų ar plugin'ų.
+2. Įdiegia juos be tinklo į atskirą katalogą. Leidžiamas tik `composer/installers` plugin'as, kuris modulius ir temas
+   sudeda į `modules/` ir `themes/`.
+3. Perkelia `vendor/` į testinę kopiją ir sugeneruoja autoload'ą. Parduotuvės moduliai ir temos neperrašomi, pridedami tik
+   trūkstami.
+
+Komanda sustoja su klaida, jei:
+
+- parduotuvės `composer.json` ar `composer.lock` skiriasi nuo `config/composer/`: pirma pakeisk juos aplinkos
+  repozitorijoje;
+- paketas yra ne GitHub archyvas su tiksliu commit'u (`path`, tik git šaltinis, kitas serveris);
+- paketas diegiamas ne į `vendor/`, `modules/` ar `themes/`.
+
+Dev paketai (`require-dev`) sesijoje nediegiami, kaip ir deploy'uje.
+
 ## Parduotuvės .gitignore
 
 Parduotuvės repozitorija laiko **kodą**, ir tik jį. Viskas, ką git ignoruoja, priklauso vienai iš kelių grupių ir yra

@@ -208,10 +208,38 @@ class SessionReleaseTest(unittest.TestCase):
             self.assertFalse(release_into_test(Project(self.app), Project(self.app)))
         run.assert_not_called()
 
-    def test_a_composer_project_is_refused_plainly(self):
+    def composer_files(self, lock):
         (self.app / 'config/composer').mkdir(parents=True)
         (self.app / 'config/composer/composer.json').write_text('{}\n')
-        with patch.object(Project, 'run') as run, self.assertRaisesRegex(ValueError, 'needs the network'):
+        (self.app / 'config/composer/composer.lock').write_text(lock)
+
+    def test_the_packages_of_a_composer_project_come_after_the_release_and_before_the_start(self):
+        self.composer_files('{"packages": []}\n')
+        order = []
+        def install(test, files):
+            order.append((test.environment, sorted(files)))
+        with patch('project_composer.install_packages', install), \
+                patch('project_health.start_project', lambda *a: order.append('start')), \
+                patch.object(Project, 'run', lambda project, arguments, *a, **k: order.append(arguments[0])), \
+                patch('project_bootstrap.prepare_host'), patch('database_load.plan_load'), patch('database_load.run_load'), \
+                patch('project_images.require_images'), contextlib.redirect_stdout(io.StringIO()):
+            from project_testing import prepare_tests
+            prepare_tests(Project(self.app))
+        packages = order.index(('test', ['composer.json', 'composer.lock']))
+        self.assertEqual(order[packages - 1], 'run', 'the release paths first')
+        self.assertLess(packages, order.index('start'))
+        # Also without the official release: composer.lock alone defines vendor/.
+        common = self.app / 'env/common.env'
+        common.write_text(common.read_text().replace('PS_RELEASE=on', 'PS_RELEASE=off')
+                          .replace(f'PS_RELEASE_PATHS={self.PATHS}', 'PS_RELEASE_PATHS='))
+        with patch('project_composer.install_packages') as installed, patch.object(Project, 'run') as run:
+            self.assertTrue(release_into_test(Project(self.app), Project(self.app, 'test')))
+        installed.assert_called_once()
+        run.assert_not_called()
+
+    def test_a_composer_project_that_cannot_be_installed_is_refused_before_the_copy_changes(self):
+        self.composer_files('{"packages": [{"name": "acme/x", "dist": {"type": "path", "url": "../x"}}]}\n')
+        with patch.object(Project, 'run') as run, self.assertRaisesRegex(ValueError, "acme/x comes from a 'path'"):
             release_into_test(Project(self.app), Project(self.app))
         run.assert_not_called()
 

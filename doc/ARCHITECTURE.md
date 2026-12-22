@@ -519,6 +519,29 @@ container is the one network container a session's test-prepare starts; it is na
 setup-server's budget does not count it (as `make e2e-install`'s). A session's ENV=local builds nothing (`make app-build`
 refuses there). `setup-capabilities` adds `app-build-v1`.
 
+**The project's Composer packages in a test session** (`project_composer`, called by `release_into_test`). ENV=local and a
+deploy run `composer install` on the shop itself, with a network; a session's copy is a caller's branch. `vendor/` of a
+project with `config/composer/` is therefore made from the trusted environment commit's `composer.json` and
+`composer.lock` alone, as a deploy does (`--no-dev`, optimised autoloader), in three one-off containers of ENV=test's PHP
+image with the session's confinement. First, before anything changes (`check_packages`): the shop's own `composer.json`
+and `composer.lock`, when it has them, must be the project's; every locked package must be a zip or tar archive of a
+40-hex commit on `api.github.com` or `codeload.github.com` (no `path`, source-only package, mirror or transport option).
+1. fetch, bridge network: `composer install --no-scripts --no-plugins` in a folder holding only those two files (Git
+   sources taken out, so nothing falls back to `git clone`), into `.generated/test/composer-cache/`. No code of the
+   caller, no credentials. Skipped when `.setup-fetched/` records sha256(image, composer.json, composer.lock).
+2. install, `--network none`, the cache mounted read-only (`COMPOSER_CACHE_READ_ONLY`; without it Composer ignores a cache
+   it cannot write): into `.generated/test/composer-stage/`, still without the caller's code. No scripts;
+   `composer/installers` is the only allowed plugin, because it puts `prestashop-module` and `prestashop-theme` packages
+   in `modules/` and `themes/`. A package that installs anywhere else is refused.
+3. merge, `--network none`, the stage read-only, the copy at `/var/www/html`: a module or theme folder the copy lacks is
+   added, one it has (or a link of that name) stays; the project's composer files are written; `composer dump-autoload`
+   scans the copy's own code into `vendor.setup-new`, which is renamed to `vendor/` last.
+`composer.json` as Composer reads it there has no `scripts` and of `config` only the platform and autoloader keys
+(`session_manifest`), so credentials, hosts and plugins named there have no effect. The cache lives in the session's
+clone: a second `make test-prepare` of the session uses it, a new session fetches again. GitHub answers unauthenticated
+archive requests with a redirect that does not count against its API limit (checked 2026-12-22). The fetch container
+is, like the build's, not in the session's budget.
+
 `TEST_TMPFS` (`project_test_tmpfs`, opt-in, `off` by default) puts parts of ENV=test in memory for faster e2e runs:
 `cache` mounts one tmpfs volume at PrestaShop's `var/cache`, shared by php-fpm and cron; `on` (or `all`) also replaces
 the database's `/var/lib/mysql` bind with a tmpfs owned by the service's user and adds a 512m `/tmp`. The caps
