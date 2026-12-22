@@ -13,7 +13,6 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         libmcrypt-dev \
         libjpeg62-turbo-dev \
-        libpcre3-dev \
         libpng-dev \
         libwebp-dev \
         libfreetype6-dev \

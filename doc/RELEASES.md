@@ -20,6 +20,10 @@ change (say how). An empty section still releases a patch.
   replaced. The command stops when the shop's `composer.json` or `composer.lock` differs from the project's, or a package
   comes from elsewhere. Nothing changes for other projects, ENV=local or deploys.
 
+- **The PHP 8.2 image builds again.** `php:8.2-fpm` is based on Debian 13, which no longer has `libpcre3-dev` (PCRE1), so
+  the php-fpm image of a PHP 8.2 project stopped at `apt-get install`. The package is not installed any more: PHP uses its
+  own PCRE2, and the other PHP 8.x images do not install it either. Nothing to change in projects.
+
 - **`make test-prepare` no longer stops on a table the registry does not classify.** A test copy from a server
   backup (`backup=`, Server OPS `--db=backup:`) or a dump (`dump=`) names such tables with schema-resolve's
   suggestion and loads them; a new module on the shop no longer blocks every test session until the registry is
