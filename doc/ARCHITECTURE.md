@@ -729,7 +729,8 @@ reach a migration. `translations-migrate` applies pending ones alone (locally, t
 `files-pull` (ENV=local) downloads
 the newest one through the db-pull channel (`database_pull`: connection, `info|fresh PROJECT ENV files`, `get`), reads the
 archive to its end before keeping it, and with `extract=1` writes only regular files this checkout's backup paths
-name into the local code tree (links, `..` and paths outside it are skipped; nothing is deleted).
+name into the local code tree (links, `..` and paths outside it are skipped; nothing is deleted). `media-pull` (ENV=local)
+is the same download of the environment's media set (`info PROJECT ENV media`, `get`), left as it is for `test-prepare media=`.
 **Files-only target** (`DEPLOY_MODE=files` in setup-server's target file, `project_target.files_only`): a server without
 Docker takes the code only. `make release` still builds the images here (the release build runs in the release PHP
 image) and `make deploy` builds and copies the release exactly as above (protected paths, protected release files,

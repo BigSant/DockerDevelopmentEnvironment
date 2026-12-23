@@ -1,4 +1,4 @@
-"""make files-pull: setup-server's files backup over SSH (a stub ssh plays its backup-pull), and extract=1."""
+"""make files-pull and media-pull: setup-server's files backup and media set over SSH (a stub ssh plays its backup-pull)."""
 
 import contextlib
 import io
@@ -16,7 +16,7 @@ sys.path[:0] = [str(ROOT / "docker")]
 from project_files import listed, pull_files  # noqa: E402
 
 # The stub ssh answers like setup-server-backup-pull: the request is its last argument. OLD_SERVER=1 plays a server
-# from before files backups (it refuses the last word files).
+# from before files backups (it refuses the last word files), or before it sent media sets.
 SSH = r'''#!/bin/sh
 for request; do :; done
 echo "$*" >> "$SSH_LOG"
@@ -24,6 +24,10 @@ old() { echo "setup-server-backup-pull: the last word may only be full" >&2; exi
 case "$request" in
     "info shop prod files") [ -n "${OLD_SERVER:-}" ] && old; echo "files-prod-20261012T033000Z.tar.gz $(wc -c < "$ARCHIVE")" ;;
     "info shop stage files") echo "setup-server-backup-pull: no stage files backup of shop yet" >&2; exit 65 ;;
+    "info shop prod media")
+        [ -n "${OLD_SERVER:-}" ] && { echo "setup-server-backup-pull: the last word may only be full or files" >&2; exit 65; }
+        echo "media-prod-20261011T222107Z.tar.gz $(wc -c < "$ARCHIVE")" ;;
+    "info shop stage media") echo "setup-server-backup-pull: no stage media set of shop yet" >&2; exit 65 ;;
     "fresh shop prod files"|"fresh shop stage files")
         [ -n "${NO_FRESH:-}" ] && { echo "setup-server-backup-pull: this key may not ask for a fresh backup of shop prod" >&2; exit 65; }
         echo "progress backup 5 10" >&2
@@ -150,6 +154,23 @@ class FilesPullTest(unittest.TestCase):
         self.project.environment = "local"
         with self.assertRaisesRegex(ValueError, "from= must be"):
             self.pull("demo")
+
+    def test_the_media_set_lands_beside_the_backups_and_the_code_tree_is_untouched(self):
+        target, output = self.pull(word="media")
+        self.assertEqual(target, self.root / "app/.generated/backups/media-prod-20261011T222107Z.tar.gz")
+        self.assertEqual(target.read_bytes(), self.archive.read_bytes())
+        self.assertEqual(target.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(self.calls(), ["info shop prod media", "get shop prod media-prod-20261011T222107Z.tar.gz"])
+        self.assertIn("Media set: ", output)
+        self.assertEqual((self.code / "modules/shop/translations/lt.php").read_text(), "<?php // local lt\n")
+        with self.assertRaisesRegex(ValueError, "no stage media set of shop yet"):
+            self.pull("stage", word="media")
+        os.environ["OLD_SERVER"] = "1"
+        with self.assertRaisesRegex(ValueError, "sends no media sets yet .update setup-server"):
+            self.pull(word="media")
+        self.project.environment = "test"
+        with self.assertRaisesRegex(ValueError, "make media-pull downloads into a developer copy"):
+            self.pull(word="media")
 
     def test_listed_follows_the_patterns_as_rsync_does(self):
         patterns = ["/modules/*/translations/", "/config/local.php"]

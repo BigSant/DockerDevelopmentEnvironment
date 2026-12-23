@@ -5,7 +5,7 @@ PROJECT_DIRECTORY ?= $(if $(filter app,$(notdir $(patsubst %/,%,$(dir $(PROJECT_
 PYTHON ?= python3
 PROJECT_RUNNER := $(SETUP_DIRECTORY)/docker/project.py
 .DEFAULT_GOAL := help
-.PHONY: init doctor pull shell ide-init ide-refresh db-backup files-backup media-set db-pull files-pull translations-migration translations-migrate translations-base script-migration script-migrate script-rollback ssh db-prepare bootstrap test-init setup-info db-after-load
+.PHONY: init doctor pull shell ide-init ide-refresh db-backup files-backup media-set db-pull files-pull media-pull translations-migration translations-migrate translations-base script-migration script-migrate script-rollback ssh db-prepare bootstrap test-init setup-info db-after-load
 .PHONY: db-fixtures-plan db-fixtures-load setup-capabilities
 # What this setup can do, for a project's workflow to probe before it trusts a deploy to it, running only setup:
 #   make -s -f <setup>/docker/project.mk setup-capabilities                       what any project gets
@@ -42,6 +42,7 @@ help:
 	@echo 'media-set ENV=prod|stage|<extra> [set=dev] [file=media.tar.gz]: the data set'"'"'s images, language packs and module uploads from the server; without database/data/<set>/ only MEDIA_SET_PATHS and DEPLOY_PROTECTED_PATHS (e.g. set=stage for test-prepare backup=)'
 	@echo 'db-pull [from=prod|stage|<extra>] [full=1] [fresh=1] [import=1] [backup=1] [configure=1]: server backup over SSH'
 	@echo 'files-pull [from=prod|stage|<extra>] [fresh=1] [extract=1] [configure=1]: a files backup of the server (BACKUP_FILE_PATHS)'
+	@echo 'media-pull [from=prod|stage|<extra>] [configure=1]: the media set of the server, for test-prepare media='
 	@echo 'translations-migration name=NAME: a migration of the module translations changed locally since the base'
 	@echo 'translations-migrate [ENV=stage|prod] [dry=1]: apply pending translation migrations; translations-base: take the base again'
 	@echo '        (newest registry backup; full=1 every table; fresh=1 a new one made now; asks for the server once)'
@@ -260,6 +261,9 @@ db-pull:
 
 files-pull:
 	@$(RUN_PROJECT) $@ $(if $(from),--from $(call quote,$(from)),) $(if $(filter 1,$(fresh)),--fresh,) $(if $(filter 1,$(extract)),--extract,) $(if $(filter 1,$(configure)),--configure,)
+
+media-pull:
+	@$(RUN_PROJECT) $@ $(if $(from),--from $(call quote,$(from)),) $(if $(filter 1,$(configure)),--configure,)
 
 translations-migration:
 	@$(RUN_PROJECT) $@ --name $(call quote,$(name))
