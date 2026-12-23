@@ -110,6 +110,7 @@ Setup repozitorijoje yra dvi komandos be `make`:
 | `make tool-access ENV=stage\|prod` | setup-server laikomus įrankių vartotojus ir adresus (`tool-access/<env>/` šalia `target.env`) nukopijuoja į taikinį ir perkrauna nginx-proxy: galioja iš karto. Žr. [Prieiga iš setup-server](05-servisai.md#slaptažodžiai-įrankiams-htpasswd). |
 | `make files-backup ENV=stage\|prod [file=…]` | `BACKUP_FILE_PATHS` keliai iš taikinio į `.generated/backups/files-<env>-…Z.tar.gz` ([failų kopijos](09-aplinkos.md#failų-kopijos-backup_file_paths)). |
 | `make files-pull [from=prod\|stage] [fresh=1] [extract=1]` | Naujausia (`fresh=1` – nauja) serverio failų kopija į `.generated/backups`, su `extract=1` – ir į vietinį kodą ([failų kopijos](09-aplinkos.md#failų-kopijos-backup_file_paths)). |
+| `make media-pull [from=prod\|stage]` | Server OPS turimas aplinkos media rinkinys į `.generated/backups/media-<env>-…Z.tar.gz`, skirtas `make test-prepare … media=` ([media rinkinys](08-kodo-kokybe.md#a-paruošti-testinę-aplinką)). |
 | `make script-migration name=VARDAS` | Naujas vienkartinis scriptas `scripts/migrations/<laikas>-VARDAS.sh` ir jo `.rollback.sh` ([vienkartiniai scriptai](09-aplinkos.md#vienkartiniai-scriptai-scriptsmigrations)). |
 | `make script-migrate [ENV=stage\|prod] [dry=1]` | Įvykdo dar neįvykdytus vienkartinius scriptus `php-fpm` konteineryje (deploy'us ir DB užkėlimas tai daro patys); `dry=1` – tik išvardija. |
 | `make script-rollback [steps=N\|to=VARDAS\|deployed=COMMIT] [dry=1]` | Paleidžia paskutinių įvykdytų vienkartinių scriptų `.rollback.sh`, nuo naujausio (`deployed=` – tų, kuriuos įvykdė deploy'ai po to commit'o deploy'aus; patikrina ir SQL migracijų `-- Rollback:` dalis). Be `.rollback.sh` – atsisakoma, niekas nekeičiama. |
@@ -208,9 +209,10 @@ Pirmiau visada sugeneruok šviežią modelį su `make config`. Testinei aplinkai
 | `… changed after it was applied here; it is not rerun` | Pritaikytos migracijos nekeisk: taisymui – nauja migracija. |
 | `… here holds more than $_MODULE lines: fix it by hand` | Taikinio vertimų failas turi kitokio PHP kodo; sutvarkyk jį ir deploy'ink (migruok) iš naujo. |
 | `PrestaShop 1.6 has no translation table` | PS 1.6 migracijoje – tik `legacy`. |
-| `make files-pull downloads into a developer copy` | `make files-pull` – tik vietinei aplinkai (be `ENV` arba `ENV=local`). |
+| `make files-pull downloads into a developer copy` | `make files-pull` (ir `media-pull`) – tik vietinei aplinkai (be `ENV` arba `ENV=local`). |
 | `BACKUP_FILE_PATHS is empty in this checkout` | `make files-pull extract=1` rašo tik `BACKUP_FILE_PATHS` kelius: įrašyk jį `env/common.env`, kaip serveryje. |
-| `The backup server has no files backups yet` | Serverio setup-server dar be failų kopijų: ten `bin/update`. |
+| `The backup server sends no files backups yet`, `… no media sets yet` | Serverio setup-server dar jų nesiunčia: ten `bin/update`. |
+| `The backup server refused: … no prod media set of … yet` | Server OPS šios aplinkos media rinkinio neturi: projekto *Tests* puslapyje – *Refresh from LIVE* (stage – *Refresh from STAGE*). |
 | `The download is not a complete .tar.gz` | Atsisiuntimas nutrūko ar sugadintas; nieko neišsaugota – kartok. |
 | `rsync from … failed (exit N); no backup written` | Taikinys nepasiektas arba nėra kodo katalogo; archyvas neparašytas, ankstesni lieka. |
 | `This project needs setup … or newer (SETUP_MIN_VERSION in env/common.env)` | Projektui reikia naujesnio setup: `git -C ~/Projects/setup pull`, serveryje – naujesnis release tag'as. |

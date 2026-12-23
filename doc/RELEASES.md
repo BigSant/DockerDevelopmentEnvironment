@@ -13,6 +13,12 @@ change (say how). An empty section still releases a patch.
 
 ## Unreleased (minor)
 
+- **`make media-pull [from=prod]`: the environment's media set on a developer machine.** Images and uploads are not in
+  git, so a developer's `ENV=test` copy showed empty places where a Server OPS test session has pictures. The set
+  setup-server keeps for the environment lands in `.generated/backups/media-<env>-<UTC>Z.tar.gz` (0600), over the same
+  server, key and grants as `make db-pull`; `make test-prepare backup=FILE media=FILE` puts it in the copy. It needs a
+  setup-server that sends media sets (`bin/update`); an older one is refused, saying so. Nothing to change in projects.
+
 - **`make db-backup` works with a MariaDB image that has only `mysqldump` (10.3 and older).** Its `mysqldump` does not
   know `--set-gtid-purged`, so every dump stopped with `unknown variable 'set-gtid-purged=OFF'`. The option is passed
   only when the client lists it; MySQL 5.7 and 8 are dumped as before. Nothing to change in projects.

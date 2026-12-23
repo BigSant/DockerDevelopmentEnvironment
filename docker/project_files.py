@@ -1,6 +1,7 @@
 """Files backups: the code tree paths BACKUP_FILE_PATHS lists (a PrestaShop project's translations and mail subjects
 always), copied from the Deploy target into a tar.gz here, and
-make files-pull, which downloads the newest one setup-server keeps (as make db-pull does a database backup).
+make files-pull, which downloads the newest one setup-server keeps (as make db-pull does a database backup), and
+make media-pull, which downloads its media set the same way.
 
 make files-backup ENV=stage|prod|<extra> [file=PATH.tar.gz]
 Files the shop writes on the target that its repository ignores (e.g. modules/*/translations/) have no copy in
@@ -14,6 +15,10 @@ The same server, key and grants as make db-pull (setup-server: db downloads, fre
 PROJECT ENV files`, `get …`, `fresh PROJECT ENV files`. The archive lands in .generated/backups (0600) and is read to
 its end on the way; extract=1 writes its regular files that the paths of this checkout name into the local
 code tree (they replace what is there; nothing else is touched or deleted, links are skipped).
+
+make media-pull [from=prod|stage|<extra>]   (ENV=local)
+The environment's media set, which setup-server makes with make media-set and keeps: `info PROJECT ENV media`,
+`get …`. It lands in .generated/backups as media-<env>-<UTC time it was made>Z.tar.gz, for make test-prepare media=.
 """
 
 from datetime import datetime, timezone
@@ -28,6 +33,8 @@ import tempfile
 from project_environments import is_server
 
 SETTING = 'BACKUP_FILE_PATHS'
+# What setup-server sends as a .tar.gz, by the last word of the request.
+ARCHIVES = {'files': 'files backup', 'media': 'media set'}
 VANISHED = 24  # rsync: some source files vanished while it ran (the shop wrote meanwhile); the rest is copied
 CHUNK = 1024 * 1024
 
@@ -134,22 +141,22 @@ def backup_files(project, destination=None):
     return target
 
 
-def archive_name(source):
-    """setup-server's files backups of one server environment."""
-    return re.compile(rf'files-{source}-\d{{8}}T\d{{6}}Z\.tar\.gz')
+def archive_name(source, word='files'):
+    """setup-server's files backups (or, with word='media', the media set) of one server environment."""
+    return re.compile(rf'{word}-{source}-\d{{8}}T\d{{6}}Z\.tar\.gz')
 
 
-def named_archive(answer, source):
+def named_archive(answer, source, word='files'):
     """(file, size or 0) from a server answer "<file> [<size>]"; refuses anything else."""
     words = answer.decode('utf-8', 'replace').strip().split()
     file = words[0] if words else ''
-    if not archive_name(source).fullmatch(file) or len(words) > 2 or (len(words) == 2 and not words[1].isdigit()):
-        raise ValueError('The backup server named no usable files backup')
+    if not archive_name(source, word).fullmatch(file) or len(words) > 2 or (len(words) == 2 and not words[1].isdigit()):
+        raise ValueError(f'The backup server named no usable {ARCHIVES[word]}')
     return file, int(words[1]) if len(words) == 2 else 0
 
 
 def no_files_server(answer):
-    """setup-server before files backups refuses the request's last word."""
+    """setup-server before files backups, or before it sent media sets, refuses the request's last word."""
     return answer.returncode == 65 and b'the last word may only be full' in (answer.stderr or b'')
 
 
@@ -236,21 +243,21 @@ def extract_archive(project, path):
 
 
 def pull_files(project, source='prod', fresh=False, extract=False, run=subprocess.run, popen=subprocess.Popen,
-               reconfigure=False, ask=input, interactive=None):
+               reconfigure=False, ask=input, interactive=None, word='files'):
     """The local path of the newest (or, with fresh, a new) files backup of ENV `source`; downloads it unless it is
-    here, and with extract writes its files into the local code tree."""
+    here, and with extract writes its files into the local code tree. With word='media' its media set, as it is."""
     from database_pull import connection, fresh_backup, newest, refusal, ssh_command
     from progress import amount, step
     from project_environments import server_environments
     if project.environment != 'local':
-        raise ValueError('make files-pull downloads into a developer copy: run it with ENV=local')
+        raise ValueError(f'make {word}-pull downloads into a developer copy: run it with ENV=local')
     if source not in server_environments(project.directory):
         raise ValueError('from= must be stage, prod or an environment STAGE_ENVIRONMENTS lists')
     first, count = 1, 1 + int(fresh) + int(extract)
     ssh = ssh_command(*connection(project, reconfigure, ask, interactive))
-    name, latest = newest(project, ssh, source, run, ask, interactive, word='files')
+    name, latest = newest(project, ssh, source, run, ask, interactive, word=word)
     if no_files_server(latest):
-        raise ValueError('The backup server has no files backups yet (update setup-server: bin/update)')
+        raise ValueError(f'The backup server sends no {ARCHIVES[word]}s yet (update setup-server: bin/update)')
     if fresh:
         if latest.returncode and b'backup of' not in (latest.stderr or b''):  # "no prod files backup of X yet" is fine
             raise ValueError(refusal(latest))
@@ -261,7 +268,7 @@ def pull_files(project, source='prod', fresh=False, extract=False, run=subproces
     else:
         if latest.returncode:
             raise ValueError(refusal(latest))
-        file, size = named_archive(latest.stdout, source)
+        file, size = named_archive(latest.stdout, source, word)
     directory = project.directory / '.generated/backups'
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
     target = directory / file
@@ -272,7 +279,7 @@ def pull_files(project, source='prod', fresh=False, extract=False, run=subproces
         from project_storage import require_space
         require_space(project, directory, size)
         download_archive(ssh, name, source, file, size, target, popen)
-    print(f'Files backup: {target} ({amount(target.stat().st_size)})')
+    print(f'{ARCHIVES[word].capitalize()}: {target} ({amount(target.stat().st_size)})')
     if extract:
         step(count, count, f'Extract into the code tree ({SETTING})')
         extract_archive(project, target)

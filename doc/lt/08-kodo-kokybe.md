@@ -70,6 +70,15 @@ make test-prepare backup=/kelias/worker-stage-….sql.gz media=.generated/media/
 
 Niekada nekopijuojama: PHP ir kiti vykdomi ar konfigūracijos failai (`*.php`, `.htaccess`, `.env*`, raktai, `config/`, `app/config/`, `var/`), nuorodos (link'ai). Daugiausia `MEDIA_SET_MB` (numatyta 1024) MB, kitaip nieko neįrašoma (sumažinti – `MEDIA_SET_EXCLUDE`). Server OPS backup sesijai (`--db=backup:stage`) naudoja aplinkos vardo media rinkinį (`stage`) ir jį pats atnaujina iš tos aplinkos (reikia setup su `media-set-v2`).
 
+**Server OPS rinkinys savo kompiuteryje.** Prieigos prie parduotuvės serverio nereikia: `make media-pull` parsisiunčia rinkinį, kurį Server OPS jau turi, – tas pats serveris, raktas ir leidimas (`db`) kaip [`make db-pull`](07-duomenu-baze.md#serverio-kopija-db-pull). Failas privatus (0600), jame gali būti klientų įkeltų failų; ištrink, kai nebereikia.
+
+```bash
+make media-pull from=prod               # .generated/backups/media-prod-…Z.tar.gz; jau parsisiųstas antrą kartą nesiunčiamas
+make test-prepare backup=.generated/backups/worker-prod-….sql.gz media=.generated/backups/media-prod-….tar.gz
+```
+
+Naujo rinkinio ši komanda neužsako: jis atnaujinamas Server OPS projekto *Tests* puslapyje (*Refresh from LIVE*).
+
 Serveryje (setup-server testų sesija) nėra mkcert CA ir sudo hosts įrašui ar host Nginx. Tam `env/test.env`:
 
 ```dotenv
