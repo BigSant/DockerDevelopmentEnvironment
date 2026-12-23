@@ -2,6 +2,8 @@
 
 import os
 from pathlib import Path
+import shutil
+import subprocess
 import sys
 import tempfile
 from types import SimpleNamespace
@@ -137,6 +139,26 @@ class DatabaseClientTest(unittest.TestCase):
         with client.dump(schema="shop") as stream:
             stream.read()
         self.assertEqual(self.argv()[7:], ["shop"])
+
+    def test_mysqldump_gets_only_the_options_its_help_lists(self):
+        def options(help_text):
+            for name, body in (("mysql", "exit 0"), ("mysqldump", f'[ "$1" = --help ] && {{ echo "{help_text}"; exit; }}; echo "$@"')):
+                stub = self.log / name
+                stub.write_text(f"#!/bin/sh\n{body}\n")
+                stub.chmod(0o755)
+            grep = self.log / "grep"
+            if not grep.exists():
+                grep.symlink_to(shutil.which("grep"))
+            # Only the stubs in PATH: a mariadb-dump of this machine must not be found.
+            result = subprocess.run([shutil.which("sh"), "-c", DUMP, "database-dump", "shop"], capture_output=True, text=True,
+                                    env={"PATH": str(self.log), "MYSQL_DATABASE": "shop", "MYSQL_USER": "u", "MYSQL_PASSWORD": "x"})
+            self.assertEqual(result.returncode, 0, result.stderr)
+            return result.stdout.split("--protocol=TCP")[0].split()
+        # MariaDB 10.3: no mariadb-dump, and a --gtid of its own.
+        self.assertEqual(options("  --gtid  Used together with --master-data=1"), [])
+        self.assertEqual(options("  --set-gtid-purged[=name]"), ["--set-gtid-purged=OFF"])
+        self.assertEqual(options("  --set-gtid-purged[=name] --get-server-public-key --column-statistics"),
+                         ["--set-gtid-purged=OFF", "--get-server-public-key", "--column-statistics=0"])
 
     def test_a_failing_dump_raises_its_error_line(self):
         client = self.client("printf 'partial'; echo 'mysqldump: Got error: 1044: Access denied' >&2; exit 2")

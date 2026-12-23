@@ -133,7 +133,9 @@ if command -v mariadb-dump >/dev/null 2>&1; then
     dump_options=
 else
     dump_client=mysqldump
-    dump_options=--set-gtid-purged=OFF
+    dump_options=
+    # MariaDB 10.3 and older have only a mysqldump, which knows --gtid but not this option.
+    if "$dump_client" --help 2>/dev/null | grep -q 'set-gtid-purged'; then dump_options=--set-gtid-purged=OFF; fi
     if "$dump_client" --help 2>/dev/null | grep -q 'get-server-public-key'; then dump_options="$dump_options --get-server-public-key"; fi
     if "$dump_client" --help 2>/dev/null | grep -q 'column-statistics'; then dump_options="$dump_options --column-statistics=0"; fi
 fi

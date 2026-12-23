@@ -13,6 +13,10 @@ change (say how). An empty section still releases a patch.
 
 ## Unreleased (minor)
 
+- **`make db-backup` works with a MariaDB image that has only `mysqldump` (10.3 and older).** Its `mysqldump` does not
+  know `--set-gtid-purged`, so every dump stopped with `unknown variable 'set-gtid-purged=OFF'`. The option is passed
+  only when the client lists it; MySQL 5.7 and 8 are dumped as before. Nothing to change in projects.
+
 - **A project with its own Composer packages (`config/composer/`) can have a test session.** `make test-prepare` with
   `TEST_SESSION=on` refused it, as `composer install` needs a network. Now setup fetches the archives the trusted
   `composer.lock` names (GitHub archives of exact commits only) without scripts, plugins or any code of the session,
