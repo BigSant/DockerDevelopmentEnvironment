@@ -86,8 +86,8 @@ no env/<env>.env needed): they read the committed env files with `project_env_fi
    environment used for Compose interpolation. OPcache is sized once for every PHP version: `PHP_OPCACHE_MEMORY`
    (empty: 512m, at most half of `PHP_MEMORY`) becomes `PHP_OPCACHE_MEMORY_MB` and `PHP_OPCACHE_INTERNED_STRINGS_MB`
    (an eighth) for `runtime/php-policy/90-cache.ini`, which also sets `max_accelerated_files`,
-   `max_wasted_percentage`, `opcache.enable_file_override` (`1` in `ENV=test` with OPcache on and timestamp validation
-   off, else `0`) and `realpath_cache_size` (`16M` in `ENV=test`, else `4096K`); no per-version `php.ini` sets the
+   `max_wasted_percentage`, `opcache.enable_file_override` (always `0`: PrestaShop deletes and rebuilds PHP files at run
+   time) and `realpath_cache_size` (`16M` in `ENV=test`, else `4096K`); no per-version `php.ini` sets the
    OPcache sizing keys (a test guards it). Its shared memory is part of the
    php-fpm container, so with OPcache on the derived `PHP_FPM_MAX_CHILDREN` is
    `(PHP_MEMORY − max(128 MB, PHP_OPCACHE_MEMORY)) // PHP_FPM_PROCESS_MEMORY` (2 to 256); with it off, 128 MB for the master.
@@ -95,7 +95,8 @@ no env/<env>.env needed): they read the committed env files with `project_env_fi
    `PS_SMARTY_COMPILE=never`, `XDEBUG_MODE=off`; an explicit `CACHE_MODE=off` still overrides it), `TEST_RESOURCES` sets
    `PHP_MEMORY` 1536m with `PHP_FPM_PROCESS_MEMORY` 96m (10 pre-forked FPM children beside a 512 MB OPcache, or 5 at 1g,
    with `start/min/max_spare = max_children` unless overridden), Apache disables `mod_deflate` and `proxy_fcgi:trace2`,
-   `nginx-proxy` disables `gzip` (and uses `http2 on;` + `proxy_buffering on;` everywhere), and
+   `nginx-proxy` disables `gzip` and raises `keepalive_requests` to 100000 (`http2 on;`, `proxy_buffering on;` and an
+   upstream `keepalive_timeout` below Apache's `KeepAliveTimeout` apply everywhere), and
    `runtime/database-entrypoint.sh` writes `ENV=test`-only `zz-test.cnf` (`innodb_doublewrite = OFF`,
    `innodb_flush_log_at_trx_commit = 0`, `tmp_table_size = 128M`, `max_heap_table_size = 128M`), leaving `local`,
    `stage` and `prod` untouched.
@@ -971,7 +972,8 @@ overrides PLAYWRIGHT_CPUS for a single run. In a prepared PrestaShop session the
 carrier references per shop and checkout settings before and after each suite with the read-only test account.
 The read-only gate supports both MariaDB and MySQL clients and validates the configured table prefix.
 The kit reads the shared and local mock host map from `AUTOTEST_MOCK_SERVICE_HOSTS` for per-service locks.
-A failed comparison emits `TEST STATE NOT RESTORED` for the session queue. No database rows are logged. Kinds on ENV=test (phpunit, smarty,
+A failed comparison emits `TEST STATE NOT RESTORED` for the session queue and names the changed
+settings and carrier references with their shop, never a value; `0`, an empty value and NULL of a setting are equal. Kinds on ENV=test (phpunit, smarty,
 integrity, migrations, exposed-files' HEAD half) use the prepared stack and never start or rebuild it; the static
 kinds need no stack. `secrets` (gitleaks over the whole Git history of the shop and environment repositories, always
 `--redact`, no `module=`/`changed=`) and `duplicates` (jscpd against the base revision, `changed=` required) read the

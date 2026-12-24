@@ -555,7 +555,10 @@ def command_arguments(project, command):
 
 
 def checkout_state(test):
-    """Fingerprint active shipping offers per shop and checkout policy in a prepared test copy."""
+    """Active shipping offers per shop and checkout settings of a prepared test copy, as a set of rows.
+
+    The settings are switches (and a minimum amount) PrestaShop reads through (bool)/(float): 0, an empty value and NULL
+    all mean off, and which of them a form writes back differs. They compare as one value."""
     from project_test_kinds import gate_client
     prefix = test.settings.get('PS_DATABASE_PREFIX') or 'ps_'
     if not re.fullmatch(r'[A-Za-z0-9_]+', prefix):
@@ -574,7 +577,26 @@ COMMIT;
         result = subprocess.run(command, input=query.encode(), capture_output=True, timeout=20, check=True)
     except (OSError, subprocess.SubprocessError):
         raise ValueError('could not read checkout state from the prepared test database') from None
-    return hashlib.sha256(result.stdout).digest()
+    rows = set()
+    for line in result.stdout.decode('utf-8', 'replace').splitlines():
+        row = tuple(line.split('\t'))
+        if len(row) == 4 and row[3] in ('0', '', 'NULL'):
+            row = (*row[:3], 'off')
+        rows.add(row)
+    return frozenset(rows)
+
+
+def checkout_changes(before, after):
+    """What differs, by name and shop only: the values stay out of the log."""
+    names = set()
+    for row in before ^ after:
+        if len(row) == 4:
+            group, shop, name = row[:3]
+            names.add(f'{name} (' + (f'shop {shop}' if shop not in ('NULL', '0') else
+                                     f'shop group {group}' if group not in ('NULL', '0') else 'all shops') + ')')
+        elif len(row) == 2:
+            names.add(f'carrier reference {row[1]} (shop {row[0]})')
+    return ', '.join(sorted(names)) or 'unknown'
 
 
 @contextlib.contextmanager
@@ -592,7 +614,8 @@ def checkout_guard(test, state):
         except ValueError as error:
             raise ValueError('TEST STATE NOT RESTORED: checkout state could not be verified') from error
         if after != before:
-            raise ValueError('TEST STATE NOT RESTORED: active carriers or checkout settings changed')
+            raise ValueError('TEST STATE NOT RESTORED: active carriers or checkout settings changed: '
+                             + checkout_changes(before, after))
 
 
 @contextlib.contextmanager

@@ -311,8 +311,6 @@ def resolve_policy(settings, environment):
             values[name] = values['CACHE_MODE']
     if choice(values, 'PHP_OPCACHE_VALIDATE_TIMESTAMPS', ('auto', 'off', 'on')) == 'auto':
         values['PHP_OPCACHE_VALIDATE_TIMESTAMPS'] = 'on' if environment == 'local' else 'off'
-    values['PHP_OPCACHE_FILE_OVERRIDE'] = ('1' if environment == 'test' and values['PHP_OPCACHE'] == 'on'
-                                           and values['PHP_OPCACHE_VALIDATE_TIMESTAMPS'] == 'off' else '0')
     values['PHP_REALPATH_CACHE_SIZE'] = '16M' if environment == 'test' else '4096K'
     if choice(values, 'PS_SMARTY_COMPILE', ('auto', 'never', 'check', 'always')) == 'auto':
         values['PS_SMARTY_COMPILE'] = 'check' if values['CACHE_MODE'] == 'off' else 'never'

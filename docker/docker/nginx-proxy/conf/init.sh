@@ -24,6 +24,9 @@ fi
 if [[ "${SETUP_ENV:-}" == test ]]; then
     # Compression over the local Docker bridge only wastes CPU during e2e runs.
     sed -i -E 's/^[[:space:]]*gzip[[:space:]]+on;/    gzip off;/' /etc/nginx/nginx.conf
+    # A browser worker sends thousands of requests over one HTTP/2 connection; closing it after 1000 fails the
+    # requests in flight (net::ERR_FAILED: a script is missing, a click does nothing).
+    sed -i -E 's/^([[:space:]]*keepalive_requests[[:space:]]+)[0-9]+;/\1100000;/' /etc/nginx/nginx.conf
 fi
 
 domain="$1"

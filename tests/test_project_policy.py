@@ -3,6 +3,7 @@ import contextlib
 import io
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import sys
@@ -39,7 +40,6 @@ class PolicyTest(unittest.TestCase):
             policy=resolve_policy({'PHP_MEMORY':'1g','PHP_CPUS':'1','DATABASE_MEMORY':'2g','DATABASE_CPUS':'1','WEBSERVER_MEMORY':'256m','WEBSERVER_CPUS':'1','PROXY_MEMORY':'128m','PROXY_CPUS':'0.5'} if env in ('stage','prod') else {},env)
             self.assertEqual(policy['CACHE_MODE'], 'off' if env == 'local' else 'on')
             self.assertEqual(policy['PHP_OPCACHE_VALIDATE_TIMESTAMPS'], 'on' if env == 'local' else 'off')
-            self.assertEqual(policy['PHP_OPCACHE_FILE_OVERRIDE'], '1' if env == 'test' else '0')
             self.assertEqual(policy['PHP_REALPATH_CACHE_SIZE'], '16M' if env == 'test' else '4096K')
             self.assertEqual(policy['MAIL_MODE'], 'preserve' if env=='prod' else 'off')
             self.assertEqual(policy['PRODUCT_IMAGE_FALLBACK'], 'on' if env in ('local','test') else 'off')
@@ -47,14 +47,13 @@ class PolicyTest(unittest.TestCase):
         test_default = resolve_policy({}, 'test')
         self.assertEqual((test_default['CACHE_MODE'], test_default['PHP_OPCACHE'], test_default['PHP_APCU'],
                           test_default['PS_SMARTY_CACHE'], test_default['PS_SMARTY_COMPILE'], test_default['PS_ASSET_CACHE'],
-                          test_default['PHP_OPCACHE_VALIDATE_TIMESTAMPS'], test_default['PHP_OPCACHE_FILE_OVERRIDE'],
+                          test_default['PHP_OPCACHE_VALIDATE_TIMESTAMPS'],
                           test_default['PHP_REALPATH_CACHE_SIZE'], test_default['XDEBUG_MODE']),
-                         ('on', 'on', 'on', 'on', 'never', 'on', 'off', '1', '16M', 'off'))
+                         ('on', 'on', 'on', 'on', 'never', 'on', 'off', '16M', 'off'))
         test_uncached = resolve_policy({'CACHE_MODE': 'off'}, 'test')
         self.assertEqual((test_uncached['CACHE_MODE'], test_uncached['PHP_OPCACHE'], test_uncached['PHP_APCU'],
-                          test_uncached['PS_SMARTY_CACHE'], test_uncached['PS_SMARTY_COMPILE'], test_uncached['PS_ASSET_CACHE'],
-                          test_uncached['PHP_OPCACHE_FILE_OVERRIDE']),
-                         ('off', 'off', 'off', 'off', 'check', 'off', '0'))
+                          test_uncached['PS_SMARTY_CACHE'], test_uncached['PS_SMARTY_COMPILE'], test_uncached['PS_ASSET_CACHE']),
+                         ('off', 'off', 'off', 'off', 'check', 'off'))
         self.assertEqual(resolve_policy({'SERVICES':'pma mailpit'},'local')['MAIL_MODE'],'mailpit')
         self.assertEqual(resolve_policy({},'test')['WEBSERVICE_TIMEOUT'],'330')
         from project_policy import derived_buffer_pool
@@ -268,9 +267,15 @@ class PolicyTest(unittest.TestCase):
         nginx_init = (ROOT / 'docker/docker/nginx-proxy/conf/init.sh').read_text()
         self.assertIn('if [[ "${SETUP_ENV:-}" == test ]]; then', nginx_init)
         self.assertIn('gzip off;', nginx_init)
+        self.assertRegex(nginx_init, r'keepalive_requests.*100000;')
+        nginx = (ROOT / 'docker/docker/nginx-proxy/conf/nginx.conf').read_text()
+        self.assertRegex(nginx, r'(?m)^    keepalive_requests\s+1000;')
+        # The proxy drops an idle upstream connection before Apache does, or a POST meets a closing one (502).
+        upstream = int(re.search(r'(?m)^    keepalive_timeout (\d+)s;', sites).group(1))
+        self.assertLess(upstream, int(re.search(r'(?m)^KeepAliveTimeout\s+(\d+)', apache).group(1)))
 
         php_ini = (ROOT / 'docker/runtime/php-policy/90-cache.ini').read_text()
-        self.assertIn('opcache.enable_file_override = ${PHP_OPCACHE_FILE_OVERRIDE}', php_ini)
+        self.assertIn('opcache.enable_file_override = 0', php_ini)
         self.assertIn('realpath_cache_size = ${PHP_REALPATH_CACHE_SIZE}', php_ini)
 
         db_entry = (ROOT / 'docker/runtime/database-entrypoint.sh').read_text()

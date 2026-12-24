@@ -13,6 +13,16 @@ change (say how). An empty section still releases a patch.
 
 ## Unreleased (minor)
 
+- **Fewer false failures in `ENV=test`.** `nginx-proxy` closed a browser's connection after 1000 requests, and the
+  requests in flight failed (`net::ERR_FAILED`, a missing script); `ENV=test` now allows 100000, other environments keep
+  1000. `opcache.enable_file_override` is `0` again: with it PHP took a deleted file for an existing one. `make e2e`'s
+  checkout guard names the settings and carriers that changed (without values) and takes `0`, an empty value and NULL
+  as one "off". A project's own `config/nginx-proxy/test/server.d/keepalive.conf` may be removed.
+
+- **No more occasional 502 on a request after a pause, in every environment.** `nginx-proxy` kept idle connections to
+  Apache for 60 s while Apache closes them after 5 s; a POST sent at that moment got 502. The proxy now closes them
+  after 4 s. Nothing to change in projects; a project that lowers Apache's `KeepAliveTimeout` keeps it above 4.
+
 - **`make db-backup` works with a MariaDB image that has only `mysqldump` (10.3 and older).** Its `mysqldump` does not
   know `--set-gtid-purged`, so every dump stopped with `unknown variable 'set-gtid-purged=OFF'`. The option is passed
   only when the client lists it; MySQL 5.7 and 8 are dumped as before. Nothing to change in projects.
