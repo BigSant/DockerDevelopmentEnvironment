@@ -81,6 +81,39 @@ class E2eTest(unittest.TestCase):
                 pass
             state.assert_not_called()
 
+    def guard_error(self, before, after):
+        """The checkout guard's message for these two client outputs, None when it accepts them."""
+        test, _ = self.project("test")
+        test.settings.update(PROFILE="prestashop", DATABASE_NAME="alpha", PS_DATABASE_PREFIX="alpha_")
+        outputs = [subprocess.CompletedProcess([], 0, text.encode()) for text in (before, after)]
+        with patch("project_test_kinds.container_name", return_value="alpha-test-db"), \
+                patch.object(project_e2e.subprocess, "run", side_effect=outputs):
+            try:
+                with project_e2e.checkout_guard(test, self.root):
+                    pass
+            except ValueError as error:
+                return str(error)
+
+    def test_checkout_guard_takes_every_spelling_of_off_as_one_value(self):
+        head = "id_shop\tid_reference\n1\t7\nid_shop_group\tid_shop\tname\tvalue\n"
+        for before in ("0", "", "NULL"):
+            for after in ("0", "", "NULL"):
+                self.assertIsNone(self.guard_error(f"{head}NULL\tNULL\tPS_CATALOG_MODE\t{before}\n",
+                                                   f"{head}NULL\tNULL\tPS_CATALOG_MODE\t{after}\n"))
+            self.assertIn("PS_CATALOG_MODE (all shops)", self.guard_error(
+                f"{head}NULL\tNULL\tPS_CATALOG_MODE\t{before}\n", f"{head}NULL\tNULL\tPS_CATALOG_MODE\t1\n"))
+
+    def test_checkout_guard_names_what_changed_without_its_value(self):
+        head = "id_shop\tid_reference\n1\t7\n"
+        setting = "id_shop_group\tid_shop\tname\tvalue\n1\t2\tPS_ORDER_MINIMUM\t{}\n"
+        message = self.guard_error(head + setting.format("31337"), head + setting.format("41414"))
+        self.assertIn("TEST STATE NOT RESTORED", message)
+        self.assertTrue(message.endswith(": PS_ORDER_MINIMUM (shop 2)"), message)
+        self.assertNotRegex(message, "31337|41414")
+        self.assertIn("carrier reference 7 (shop 1)", self.guard_error(head, "id_shop\tid_reference\n"))
+        # A row for one shop that was not there is a change even when it says off: it hides the value of all shops.
+        self.assertIn("PS_CATALOG_MODE (shop 1)", self.guard_error(head, head + "1\t1\tPS_CATALOG_MODE\t0\n"))
+
     def test_concurrent_host_run_cannot_stage_or_start(self):
         local, _ = self.project()
         test, calls = self.project("test")
