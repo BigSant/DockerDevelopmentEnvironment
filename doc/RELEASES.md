@@ -13,6 +13,11 @@ change (say how). An empty section still releases a patch.
 
 ## Unreleased (minor)
 
+- **`make psalm` no longer crashes on a module that uses SOAP.** Psalm stopped with `Could not get class storage for
+  soapfault` and gave no findings; the default `psalm.xml` now enables the `soap` extension. A project with its own
+  `config/psalm/psalm.xml` keeps its file: when it crashes this way, add
+  `<enableExtensions><extension name="soap"/></enableExtensions>` after `</extraFiles>`.
+
 - **Fewer false failures in `ENV=test`.** `nginx-proxy` closed a browser's connection after 1000 requests, and the
   requests in flight failed (`net::ERR_FAILED`, a missing script); `ENV=test` now allows 100000, other environments keep
   1000. `opcache.enable_file_override` is `0` again: with it PHP took a deleted file for an existing one. `make e2e`'s
