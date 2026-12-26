@@ -33,6 +33,11 @@
         <directory name="/tmp/psalm/cache/prestashop"/>
     </extraFiles>
 
+    <!-- Extensions modules use that Psalm does not know by itself: without soap it crashes on SoapFault. -->
+    <enableExtensions>
+        <extension name="soap"/>
+    </enableExtensions>
+
     <stubs>
         <!-- PrestaShop taint sources, sinks and escapers (shipped with setup). -->
         <file name="/opt/psalm/stubs/prestashop.phpstub"/>

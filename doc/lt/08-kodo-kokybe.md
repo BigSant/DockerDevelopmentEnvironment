@@ -751,6 +751,10 @@ klases, todėl siaurink `psalm.xml`, o ne komandą.
         <directory name="controllers"/>
         <directory name="/tmp/psalm/cache/prestashop"/>
     </extraFiles>
+    <!-- Be soap Psalm lūžta ties moduliu, kuris naudoja SoapFault. -->
+    <enableExtensions>
+        <extension name="soap"/>
+    </enableExtensions>
     <stubs>
         <file name="/opt/psalm/stubs/prestashop.phpstub"/>
     </stubs>
